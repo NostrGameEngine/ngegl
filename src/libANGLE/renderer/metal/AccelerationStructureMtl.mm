@@ -60,11 +60,12 @@ angle::Result AccelerationStructureMtl::buildSoftwareBvhInstances(
         leafCount <= (uint32_t{1} << 30), "Invalid software TLAS leaf count", GL_INVALID_VALUE);
     const uint64_t nodeCount = uint64_t(leafCount) * 2 - 1;
     const uint64_t recordOffset = nodeCount * 2;
-    const uint64_t worldWords = recordOffset + uint64_t(instanceCount) * 9;
+    const uint64_t worldBytes =
+        recordOffset * 16 + uint64_t(instanceCount) * software_bvh::kWorldBytesPerInstance;
     ANGLE_CHECK(context, bottom && instances && world && world != bottom && world != instances &&
         bottomNodeCount && instanceCount && leafCount && (leafCount & (leafCount - 1)) == 0 &&
         leafCount <= (uint32_t{1} << 30) && instanceCount <= leafCount &&
-        worldWords <= UINT32_MAX && worldWords * 16 <= world->size() &&
+        worldBytes / 16 <= UINT32_MAX && worldBytes <= world->size() &&
         uint64_t(bottomNodeCount) * 32 <= bottom->size() &&
         uint64_t(instanceCount) * 96 <= instances->size(),
         "Invalid software TLAS buffers", GL_INVALID_VALUE);
@@ -116,7 +117,8 @@ angle::Result AccelerationStructureMtl::buildSoftwareTopLevel(
     const uint32_t count = static_cast<uint32_t>(instances.size());
     ANGLE_CHECK(context, software_bvh::MakeLayout(count, groupSize, limits, &candidate->layout),
                 "Software TLAS exceeds device limits", GL_OUT_OF_MEMORY);
-    const uint64_t worldBytes = candidate->layout.boundsBytes + uint64_t(count) * 144;
+    const uint64_t worldBytes =
+        candidate->layout.boundsBytes + uint64_t(count) * software_bvh::kWorldBytesPerInstance;
     const uint64_t inputBytes = uint64_t(count) * 96;
     ANGLE_CHECK(context, worldBytes / 16 <= UINT32_MAX && worldBytes <= limits.maxStorageBlockBytes &&
         worldBytes <= limits.maxAllocationBytes && inputBytes <= limits.maxStorageBlockBytes &&

@@ -179,7 +179,8 @@ std::array<VkDescriptorBufferInfo, 4> SoftwareBvhTopGenerationVk::getShaderBuffe
 {
     ASSERT(arena && world.valid() && arena->nodes.valid() && arena->geometry.valid() && arena->indices.valid());
     return {{{world.getBuffer().getHandle(), world.getOffset(),
-              layout.boundsBytes + uint64_t(layout.primitiveCount) * 144},
+              layout.boundsBytes +
+                  uint64_t(layout.primitiveCount) * software_bvh::kWorldBytesPerInstance},
              {arena->nodes.getBuffer().getHandle(), arena->nodes.getOffset(), arena->nodeBytes},
              {arena->geometry.getBuffer().getHandle(), arena->geometry.getOffset(), arena->geometryBytes},
              {arena->indices.getBuffer().getHandle(), arena->indices.getOffset(),
@@ -491,7 +492,8 @@ angle::Result AccelerationStructureVk::buildSoftwareTopLevel(
     const uint32_t count = static_cast<uint32_t>(instances.size());
     ANGLE_VK_CHECK(context, software_bvh::MakeLayout(count, 64, limits, &candidate->layout),
                    VK_ERROR_OUT_OF_DEVICE_MEMORY);
-    const uint64_t worldBytes = candidate->layout.boundsBytes + uint64_t(count) * 144;
+    const uint64_t worldBytes =
+        candidate->layout.boundsBytes + uint64_t(count) * software_bvh::kWorldBytesPerInstance;
     const uint64_t inputBytes = uint64_t(count) * 96;
     ANGLE_VK_CHECK(context, worldBytes / 16 <= UINT32_MAX &&
                                 worldBytes <= limits.maxStorageBlockBytes &&

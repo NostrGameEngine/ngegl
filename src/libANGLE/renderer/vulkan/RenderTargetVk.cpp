@@ -31,6 +31,7 @@ RenderTargetVk::~RenderTargetVk()
 RenderTargetVk::RenderTargetVk(RenderTargetVk &&other)
     : mImage(other.mImage),
       mImageViews(other.mImageViews),
+      mIntendedFormatOverride(other.mIntendedFormatOverride),
       mResolveImage(other.mResolveImage),
       mResolveImageViews(other.mResolveImageViews),
       mLevelIndexGL(other.mLevelIndexGL),
@@ -72,6 +73,7 @@ void RenderTargetVk::reset()
 {
     mImage              = nullptr;
     mImageViews         = nullptr;
+    mIntendedFormatOverride = angle::FormatID::NONE;
     mResolveImage       = nullptr;
     mResolveImageViews  = nullptr;
     mLevelIndexGL       = gl::OwnerLevel(0);
@@ -321,9 +323,8 @@ angle::FormatID RenderTargetVk::getImageActualFormatID() const
 angle::FormatID RenderTargetVk::getImageIntendedFormatID() const
 {
     ASSERT(mImage && mImage->valid());
-    const angle::FormatID overrideFormat = mImageViews ? mImageViews->getDrawFormatOverride()
-                                                      : angle::FormatID::NONE;
-    return overrideFormat != angle::FormatID::NONE ? overrideFormat : mImage->getIntendedFormatID();
+    return mIntendedFormatOverride != angle::FormatID::NONE ? mIntendedFormatOverride
+                                                         : mImage->getIntendedFormatID();
 }
 
 const angle::Format &RenderTargetVk::getImageActualFormat() const

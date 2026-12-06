@@ -189,6 +189,15 @@ class Texture final : public Resource,
                                          bool allowFormatView,
                                          TextureRef *refOut);
 
+    static angle::Result MakeCubeArrayTexture(ContextMtl *context,
+                                               const Format &format,
+                                               uint32_t size,
+                                               uint32_t mips,
+                                               uint32_t cubes,
+                                               bool renderTargetOnly,
+                                               bool allowFormatView,
+                                               TextureRef *refOut);
+
     static angle::Result Make2DMSTexture(ContextMtl *context,
                                          const Format &format,
                                          uint32_t width,

@@ -476,7 +476,7 @@ ImageSubresourceRange MakeImageSubresourceReadRange(gl::OwnerLevel level,
                                                     ImageViewColorspace readColorspace,
                                                     ImageViewColorspace writeColorspace)
 {
-    ImageSubresourceRange range;
+    ImageSubresourceRange range = {};
 
     SetBitField(range.level, level.get());
     SetBitField(range.levelCount, levelCount);
@@ -494,7 +494,7 @@ ImageSubresourceRange MakeImageSubresourceDrawRange(gl::OwnerLevel level,
                                                     ImageViewColorspace readColorspace,
                                                     ImageViewColorspace writeColorspace)
 {
-    ImageSubresourceRange range;
+    ImageSubresourceRange range = {};
 
     SetBitField(range.level, level.get());
     SetBitField(range.levelCount, 1);
@@ -638,7 +638,7 @@ void DeriveImageViewFormatsFromExternalCreateInfo(const void *externalCreateInfo
     const VkImageFormatListCreateInfoKHR *imageFormatListCreateInfo =
         GetImageFormatListCreateInfo(externalCreateInfo);
 
-    if (imageFormatListCreateInfo != nullptr)
+    if (imageFormatListCreateInfo != nullptr && imageFormatListCreateInfo->viewFormatCount != 0)
     {
         // Clear out any stale entries
         ASSERT(imageFormats);
@@ -6045,6 +6045,8 @@ angle::Result ImageHelper::initExternal(ErrorContext *context,
         deriveExternalImageTiling(externalImageCreateInfo);
     }
 
+    const auto *formatList = GetImageFormatListCreateInfo(imageCreateInfoPNext);
+    mUnrestrictedViewFormats = formatList == nullptr || formatList->viewFormatCount == 0;
     // Cache image view formats
     ASSERT(imageFormats.size() >= 1);
     mViewFormats = imageFormats;
@@ -6185,6 +6187,15 @@ const void *ImageHelper::DeriveCreateInfoPNext(
     ImageFormatReinterpretability formatReinterpretability,
     VkImageCreateFlags *createFlagsOut)
 {
+    const EacTextureViewFormats *eac = GetEacTextureViewFormats(intendedFormatID);
+    if (eac && actualFormatID == eac->unormStorage)
+    {
+        // The signed and unsigned component groups use different
+        // interpretations of the same normalized 16-bit layout.
+        *createFlagsOut |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+        return pNext;
+    }
+
     // Early-return if format reinterpretability was "None"
     if (formatReinterpretability == ImageFormatReinterpretability::None)
     {
@@ -6344,6 +6355,13 @@ void ImageHelper::releaseImage(ContextVk *contextVk)
 {
     contextVk->addToPendingImageGarbage(mUse, mAllocationSize);
     releaseImage(contextVk->getRenderer());
+}
+
+bool ImageHelper::allowsTextureViewFormat(VkFormat format) const
+{
+    return (mCreateFlags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) != 0 &&
+           (mUnrestrictedViewFormats ||
+            std::find(mViewFormats.begin(), mViewFormats.end(), format) != mViewFormats.end());
 }
 
 void ImageHelper::releaseStagedUpdates(Renderer *renderer)
@@ -7096,6 +7114,7 @@ void ImageHelper::init2DWeakReference(ErrorContext *context,
     mLayerCount              = 1;
     mLevelCount              = 1;
 
+    mUnrestrictedViewFormats = false;
     // The view formats and usage flags are used for imageless framebuffers.
     mViewFormats = imageFormats;
 
@@ -8506,18 +8525,34 @@ angle::Result ImageHelper::CopyImageSubData(const gl::Context *context,
 
 angle::Result ImageHelper::generateMipmapsWithBlit(ContextVk *contextVk,
                                                    LevelIndex baseLevel,
-                                                   LevelIndex maxLevel)
+                                                   LevelIndex maxLevel,
+                                                   gl::OwnerLayer firstLayer,
+                                                   uint32_t layerCount)
 {
     Renderer *renderer = contextVk->getRenderer();
 
+    ASSERT(baseLevel < maxLevel && maxLevel.get() < mLevelCount);
+    ASSERT(layerCount > 0 && firstLayer.get() < mLayerCount &&
+           layerCount <= mLayerCount - firstLayer.get());
     const uint32_t layerCountOrDepth =
-        mImageType == VK_IMAGE_TYPE_3D ? getLevelExtents(baseLevel + 1).depth : mLayerCount;
+        mImageType == VK_IMAGE_TYPE_3D ? getLevelExtents(baseLevel + 1).depth : layerCount;
+    const uint32_t generatedLevelCount = maxLevel - baseLevel;
 
     CommandResources resources;
-    gl::OwnerLevel baseLevelGL = toGLLevel(baseLevel);
-    resources.onImageTransferWrite(
-        baseLevelGL + 1, std::min(mLevelCount - 1, maxLevel.get()) - baseLevel.get(),
-        gl::OwnerLayer(0), layerCountOrDepth, VK_IMAGE_ASPECT_COLOR_BIT, this);
+    const gl::OwnerLevel baseLevelGL = toGLLevel(baseLevel);
+    if (layerCount < mLayerCount)
+    {
+        // ImageHelper tracks one layout for the whole image. GENERAL allows a
+        // same-image blit without recording temporary layouts for sibling layers.
+        resources.onImageSelfCopy(baseLevelGL, generatedLevelCount, firstLayer, layerCount,
+                                  baseLevelGL + 1, generatedLevelCount, firstLayer, layerCount,
+                                  VK_IMAGE_ASPECT_COLOR_BIT, this);
+    }
+    else
+    {
+        resources.onImageTransferWrite(baseLevelGL + 1, generatedLevelCount, firstLayer,
+                                       layerCountOrDepth, VK_IMAGE_ASPECT_COLOR_BIT, this);
+    }
 
     OutsideRenderPassCommandBuffer *commandBuffer;
     ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer(resources, &commandBuffer));
@@ -8584,14 +8619,14 @@ angle::Result ImageHelper::generateMipmapsWithBlit(ContextVk *contextVk,
             blit.srcOffsets[1]                 = {mipWidth, mipHeight, mipDepth};
             blit.srcSubresource.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
             blit.srcSubresource.mipLevel       = mipLevel.get() - 1;
-            blit.srcSubresource.baseArrayLayer = 0;
-            blit.srcSubresource.layerCount     = mLayerCount;
+            blit.srcSubresource.baseArrayLayer = firstLayer.get();
+            blit.srcSubresource.layerCount     = layerCount;
             blit.dstOffsets[0]                 = {0, 0, 0};
             blit.dstOffsets[1]                 = {nextMipWidth, nextMipHeight, nextMipDepth};
             blit.dstSubresource.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
             blit.dstSubresource.mipLevel       = mipLevel.get();
-            blit.dstSubresource.baseArrayLayer = 0;
-            blit.dstSubresource.layerCount     = mLayerCount;
+            blit.dstSubresource.baseArrayLayer = firstLayer.get();
+            blit.dstSubresource.layerCount     = layerCount;
 
             commandBuffer->blitImage(mImage, blitSrcLayout, mImage, blitDstLayout, 1, &blit,
                                      filter);
@@ -9618,6 +9653,7 @@ void ImageHelper::onWrite(LevelIndex levelStart,
     ASSERT((layerStart == gl::OwnerLayer(kMaxContentDefinedLayerCount) && layerCount == 0) ||
            isInDepthRange || isInLayerRange);
 
+    ++mWriteRevision;
     mCurrentSingleClearValue.reset();
 
     // Mark contents of the given subresource as defined.
@@ -9889,7 +9925,8 @@ angle::Result ImageHelper::stagePartialClear(ContextVk *contextVk,
                                              const gl::InternalFormat &formatInfo,
                                              const Format &vkFormat,
                                              ImageFormatSupport formatSupport,
-                                             const uint8_t *data)
+                                             const uint8_t *data,
+                                             angle::FormatID viewFormat)
 {
     // If the input data pointer is null, the texture is filled with zeros.
     const angle::Format &intendedFormat = vkFormat.getIntendedFormat();
@@ -9951,6 +9988,23 @@ angle::Result ImageHelper::stagePartialClear(ContextVk *contextVk,
 
     const gl::OwnerLayer layerIndex = index.getLayerIndex();
     const uint32_t layerCount       = index.getLayerCount();
+
+    if (viewFormat != angle::FormatID::NONE)
+    {
+        ASSERT(!is3D && aspectFlags == VK_IMAGE_ASPECT_COLOR_BIT);
+        UtilsVk::ClearTextureParameters params = {};
+        params.aspectFlags = aspectFlags;
+        params.level = toVkLevel(levelIndexGL);
+        params.clearArea = gl::Rectangle(clearArea.x, clearArea.y, clearArea.width, clearArea.height);
+        params.clearValue = clearValue;
+        params.viewFormat = viewFormat;
+        for (gl::OwnerLayer layer = layerIndex; layer < layerIndex + layerCount; ++layer)
+        {
+            params.layer = layer;
+            ANGLE_TRY(contextVk->getUtils().clearTexture(contextVk, this, params));
+        }
+        return angle::Result::Continue;
+    }
 
     if (clearMode == ClearTextureMode::FullClear)
     {
@@ -10459,6 +10513,8 @@ void ImageHelper::copyStateAndMoveStorageFrom(ImageHelper *other)
     mUse = other->mUse;
 
     ASSERT(mImageType == other->mImageType);
+    mViewFormats             = other->mViewFormats;
+    mUnrestrictedViewFormats = other->mUnrestrictedViewFormats;
     mVkImageCreateInfo  = other->mVkImageCreateInfo;
     mTilingMode         = other->mTilingMode;
     mCreateFlags        = other->mCreateFlags;
@@ -11811,7 +11867,8 @@ angle::Result ImageHelper::readPixelsWithCompute(ContextVk *contextVk,
                                                  const VkOffset3D &srcOffset,
                                                  const VkExtent3D &srcExtent,
                                                  ptrdiff_t pixelsOffset,
-                                                 const VkImageSubresourceLayers &srcSubresource)
+                                                 const VkImageSubresourceLayers &srcSubresource,
+                                                 angle::FormatID readFormat)
 {
     ASSERT(srcOffset.z == 0 || srcSubresource.baseArrayLayer == 0);
 
@@ -11826,6 +11883,8 @@ angle::Result ImageHelper::readPixelsWithCompute(ContextVk *contextVk,
     params.outputPitch     = packPixelsParams.outputPitch;
     params.reverseRowOrder = packPixelsParams.reverseRowOrder;
     params.outputFormat    = packPixelsParams.destFormat;
+    params.sourceFormat    = readFormat;
+    params.opaqueAlpha     = packPixelsParams.opaqueAlpha;
 
     BufferHelper &packBuffer = GetImpl(packPixelsParams.packBuffer)->getBuffer();
 
@@ -11860,7 +11919,8 @@ bool ImageHelper::canCopyWithTransformForReadPixels(const PackPixelsParams &pack
         packPixelsParams.outputPitch >= srcExtent.width * readFormat->pixelBytes;
 
     // Don't allow copies from emulated formats for simplicity.
-    return !hasEmulatedImageFormat() && isSameFormatCopy && !needsTransformation &&
+    return !packPixelsParams.opaqueAlpha && !hasEmulatedImageFormat() &&
+           isSameFormatCopy && !needsTransformation &&
            isPitchMultipleOfTexelSize && isOffsetMultipleOfTexelSize && isRowLengthEnough &&
            canTransferFrom();
 }
@@ -11904,7 +11964,8 @@ angle::Result ImageHelper::readPixels(ContextVk *contextVk,
                                       VkImageAspectFlagBits copyAspectFlags,
                                       gl::OwnerLevel levelGL,
                                       gl::OwnerLayer layer,
-                                      void *pixels)
+                                      void *pixels,
+                                      angle::FormatID readFormatOverride)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ImageHelper::readPixels");
 
@@ -12004,7 +12065,7 @@ angle::Result ImageHelper::readPixels(ContextVk *contextVk,
     }
 
     return readPixelsImpl(contextVk, area, packPixelsParams, copyAspectFlags, levelGL, layer,
-                          pixels);
+                          pixels, readFormatOverride);
 }
 
 angle::Result ImageHelper::readPixelsImpl(ContextVk *contextVk,
@@ -12013,7 +12074,8 @@ angle::Result ImageHelper::readPixelsImpl(ContextVk *contextVk,
                                           VkImageAspectFlagBits copyAspectFlags,
                                           gl::OwnerLevel levelGL,
                                           gl::OwnerLayer layer,
-                                          void *pixels)
+                                          void *pixels,
+                                          angle::FormatID readFormatOverride)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ImageHelper::readPixelsImpl");
 
@@ -12056,7 +12118,14 @@ angle::Result ImageHelper::readPixelsImpl(ContextVk *contextVk,
 
     const angle::Format *rgbaFormat = &angle::Format::Get(angle::FormatID::R8G8B8A8_UNORM);
     const angle::Format *readFormat = isExternalFormat ? rgbaFormat : &getActualFormat();
-    const vk::Format &vkFormat      = contextVk->getRenderer()->getFormat(readFormat->id);
+    if (readFormatOverride != angle::FormatID::NONE)
+    {
+        ASSERT(copyAspectFlags == VK_IMAGE_ASPECT_COLOR_BIT && !isExternalFormat);
+        const angle::Format &viewFormat = angle::Format::Get(readFormatOverride);
+        ASSERT(viewFormat.pixelBytes == readFormat->pixelBytes && !viewFormat.isBlock);
+        readFormat = &viewFormat;
+    }
+    const vk::Format &vkFormat = contextVk->getRenderer()->getFormat(readFormat->id);
     const gl::InternalFormat &storageFormatInfo =
         vkFormat.getInternalFormatInfo(readFormat->componentType);
 
@@ -12215,7 +12284,7 @@ angle::Result ImageHelper::readPixelsImpl(ContextVk *contextVk,
         if (canCopyWithComputeForReadPixels(packPixelsParams, srcExtent, readFormat, pixelsOffset))
         {
             ANGLE_TRY(readPixelsWithCompute(contextVk, src, packPixelsParams, srcOffset, srcExtent,
-                                            pixelsOffset, srcSubresource));
+                                            pixelsOffset, srcSubresource, readFormat->id));
             return angle::Result::Continue;
         }
     }
@@ -12764,7 +12833,8 @@ LayerMode GetLayerMode(const vk::ImageHelper &image, uint32_t layerCount)
     const uint32_t imageLayerCount = GetImageLayerCountForView(image);
     const bool allLayers           = layerCount == imageLayerCount;
 
-    ASSERT(allLayers || (layerCount > 0 && layerCount <= gl::IMPLEMENTATION_MAX_TEXTURE_LEVELS));
+    ASSERT(allLayers ||
+           (layerCount > 0 && layerCount <= gl::IMPLEMENTATION_MAX_2D_ARRAY_TEXTURE_LAYERS));
     return allLayers ? LayerMode::All : static_cast<LayerMode>(layerCount);
 }
 
@@ -13084,10 +13154,20 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
 
     if (!image.getActualFormat().isBlock && !getCopyImageView().valid())
     {
-        ANGLE_TRY(image.initLayerImageViewWithUsage(
-            contextVk, fetchType, aspectFlags, formatSwizzle, &getCopyImageView(), LevelIndex(0),
-            image.getLevelCount(), LayerIndex(0), image.getLayerCount(), imageUsageFlags,
-            astcDecodePrecision));
+        if (reinterpretFormat == angle::FormatID::NONE)
+        {
+            ANGLE_TRY(image.initLayerImageViewWithUsage(
+                contextVk, fetchType, aspectFlags, formatSwizzle, &getCopyImageView(), LevelIndex(0),
+                image.getLevelCount(), LayerIndex(0), image.getLayerCount(), imageUsageFlags,
+                astcDecodePrecision));
+        }
+        else
+        {
+            ANGLE_TRY(image.initReinterpretedLayerImageView(
+                contextVk, fetchType, aspectFlags, formatSwizzle, &getCopyImageView(), LevelIndex(0),
+                image.getLevelCount(), LayerIndex(0), image.getLayerCount(), imageUsageFlags,
+                reinterpretFormat, astcDecodePrecision));
+        }
     }
     return angle::Result::Continue;
 }

@@ -28,6 +28,10 @@ enum class TextureUpdateResult
 class TextureVk : public TextureImpl, public angle::ObserverInterface
 {
   public:
+    static bool SupportsTextureViews(const vk::Renderer &renderer,
+                                     const gl::TextureCapsMap &caps,
+                                     const gl::Extensions &extensions);
+
     TextureVk(const gl::TextureState &state, vk::Renderer *renderer);
     ~TextureVk() override;
     void onDestroy(const gl::Context *context) override;
@@ -224,6 +228,10 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
         return *mImage;
     }
 
+    angle::Result syncCubeMipTailForSampling(ContextVk *contextVk, bool *refreshed);
+    vk::ImageHelper &getImageForStorageBinding(const gl::ImageUnit &binding);
+    void markCubeMipTailStorageWrite(const gl::ImageUnit &binding);
+
     vk::ImageHelper &getImage()
     {
         ASSERT(mImage && mImage->valid());
@@ -306,7 +314,7 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
 
     vk::ImageOrBufferViewSubresourceSerial getBufferViewSerial() const;
     vk::ImageOrBufferViewSubresourceSerial getStorageImageViewSerial(
-        const gl::ImageUnit &binding) const;
+        ContextVk *contextVk, const gl::ImageUnit &binding);
 
     GLenum getColorReadFormat(const gl::Context *context) override;
     GLenum getColorReadType(const gl::Context *context) override;
@@ -344,6 +352,7 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
         mImageView.updateSrgbDecode(imageFormat, srgbDecode);
     }
 
+    angle::Result prepareForEGLImageExport(ContextVk *contextVk);
     angle::Result ensureRenderable(ContextVk *contextVk, TextureUpdateResult *updateResultOut);
 
     bool getAndResetImmutableSamplerDirtyState()
@@ -380,8 +389,19 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     void detachTextureViewDependents(ContextVk *contextVk);
     void detachFromTextureViewSourceImage(ContextVk *contextVk);
     angle::Result ensureTextureViewImage(ContextVk *contextVk);
-    angle::Result ensureTextureViewCubeCompatible(ContextVk *contextVk);
-    angle::Result ensureTextureViewFullReinterpretability(ContextVk *contextVk);
+    angle::Result ensureTextureViewCubeCompatible(ContextVk *contextVk,
+                                                   gl::OwnerLevel requestedLevel);
+    angle::Result allocateCubeMipTail(ContextVk *contextVk, gl::OwnerLevel requestedLevel);
+    angle::Result replaceCubeMipTail(ContextVk *contextVk,
+                                     vk::ImageHelper &source,
+                                     gl::OwnerLevel firstLevel);
+    void releaseCubeMipTail(ContextVk *contextVk);
+    TextureVk *getTextureViewOwner();
+    vk::ImageHelper *getTextureViewBackingImage(TextureVk *source);
+    vk::ImageHelper &getImageForLevel(gl::OwnerLevel level);
+    vk::ImageViewHelper &getViewsForImage(ContextVk *contextVk,
+                                                    vk::ImageHelper &image);
+    angle::Result ensureTextureViewFormat(ContextVk *contextVk, VkFormat viewFormat);
     void removeTextureViewDependent(TextureVk *view);
     void releaseAndDeleteImageAndViews(ContextVk *contextVk);
     angle::Result ensureImageAllocated(ContextVk *contextVk, const vk::Format &format);
@@ -484,7 +504,13 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     // STORAGE usage.
     angle::Result generateMipmapsWithCompute(ContextVk *contextVk);
 
-    angle::Result generateMipmapsWithCPU(const gl::Context *context);
+    angle::Result generateMipmaps(const gl::Context *context,
+                                  vk::LevelIndex baseLevel,
+                                  vk::LevelIndex maxLevel,
+                                  gl::OwnerLayer firstLayer,
+                                  uint32_t layerCount);
+    angle::Result generateMipmapsWithCPU(const gl::Context *context,
+                                        const angle::Format &filterFormat);
 
     angle::Result generateMipmapLevelsWithCPU(ContextVk *contextVk,
                                               const angle::Format &sourceFormat,
@@ -559,10 +585,13 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                           bool reformatWithDraw);
     angle::Result initReadImageViews(ContextVk *contextVk, uint32_t levelCount);
     void initSingleLayerRenderTargets(ContextVk *contextVk,
+                                      vk::ImageHelper &attachmentImage,
+                                      vk::ImageViewHelper &attachmentViews,
                                       GLuint layerCount,
                                       gl::LevelIndex levelIndex,
                                       gl::RenderToTextureImageIndex renderToTextureIndex);
-    RenderTargetVk *getMultiLayerRenderTarget(ContextVk *contextVk,
+    RenderTargetVk *getMultiLayerRenderTarget(vk::ImageHelper &attachmentImage,
+                                               vk::ImageViewHelper &attachmentViews,
                                               gl::LevelIndex level,
                                               gl::LayerIndex layer,
                                               GLuint layerCount);
@@ -592,7 +621,8 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     angle::Result maybeUpdateBaseMaxLevels(ContextVk *contextVk,
                                            TextureUpdateResult *changeResultOut);
 
-    bool isFastUnpackPossible(const gl::Box &area,
+    bool isFastUnpackPossible(const vk::ImageHelper &image,
+                              const gl::Box &area,
                               GLuint rowLengthPixels,
                               GLuint imageHeightPixels,
                               const vk::Format &vkFormat,
@@ -714,6 +744,17 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     // dynamically allocated as the texture can release ownership for example and it can be
     // transferred to another |TextureVk|.
     vk::ImageHelper *mImage;
+    // Owned by a rectangular immutable texture. The mip indices stored in
+    // this allocation remain relative to the GL storage owner.
+    std::unique_ptr<vk::ImageHelper> mCubeMipTail;
+    decltype(std::declval<const vk::ImageHelper &>().getImageSerial()) mCubeTailSnapshotImageSerial;
+    uint64_t mCubeTailSnapshotRevision = 0;
+    struct CubeMipTailViews
+    {
+        vk::ImageHelper *image;
+        vk::ImageViewHelper views;
+    };
+    std::unique_ptr<CubeMipTailViews> mCubeMipTailViews;
     // The Vulkan image may be owned by another texture. Keep that texture alive
     // until this view has released all image views and queued resource uses.
     gl::SubjectBindingPointer<gl::Texture> mTextureViewSource;

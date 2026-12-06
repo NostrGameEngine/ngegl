@@ -587,7 +587,8 @@ void PackPixels(const PackPixelsParams &params,
             break;
     }
 
-    if (params.rotation == SurfaceRotation::Identity && sourceFormat == *params.destFormat)
+    if (!params.opaqueAlpha && params.rotation == SurfaceRotation::Identity &&
+        sourceFormat == *params.destFormat)
     {
         // Direct copy possible
         for (int y = 0; y < params.area.height; ++y)
@@ -600,7 +601,7 @@ void PackPixels(const PackPixelsParams &params,
 
     FastCopyFunction fastCopyFunc = sourceFormat.fastCopyFunctions.get(params.destFormat->id);
 
-    if (fastCopyFunc)
+    if (!params.opaqueAlpha && fastCopyFunc)
     {
         // Fast copy is possible through some special function
         fastCopyFunc(source, xAxisPitch, yAxisPitch, destWithOffset, params.destFormat->pixelBytes,
@@ -612,7 +613,7 @@ void PackPixels(const PackPixelsParams &params,
     ASSERT(pixelWriteFunction != nullptr);
 
     // Maximum size of any Color<T> type used.
-    uint8_t temp[16];
+    alignas(gl::ColorF) alignas(gl::ColorI) alignas(gl::ColorUI) uint8_t temp[16];
     static_assert(sizeof(temp) >= sizeof(gl::ColorF) && sizeof(temp) >= sizeof(gl::ColorUI) &&
                       sizeof(temp) >= sizeof(gl::ColorI) &&
                       sizeof(temp) >= sizeof(angle::DepthStencil),
@@ -632,6 +633,21 @@ void PackPixels(const PackPixelsParams &params,
             // readFunc and writeFunc will be using the same type of color, CopyTexImage
             // will not allow the copy otherwise.
             pixelReadFunction(src, temp);
+            if (params.opaqueAlpha)
+            {
+                if (sourceFormat.isUint())
+                {
+                    reinterpret_cast<gl::ColorUI *>(temp)->alpha = 1u;
+                }
+                else if (sourceFormat.isSint())
+                {
+                    reinterpret_cast<gl::ColorI *>(temp)->alpha = 1;
+                }
+                else
+                {
+                    reinterpret_cast<gl::ColorF *>(temp)->alpha = 1.0f;
+                }
+            }
             pixelWriteFunction(temp, dest);
         }
     }

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <deque>
+#include "common/hash_utils.h"
 #include "common/unsafe_buffers.h"
 
 #include "common/Color.h"
@@ -1721,29 +1722,28 @@ ANGLE_ENABLE_STRUCT_PADDING_WARNINGS
 struct ImageSubresourceRange
 {
     // GL max is 1000 (fits in 10 bits).
-    uint32_t level : 10;
+    uint64_t level : 10;
     // Max 31 levels (2 ** 5 - 1). Can store levelCount-1 if we need to save another bit.
-    uint32_t levelCount : 5;
+    uint64_t levelCount : 5;
     // Implementation max is 4096 (12 bits).
-    uint32_t layer : 12;
-    // One of vk::LayerMode values.  If 0, it means all layers.  Otherwise it's the count of layers
-    // which is usually 1, except for multiview in which case it can be up to
-    // gl::IMPLEMENTATION_MAX_2D_ARRAY_TEXTURE_LAYERS.
-    uint32_t layerMode : 3;
+    uint64_t layer : 12;
+    // Zero denotes the entire image. Other values count layers in the view.
+    uint64_t layerMode : 13;
     // For reads: Values are either ImageViewColorspace::Linear or ImageViewColorspace::SRGB
-    uint32_t readColorspace : 1;
+    uint64_t readColorspace : 1;
     // For writes: Values are either ImageViewColorspace::Linear or ImageViewColorspace::SRGB
-    uint32_t writeColorspace : 1;
+    uint64_t writeColorspace : 1;
+    uint64_t reserved : 22;
 
     static_assert(gl::IMPLEMENTATION_MAX_TEXTURE_LEVELS < (1 << 5),
                   "Not enough bits for level count");
     static_assert(gl::IMPLEMENTATION_MAX_2D_ARRAY_TEXTURE_LAYERS <= (1 << 12),
                   "Not enough bits for layer index");
-    static_assert(gl::IMPLEMENTATION_ANGLE_MULTIVIEW_MAX_VIEWS <= (1 << 3),
+    static_assert(gl::IMPLEMENTATION_MAX_2D_ARRAY_TEXTURE_LAYERS < (1 << 13),
                   "Not enough bits for layer count");
 };
 
-static_assert(sizeof(ImageSubresourceRange) == sizeof(uint32_t), "Size mismatch");
+static_assert(sizeof(ImageSubresourceRange) == sizeof(uint64_t), "Size mismatch");
 
 inline bool operator==(const ImageSubresourceRange &a, const ImageSubresourceRange &b)
 {
@@ -1752,13 +1752,12 @@ inline bool operator==(const ImageSubresourceRange &a, const ImageSubresourceRan
            a.writeColorspace == b.writeColorspace;
 }
 
-constexpr ImageSubresourceRange kInvalidImageSubresourceRange = {0, 0, 0, 0, 0, 0};
+constexpr ImageSubresourceRange kInvalidImageSubresourceRange = {};
 
 struct ImageOrBufferViewSubresourceSerial
 {
     ImageOrBufferViewSerial viewSerial;
     ImageSubresourceRange subresource;
-    uint32_t padding;
 };
 
 static_assert(sizeof(ImageOrBufferViewSubresourceSerial) == 16, "Size check failed");
@@ -1770,7 +1769,7 @@ inline bool operator==(const ImageOrBufferViewSubresourceSerial &a,
 }
 
 constexpr ImageOrBufferViewSubresourceSerial kInvalidImageOrBufferViewSubresourceSerial = {
-    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange, 0};
+    kInvalidImageOrBufferViewSerial, kInvalidImageSubresourceRange};
 
 // Always starts with array element zero, with descriptorCount descriptors.
 struct WriteDescriptorDesc
@@ -1787,11 +1786,12 @@ struct DescriptorInfoDesc
 {
     uint64_t samplerOrBufferSerialOrStorageFormat;
     uint64_t imageViewSerialOrOffset;
+    uint64_t imageSubresourceRange;
     uint32_t imageLayoutOrRange;
-    uint32_t imageSubresourceRange;
+    uint32_t padding;
 };
 
-static_assert(sizeof(DescriptorInfoDesc) == 24, "Size mismatch");
+static_assert(sizeof(DescriptorInfoDesc) == 32, "Size mismatch");
 
 ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
@@ -1921,7 +1921,7 @@ class DescriptorSetDesc
     size_t hash() const;
 
     size_t size() const { return mDescriptorInfos.size(); }
-    void resize(size_t count) { mDescriptorInfos.resize(count); }
+    void resize(size_t count) { mDescriptorInfos.resize(count, DescriptorInfoDesc{}); }
 
     size_t getKeySizeBytes() const { return mDescriptorInfos.size() * sizeof(DescriptorInfoDesc); }
 
@@ -2399,7 +2399,7 @@ struct hash<rx::vk::ImageSubresourceRange>
 {
     size_t operator()(const rx::vk::ImageSubresourceRange &key) const
     {
-        return *reinterpret_cast<const uint32_t *>(&key);
+        return angle::ComputeGenericHash(angle::byte_span_from_ref(key));
     }
 };
 

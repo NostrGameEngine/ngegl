@@ -88,6 +88,12 @@
     }
   },
   "GL_COMPRESSED_R11_EAC": {
+    "R16G16_UNORM": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<1, false>"
+    },
+    "R16G16_FLOAT": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<1, true>"
+    },
     "R16_UNORM": {
       "GL_UNSIGNED_BYTE": "LoadEACR11ToR16"
     },
@@ -253,6 +259,12 @@
     }
   },
   "GL_COMPRESSED_SIGNED_RG11_EAC": {
+    "R16G16B16A16_UNORM": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<2, false>"
+    },
+    "R16G16B16A16_FLOAT": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<2, true>"
+    },
     "R16G16_SNORM": {
       "GL_UNSIGNED_BYTE": "LoadEACRG11SToRG16"
     },
@@ -601,6 +613,12 @@
     }
   },
   "GL_COMPRESSED_RG11_EAC": {
+    "R16G16B16A16_UNORM": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<2, false>"
+    },
+    "R16G16B16A16_FLOAT": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<2, true>"
+    },
     "R16G16_UNORM": {
       "GL_UNSIGNED_BYTE": "LoadEACRG11ToRG16"
     },
@@ -679,6 +697,12 @@
     }
   },
   "GL_COMPRESSED_SIGNED_R11_EAC": {
+    "R16G16_UNORM": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<1, false>"
+    },
+    "R16G16_FLOAT": {
+      "GL_UNSIGNED_BYTE": "LoadEACToPaired16<1, true>"
+    },
     "R16_SNORM": {
       "GL_UNSIGNED_BYTE": "LoadEACR11SToR16"
     },

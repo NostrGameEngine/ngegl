@@ -65,41 +65,86 @@ bool IsNativeTextureViewColorFormat(const mtl::Format &format)
     }
 }
 
-// Integer RGB formats are stored as RGBA on Metal. The fourth component is
-// emulated and the GLES format controls its shader-visible value.
-bool IsEmulatedIntegerRGBTextureViewFormat(const mtl::Format &format)
+// These emulations preserve the original three components in order and append
+// a fourth one. The numeric value of that padding can depend on the upload format.
+bool IsEmulatedRGBTextureViewFormat(const mtl::Format &format)
 {
+    using angle::FormatID;
     if (!format.valid() || format.swizzled)
         return false;
     switch (format.intendedFormatId)
     {
-        case angle::FormatID::R8G8B8_UINT:
-        case angle::FormatID::R8G8B8_SINT:
-        case angle::FormatID::R16G16B16_UINT:
-        case angle::FormatID::R16G16B16_SINT:
-        case angle::FormatID::R32G32B32_UINT:
-        case angle::FormatID::R32G32B32_SINT:
-            break;
+        case FormatID::R8G8B8_UNORM:
+            return format.actualFormatId == FormatID::R8G8B8A8_UNORM;
+        case FormatID::R8G8B8_UNORM_SRGB:
+            return format.actualFormatId == FormatID::R8G8B8A8_UNORM_SRGB;
+        case FormatID::R8G8B8_SNORM:
+            return format.actualFormatId == FormatID::R8G8B8A8_SNORM;
+        case FormatID::R8G8B8_UINT:
+            return format.actualFormatId == FormatID::R8G8B8A8_UINT;
+        case FormatID::R8G8B8_SINT:
+            return format.actualFormatId == FormatID::R8G8B8A8_SINT;
+        case FormatID::R16G16B16_FLOAT:
+            return format.actualFormatId == FormatID::R16G16B16A16_FLOAT;
+        case FormatID::R16G16B16_UINT:
+            return format.actualFormatId == FormatID::R16G16B16A16_UINT;
+        case FormatID::R16G16B16_SINT:
+            return format.actualFormatId == FormatID::R16G16B16A16_SINT;
+        case FormatID::R32G32B32_FLOAT:
+            return format.actualFormatId == FormatID::R32G32B32A32_FLOAT;
+        case FormatID::R32G32B32_UINT:
+            return format.actualFormatId == FormatID::R32G32B32A32_UINT;
+        case FormatID::R32G32B32_SINT:
+            return format.actualFormatId == FormatID::R32G32B32A32_SINT;
         default:
             return false;
     }
-    const angle::Format &rgb = format.intendedAngleFormat();
-    const angle::Format &rgba = format.actualAngleFormat();
-    return rgb.channelCount == 3 && rgba.channelCount == 4 && rgb.alphaBits == 0 &&
-           rgb.redBits == rgba.redBits && rgb.greenBits == rgba.greenBits &&
-           rgb.blueBits == rgba.blueBits && rgba.alphaBits == rgb.redBits &&
-           rgba.pixelBytes * 3 == rgb.pixelBytes * 4;
 }
 
-// Native compressed formats can be viewed between the linear and sRGB forms
-// of the same compression format. Emulated and swizzled formats need separate
-// handling because their native representation may not preserve those blocks.
-bool IsNativeCompressedTextureViewFormat(const mtl::Format &format)
+bool HasMatchingEmulatedAlpha(const mtl::Format &source, const mtl::Format &view)
 {
-    return format.valid() && format.actualFormatId == format.intendedFormatId &&
-           !format.swizzled && format.actualAngleFormat().isBlock &&
-           (ConvertToLinear(format.actualFormatId) != angle::FormatID::NONE ||
-            ConvertToSRGB(format.actualFormatId) != angle::FormatID::NONE);
+    return (source.actualAngleFormat().isInt() && view.actualAngleFormat().isInt()) ||
+           ConvertToSRGB(source.actualFormatId) == view.actualFormatId ||
+           ConvertToLinear(source.actualFormatId) == view.actualFormatId;
+}
+
+// Accept compressed storage only when each source block keeps its original
+// encoding. Metal represents the BC1 RGB pair with BC1 RGBA. The existing
+// sampling swizzle or RGB upload conversion supplies opaque alpha.
+bool IsBlockPreservingTextureViewFormat(const mtl::Format &format)
+{
+    using angle::FormatID;
+    if (!format.valid() || !format.actualAngleFormat().isBlock ||
+        gl::GetTextureViewFormatClass(angle::Format::Get(format.intendedFormatId).glInternalFormat) == 0)
+    {
+        return false;
+    }
+    switch (format.intendedFormatId)
+    {
+        case FormatID::BC1_RGB_UNORM_BLOCK:
+            return format.actualFormatId == FormatID::BC1_RGBA_UNORM_BLOCK;
+        case FormatID::BC1_RGB_UNORM_SRGB_BLOCK:
+            return format.actualFormatId == FormatID::BC1_RGBA_UNORM_SRGB_BLOCK;
+        default:
+            return format.actualFormatId == format.intendedFormatId && !format.swizzled;
+    }
+}
+
+bool CanReinterpretTextureViewFormat(const mtl::Format &source,
+                                     const mtl::Format &target,
+                                     bool hasTextureSwizzle)
+{
+    if (IsNativeTextureViewColorFormat(source) && IsNativeTextureViewColorFormat(target))
+    {
+        return source.actualAngleFormat().pixelBytes == target.actualAngleFormat().pixelBytes;
+    }
+    if (IsEmulatedRGBTextureViewFormat(source) && IsEmulatedRGBTextureViewFormat(target))
+    {
+        return source.actualAngleFormat().pixelBytes == target.actualAngleFormat().pixelBytes &&
+               (hasTextureSwizzle || HasMatchingEmulatedAlpha(source, target));
+    }
+    // The caller already checked the GLES compatibility class.
+    return IsBlockPreservingTextureViewFormat(source) && IsBlockPreservingTextureViewFormat(target);
 }
 
 gl::ImageIndex GetZeroLevelIndex(const mtl::TextureRef &image)
@@ -110,6 +155,8 @@ gl::ImageIndex GetZeroLevelIndex(const mtl::TextureRef &image)
             return gl::ImageIndex::Make2D(0);
         case MTLTextureTypeCube:
             return gl::ImageIndex::MakeFromType(gl::TextureType::CubeMap, 0);
+        case MTLTextureTypeCubeArray:
+            return gl::ImageIndex::MakeFromType(gl::TextureType::CubeMapArray, 0);
         case MTLTextureType2DArray:
             return gl::ImageIndex::Make2DArray(0 /** entire layers */);
         case MTLTextureType2DMultisample:
@@ -141,6 +188,8 @@ gl::ImageIndex GetCubeOrArraySliceMipIndex(const mtl::TextureRef &image,
                 static_cast<int>(gl::TextureTarget::CubeMapPositiveX) + slice);
             return gl::ImageIndex::MakeCubeMapFace(cubeFace, level);
         }
+        case MTLTextureTypeCubeArray:
+            return gl::ImageIndex::MakeFromType(gl::TextureType::CubeMapArray, level, slice);
         case MTLTextureType2DArray:
             return gl::ImageIndex::Make2DArray(level, slice);
         case MTLTextureType2DMultisample:
@@ -170,6 +219,8 @@ gl::ImageIndex GetLayerMipIndex(const mtl::TextureRef &image, uint32_t layer, ui
                 static_cast<int>(gl::TextureTarget::CubeMapPositiveX) + layer);
             return gl::ImageIndex::MakeCubeMapFace(cubeFace, level);
         }
+        case MTLTextureTypeCubeArray:
+            return gl::ImageIndex::MakeFromType(gl::TextureType::CubeMapArray, level, layer);
         case MTLTextureType2DArray:
             return gl::ImageIndex::Make2DArray(level, layer);
         case MTLTextureType2DMultisample:
@@ -196,6 +247,7 @@ GLuint GetImageLayerIndexFrom(const gl::ImageIndex &index)
             return 0;
         case gl::TextureType::CubeMap:
             return index.cubeMapFaceIndex();
+        case gl::TextureType::CubeMapArray:
         case gl::TextureType::_2DArray:
         case gl::TextureType::_2DMultisampleArray:
         case gl::TextureType::_3D:
@@ -229,6 +281,8 @@ gl::TextureType GetTextureImageType(gl::TextureType texType)
     {
         case gl::TextureType::CubeMap:
             return gl::TextureType::_2D;
+        case gl::TextureType::CubeMapArray:
+            return gl::TextureType::_2DArray;
         case gl::TextureType::_2D:
         case gl::TextureType::_2DArray:
         case gl::TextureType::_2DMultisample:
@@ -706,8 +760,14 @@ ANGLE_APPLE_UNUSED
 GLenum OverrideSwizzleValue(const gl::Context *context,
                             GLenum swizzle,
                             const mtl::Format &format,
-                            const gl::InternalFormat &glInternalFormat)
+                            const gl::InternalFormat &glInternalFormat,
+                            bool opaqueAlpha)
 {
+    if (opaqueAlpha && swizzle == GL_ALPHA)
+    {
+        return GL_ONE;
+    }
+
     if (format.actualAngleFormat().hasDepthOrStencilBits())
     {
         ASSERT(!format.swizzled);
@@ -789,9 +849,10 @@ gl::Extents GetTextureGLSize(const mtl::TextureRef &texture,
                              const mtl::MipmapNativeLevel &nativeLevel)
 {
     gl::Extents size = texture->size(nativeLevel);
-    if (texture->textureType() == MTLTextureType2DArray)
+    if (texture->textureType() == MTLTextureType2DArray ||
+        texture->textureType() == MTLTextureTypeCubeArray)
     {
-        size.depth = static_cast<int>(texture->arrayLength());
+        size.depth = static_cast<int>(texture->cubeFacesOrArrayLength());
     }
     return size;
 }
@@ -952,6 +1013,33 @@ class TextureMtl::NativeTextureWrapperWithViewSupport : public NativeTextureWrap
 };
 
 // TextureMtl implementation
+bool TextureMtl::SupportsTextureViews(const DisplayMtl &display,
+                                      const gl::TextureCapsMap &caps,
+                                      const gl::Extensions &extensions)
+{
+    const bool hasSwizzle = display.getFeatures().hasTextureSwizzle.enabled;
+    std::vector<std::pair<uint32_t, const mtl::Format *>> supported;
+    for (GLenum internalFormat : gl::GetAllSizedInternalFormats())
+    {
+        const uint32_t viewClass = gl::GetTextureViewFormatClass(internalFormat);
+        if (viewClass == 0 || !caps.get(internalFormat).texturable ||
+            !gl::GetSizedInternalFormatInfo(internalFormat).textureSupport(gl::ES_3_1, extensions))
+        {
+            continue;
+        }
+        const mtl::Format &format = display.getPixelFormat(angle::Format::InternalFormatToID(internalFormat));
+        for (const auto &other : supported)
+        {
+            if (other.first == viewClass && !CanReinterpretTextureViewFormat(*other.second, format, hasSwizzle))
+            {
+                return false;
+            }
+        }
+        supported.emplace_back(viewClass, &format);
+    }
+    return true;
+}
+
 TextureMtl::TextureMtl(const gl::TextureState &state) : TextureImpl(state) {}
 
 TextureMtl::~TextureMtl() = default;
@@ -1095,6 +1183,10 @@ angle::Result TextureMtl::ensureNativeStorageCreated(const gl::Context *context,
     ANGLE_TRY(createNativeStorage(context, mState.getType(), mips, 0, desc.size, format));
 
     // Transfer data from defined images to actual texture object
+    const uint32_t destinationArrayLength =
+        mNativeTextureStorage->textureType() == MTLTextureTypeCubeArray
+            ? mNativeTextureStorage->cubeFacesOrArrayLength()
+            : mNativeTextureStorage->arrayLength();
     int numCubeFaces = static_cast<int>(mNativeTextureStorage->cubeFaces());
     for (int face = 0; face < numCubeFaces; ++face)
     {
@@ -1108,7 +1200,7 @@ angle::Result TextureMtl::ensureNativeStorageCreated(const gl::Context *context,
             // format.
             gl::Extents actualMipSize = mNativeTextureStorage->size(imageMipLevel);
             if (imageToTransfer && imageToTransfer->sizeAt0() == actualMipSize &&
-                imageToTransfer->arrayLength() == mNativeTextureStorage->arrayLength() &&
+                imageToTransfer->arrayLength() == destinationArrayLength &&
                 imageToTransfer->pixelFormat() == mNativeTextureStorage->pixelFormat())
             {
                 mtl::BlitCommandEncoder *encoder = GetBlitCommandEncoderForResources(
@@ -1152,8 +1244,8 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
         (mState.getImmutableFormat() &&
          (contextMtl->getNativeFormatCaps(format.metalFormat).writable ||
           IsNativeTextureViewColorFormat(format) ||
-          IsEmulatedIntegerRGBTextureViewFormat(format) ||
-          IsNativeCompressedTextureViewFormat(format))) ||
+          IsEmulatedRGBTextureViewFormat(format) ||
+          IsBlockPreservingTextureViewFormat(format))) ||
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
             contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
@@ -1170,6 +1262,15 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
             ANGLE_TRY(mtl::Texture::MakeCubeTexture(contextMtl, format, size.width, mips,
                                                     /** renderTargetOnly */ false, allowFormatView,
                                                     &nativeTextureStorage));
+            break;
+        case gl::TextureType::CubeMapArray:
+            ANGLE_CHECK(contextMtl, contextMtl->getDisplay()->supportsEitherGPUFamily(4, 2),
+                        "Metal cube map arrays are unavailable", GL_INVALID_OPERATION);
+            ASSERT(size.width == size.height && size.depth % gl::kCubeFaceCount == 0);
+            mSlices = size.depth;
+            ANGLE_TRY(mtl::Texture::MakeCubeArrayTexture(
+                contextMtl, format, size.width, mips, mSlices / static_cast<uint32_t>(gl::kCubeFaceCount),
+                /*renderTargetOnly=*/false, allowFormatView, &nativeTextureStorage));
             break;
         case gl::TextureType::_3D:
             ANGLE_TRY(mtl::Texture::Make3DTexture(
@@ -1431,6 +1532,13 @@ mtl::TextureRef TextureMtl::createImageViewFromTextureStorage(GLuint cubeFaceOrZ
     {
         // Cube texture's image is per face.
         image = mNativeTextureStorage->createSliceMipView(cubeFaceOrZero, glLevel);
+    }
+    else if (mNativeTextureStorage->textureType() == MTLTextureTypeCubeArray)
+    {
+        // GLES upload and framebuffer operations address a flat array of cube faces.
+        image = mNativeTextureStorage->getNativeTexture()->createSubresourceView(
+            MTLTextureType2DArray, mNativeTextureStorage->getNativeLevel(glLevel), 1, 0,
+            mNativeTextureStorage->cubeFacesOrArrayLength(), mNativeTextureStorage->pixelFormat());
     }
     else
     {
@@ -1814,24 +1922,10 @@ angle::Result TextureMtl::setTextureView(const gl::Context *context,
     const GLenum sourceInternalFormat =
         source->getFormat(sourceTarget, 0).info->sizedInternalFormat;
     const bool sameFormat = sourceInternalFormat == internalFormat;
-    const bool nativeColorReinterpret = IsNativeTextureViewColorFormat(sourceFormat) &&
-                                        IsNativeTextureViewColorFormat(format) &&
-                                        sourceFormat.actualAngleFormat().pixelBytes ==
-                                            format.actualAngleFormat().pixelBytes;
-    const bool emulatedRGBReinterpret = IsEmulatedIntegerRGBTextureViewFormat(sourceFormat) &&
-                                        IsEmulatedIntegerRGBTextureViewFormat(format) &&
-                                        sourceFormat.actualAngleFormat().pixelBytes ==
-                                            format.actualAngleFormat().pixelBytes;
-    const bool nativeCompressedColorspace = IsNativeCompressedTextureViewFormat(sourceFormat) &&
-                                            IsNativeCompressedTextureViewFormat(format) &&
-                                            gl::AreTextureViewFormatsCompatible(sourceInternalFormat,
-                                                                                internalFormat) &&
-                                            sourceFormat.actualAngleFormat().isSRGB !=
-                                                format.actualAngleFormat().isSRGB;
     ANGLE_CHECK(contextMtl,
-                sameFormat || ((mState.getType() != gl::TextureType::_2DMultisample &&
-                                mState.getType() != gl::TextureType::_2DMultisampleArray) &&
-                               (nativeColorReinterpret || emulatedRGBReinterpret || nativeCompressedColorspace)),
+                sameFormat || CanReinterpretTextureViewFormat(
+                                  sourceFormat, format,
+                                  contextMtl->getDisplay()->getFeatures().hasTextureSwizzle.enabled),
                 "Metal texture view format requires emulation", GL_INVALID_OPERATION);
     mtl::TextureRef nativeView = storage->getNativeTexture()->createSubresourceView(
         nativeType, storage->getNativeLevel(minLevel), numLevels, minLayer, numLayers,
@@ -2224,6 +2318,8 @@ angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
         ContextMtl *contextMtl             = mtl::GetImpl(context);
         const angle::FeaturesMtl &features = contextMtl->getDisplay()->getFeatures();
         const mtl::Format &format          = mNativeTextureStorage->getFormat();
+        const bool opaqueAlpha =
+            mState.getImmutableFormat() && IsEmulatedRGBTextureViewFormat(format);
 
         // Sampling from unused channels of depth and stencil textures is undefined in Metal.
         // ANGLE relies on swizzled views to enforce values required by OpenGL ES specs. Some
@@ -2231,7 +2327,7 @@ angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
         const bool skipStencilSwizzle = format.actualFormatId == angle::FormatID::S8_UINT &&
                                         features.avoidStencilTextureSwizzle.enabled;
         if (!skipStencilSwizzle &&
-            (mState.getSwizzleState().swizzleRequired() ||
+            (opaqueAlpha || mState.getSwizzleState().swizzleRequired() ||
              format.actualAngleFormat().hasDepthOrStencilBits() || format.swizzled) &&
             features.hasTextureSwizzle.enabled)
         {
@@ -2239,13 +2335,17 @@ angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
 
             MTLTextureSwizzleChannels swizzle = MTLTextureSwizzleChannelsMake(
                 mtl::GetTextureSwizzle(OverrideSwizzleValue(
-                    context, mState.getSwizzleState().swizzleRed, format, glInternalFormat)),
+                    context, mState.getSwizzleState().swizzleRed, format, glInternalFormat,
+                    opaqueAlpha)),
                 mtl::GetTextureSwizzle(OverrideSwizzleValue(
-                    context, mState.getSwizzleState().swizzleGreen, format, glInternalFormat)),
+                    context, mState.getSwizzleState().swizzleGreen, format, glInternalFormat,
+                    opaqueAlpha)),
                 mtl::GetTextureSwizzle(OverrideSwizzleValue(
-                    context, mState.getSwizzleState().swizzleBlue, format, glInternalFormat)),
+                    context, mState.getSwizzleState().swizzleBlue, format, glInternalFormat,
+                    opaqueAlpha)),
                 mtl::GetTextureSwizzle(OverrideSwizzleValue(
-                    context, mState.getSwizzleState().swizzleAlpha, format, glInternalFormat)));
+                    context, mState.getSwizzleState().swizzleAlpha, format, glInternalFormat,
+                    opaqueAlpha)));
 
             MTLPixelFormat pixelFormat = mViewFromBaseToMaxLevel->pixelFormat();
             if (mState.isStencilMode())
@@ -2517,6 +2617,7 @@ angle::Result TextureMtl::redefineImage(const gl::Context *context,
                     contextMtl, mtlFormat, size.width, size.height, size.depth, 1,
                     /** renderTargetOnly */ false, allowFormatView, &imageDef.image));
                 break;
+            case gl::TextureType::CubeMapArray:
             case gl::TextureType::_2DArray:
                 ANGLE_TRY(mtl::Texture::Make2DArrayTexture(
                     contextMtl, mtlFormat, size.width, size.height, 1, size.depth,
@@ -2636,7 +2737,8 @@ angle::Result TextureMtl::setSubImageImpl(const gl::Context *context,
     const uint8_t *usablePixels = ANGLE_UNSAFE_TODO(oriPixels + sourceSkipBytes);
 
     // Upload to texture
-    if (index.getType() == gl::TextureType::_2DArray)
+    if (index.getType() == gl::TextureType::_2DArray ||
+        index.getType() == gl::TextureType::CubeMapArray)
     {
         // OpenGL unifies texture array and texture 3d's box area by using z & depth as array start
         // index & length for texture array. However, Metal treats them differently. We need to
@@ -3181,6 +3283,7 @@ angle::Result TextureMtl::copySubImageCPU(const gl::Context *context,
         case gl::TextureType::CubeMap:
             dstSlice = 0;
             break;
+        case gl::TextureType::CubeMapArray:
         case gl::TextureType::_2DArray:
             ASSERT(index.hasLayer());
             dstSlice = index.getLayerIndex();

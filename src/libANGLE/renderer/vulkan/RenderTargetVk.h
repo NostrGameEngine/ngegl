@@ -112,6 +112,7 @@ class RenderTargetVk final : public FramebufferAttachmentRenderTarget
 
     angle::FormatID getImageActualFormatID() const;
     const angle::Format &getImageActualFormat() const;
+    void setIntendedFormatOverride(angle::FormatID format) { mIntendedFormatOverride = format; }
     angle::FormatID getImageIntendedFormatID() const;
     const angle::Format &getImageIntendedFormat() const;
 
@@ -232,6 +233,7 @@ class RenderTargetVk final : public FramebufferAttachmentRenderTarget
     // The color or depth/stencil attachment of the framebuffer and its view.
     vk::ImageHelper *mImage;
     vk::ImageViewHelper *mImageViews;
+    angle::FormatID mIntendedFormatOverride;
 
     // If present, this is the corresponding resolve attachment and its view.  This is used to
     // implement GL_EXT_multisampled_render_to_texture, so while the rendering is done on mImage

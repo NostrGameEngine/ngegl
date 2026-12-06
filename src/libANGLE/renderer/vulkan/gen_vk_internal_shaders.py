@@ -701,6 +701,7 @@ def main():
         for shader in os.listdir(shaders_dir)
         if os.path.splitext(shader)[1] == '.inc'
     ])
+    shader_headers.append(os.path.join('..', 'shaders', 'SoftwareBvhInverse.inc'))
     if print_inputs:
         glslang_binaries = [get_linux_glslang_exe_path(), get_win_glslang_exe_path()]
         glslang_binary_hashes = [path + '.sha1' for path in glslang_binaries]

@@ -1627,6 +1627,9 @@ angle::Result readPixelsCopyImpl(
     // Copy pixels row by row
     packPixelsRowParams.area.height     = 1;
     packPixelsRowParams.reverseRowOrder = false;
+    packPixelsRowParams.opaqueAlpha = readFormat.intendedAngleFormat().alphaBits == 0 &&
+                                      readAngleFormat.alphaBits != 0 &&
+                                      packPixelsParams.destFormat->alphaBits != 0;
     for (int r = startRow, i = 0; i < area.height;
          ++i, r += rowOffset, ANGLE_UNSAFE_TODO(pixels += packPixelsRowParams.outputPitch))
     {
@@ -1791,8 +1794,13 @@ angle::Result FramebufferMtl::readPixelsToBuffer(const gl::Context *context,
     mtl::TextureRef texture = renderTarget->getTexture();
 
     const mtl::BufferRef &dstBuffer = *pDstBuffer;
+    mtl::TextureRef source = texture;
+    if (dstAngleFormat.alphaBits != 0)
+    {
+        ANGLE_TRY(mtl::GetColorReadTexture(contextMtl, texture, &source));
+    }
 
-    if (dstAngleFormat.id != readAngleFormat.id || texture->samples() > 1 ||
+    if (source != texture || dstAngleFormat.id != readAngleFormat.id || texture->samples() > 1 ||
         (dstBufferOffset % dstAngleFormat.pixelBytes) ||
         (dstBufferOffset % mtl::kTextureToBufferBlittingAlignment) ||
         (dstBufferRowPitch < area.width * dstAngleFormat.pixelBytes))
@@ -1834,7 +1842,7 @@ angle::Result FramebufferMtl::readPixelsToBuffer(const gl::Context *context,
         params.bufferStartOffset = dstBufferOffset;
         params.bufferRowPitch    = dstBufferRowPitch;
 
-        params.texture                = texture;
+        params.texture                = source;
         params.textureArea            = area;
         params.textureLevel           = renderTarget->getLevelIndex();
         params.textureSliceOrDepth    = renderTarget->getLayerIndex();

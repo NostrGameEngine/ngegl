@@ -1972,6 +1972,53 @@ void LoadEACRG11SToRG16F(const ImageLoadContext &context,
                       outputRowPitch, outputDepthPitch, true, true);
 }
 
+template <size_t ChannelCount, bool IsFloat>
+void LoadEACToPaired16(const ImageLoadContext &context,
+                      size_t width,
+                      size_t height,
+                      size_t depth,
+                      const uint8_t *input,
+                      size_t inputRowPitch,
+                      size_t inputDepthPitch,
+                      uint8_t *output,
+                      size_t outputRowPitch,
+                      size_t outputDepthPitch)
+{
+    static_assert(ChannelCount == 1 || ChannelCount == 2);
+    constexpr size_t kPixelStride = ChannelCount * 2;
+    for (size_t z = 0; z < depth; ++z)
+    {
+        for (size_t y = 0; y < height; y += 4)
+        {
+            const ETC2Block *sourceRow =
+                priv::OffsetDataPointer<ETC2Block>(input, y / 4, z, inputRowPitch, inputDepthPitch);
+            uint16_t *destRow =
+                priv::OffsetDataPointer<uint16_t>(output, y, z, outputRowPitch, outputDepthPitch);
+            for (size_t x = 0; x < width; x += 4)
+            {
+                for (size_t channel = 0; channel < ChannelCount; ++channel)
+                {
+                    const ETC2Block &block = sourceRow[x / 4 * ChannelCount + channel];
+                    uint16_t *dest = destRow + x * kPixelStride + channel;
+                    block.decodeAsSingleEACChannel(dest, x, y, width, height, kPixelStride,
+                                                   outputRowPitch, false, IsFloat);
+                    block.decodeAsSingleEACChannel(dest + ChannelCount, x, y, width, height,
+                                                   kPixelStride, outputRowPitch, true, IsFloat);
+                }
+            }
+        }
+    }
+}
+
+template void LoadEACToPaired16<1, false>(const ImageLoadContext &, size_t, size_t, size_t,
+                                         const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+template void LoadEACToPaired16<2, false>(const ImageLoadContext &, size_t, size_t, size_t,
+                                         const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+template void LoadEACToPaired16<1, true>(const ImageLoadContext &, size_t, size_t, size_t,
+                                        const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+template void LoadEACToPaired16<2, true>(const ImageLoadContext &, size_t, size_t, size_t,
+                                        const uint8_t *, size_t, size_t, uint8_t *, size_t, size_t);
+
 void LoadETC2RGB8ToRGBA8(const ImageLoadContext &context,
                          size_t width,
                          size_t height,

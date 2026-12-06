@@ -12,12 +12,17 @@
 
 #include <type_traits>
 
+#include "common/SoftwareRayQuerySceneABI.h"
 #include "common/system_utils.h"
 #include "common/utilities.h"
+#include "libANGLE/AccelerationStructure.h"
 #include "libANGLE/Caps.h"
 #include "libANGLE/formatutils.h"
+#include "libANGLE/renderer/SoftwareBvhLayout.h"
 #include "libANGLE/renderer/driver_utils.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
+#include "libANGLE/renderer/vulkan/TextureVk.h"
+#include "libANGLE/renderer/vulkan/SoftwareRayQueryStorageLimits.h"
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 #include "vk_format_utils.h"
@@ -1509,17 +1514,71 @@ void Renderer::ensureCapsInitialized() const
     // GL_OES_compressed_paletted_texture
     mNativeExtensions.compressedPalettedTextureOES = true;
 
-    // The native backend checks the effective version, features and entry points.
-    mNativeExtensions.rayQueryNGE = supportsNativeRayQuery();
+    // Use the compute fallback only when native traversal is unavailable.
+    const bool nativeRayQuery = supportsNativeRayQuery();
+    mNativeExtensions.rayQueryNGE = nativeRayQuery;
+    const std::string fallbackSetting =
+        angle::GetEnvironmentVar("ANGLE_ENABLE_EXPERIMENTAL_NGE_RAY_QUERY_FALLBACK");
+    if (!nativeRayQuery && !isMockICDEnabled() &&
+        (fallbackSetting.empty() || fallbackSetting == "1"))
+    {
+        constexpr VkShaderStageFlags kRayQueryStages =
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        constexpr uint32_t kSceneDescriptors =
+            gl::kMaxAccelerationStructureBindings * angle::software_ray::kScenePartCount;
+        software_bvh::VulkanRayQueryDescriptorUsage usage;
+        usage.add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kSceneDescriptors, kRayQueryStages);
+        usage.add(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, kRayQueryStages);
+        usage.add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, gl::limits::kMinimumComputeStorageBuffers,
+                  VK_SHADER_STAGE_COMPUTE_BIT);
+        if (mFeatures.emulateTransformFeedback.enabled)
+        {
+            usage.add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                      gl::IMPLEMENTATION_MAX_TRANSFORM_FEEDBACK_BUFFERS, VK_SHADER_STAGE_VERTEX_BIT);
+        }
+        VkShaderStageFlags atomicCounterStages = 0;
+        if (maxVertexStageAtomicCounterBuffers)
+        {
+            atomicCounterStages |= VK_SHADER_STAGE_VERTEX_BIT;
+        }
+        if (maxPerStageAtomicCounterBuffers)
+        {
+            atomicCounterStages |= VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        }
+        if (atomicCounterStages)
+        {
+            usage.add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                      gl::IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFER_BINDINGS, atomicCounterStages);
+        }
+        // The instance builder uses one bounds node and one traversal record
+        // for its smallest TLAS. Vulkan compute kernels dispatch 64 threads in X.
+        constexpr uint64_t kMinWorldBytes =
+            sizeof(software_bvh::BoundsNode) + software_bvh::kWorldBytesPerInstance;
+        constexpr uint32_t kBuildGroupSize = 64;
+        mNativeExtensions.rayQueryNGE =
+            mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute] >=
+                static_cast<GLint>(gl::limits::kMinimumComputeStorageBuffers) &&
+            mNativeCaps.maxShaderStorageBlockSize >= static_cast<GLint64>(kMinWorldBytes) &&
+            mMaxMemoryAllocationSize >= kMinWorldBytes &&
+            limitsVk.maxComputeWorkGroupSize[0] >= kBuildGroupSize &&
+            limitsVk.maxComputeWorkGroupInvocations >= kBuildGroupSize &&
+            limitsVk.maxComputeWorkGroupCount[0] > 0 &&
+            usage.fits(limitsVk, static_cast<uint32_t>(mNativeCaps.maxDrawBuffers));
+    }
 
     // Limits for texture and buffer allocations
     mNativeLimitations.maxBufferBytes  = static_cast<size_t>(mMaxMemoryAllocationSize);
     mNativeLimitations.maxTextureBytes = static_cast<size_t>(mMaxMemoryAllocationSize);
-    mNativeLimitations.rayQueryRequiresGLES31 = !supportsNativeRayQuery();
+    mNativeLimitations.usesSoftwareRayQuery = mNativeExtensions.rayQueryNGE && !nativeRayQuery;
+    mNativeLimitations.rayQueryRequiresGLES31 = !nativeRayQuery;
 
     // Ask the front-end to handle robust-init when copying between mips of the same texture via
     // glCopyTexImage2D.
     mNativeLimitations.noRobustInitOnOOBCopyTexImageSameTexture = true;
+
+    const bool textureViews = TextureVk::SupportsTextureViews(*this, mNativeTextureCaps, mNativeExtensions);
+    mNativeExtensions.textureViewEXT = textureViews;
+    mNativeExtensions.textureViewOES = textureViews;
 
     // Log any missing extensions required for GLES 3.2.
     LogMissingExtensionsForGLES32(mNativeExtensions);

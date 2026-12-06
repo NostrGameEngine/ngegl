@@ -139,6 +139,7 @@ struct PackPixelsParams
     bool reverseRowOrder;
     ptrdiff_t offset;
     SurfaceRotation rotation;
+    bool opaqueAlpha = false;
 };
 
 void PackPixels(const PackPixelsParams &params,

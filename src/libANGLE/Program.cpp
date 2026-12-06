@@ -48,6 +48,14 @@ namespace gl
 
 namespace
 {
+bool HasAccelerationStructureUniforms(const ProgramExecutable &executable)
+{
+    const auto &uniforms = executable.getUniforms();
+    return std::any_of(uniforms.begin(), uniforms.end(), [](const LinkedUniform &uniform) {
+        return uniform.isAccelerationStructure();
+    });
+}
+
 void InitUniformBlockLinker(const ProgramState &state, UniformBlockLinker *blockLinker)
 {
     for (ShaderType shaderType : AllShaderTypes())
@@ -2323,6 +2331,13 @@ angle::Result Program::serialize(const Context *context)
 
     mState.mExecutable->save(&stream);
 
+    // Native acceleration structures and software scenes use different shader
+    // resources even on the same renderer. The mode is fixed by the display.
+    if (HasAccelerationStructureUniforms(*mState.mExecutable))
+    {
+        stream.writeBool(context->getLimitations().usesSoftwareRayQuery);
+    }
+
     // Warn the app layer if saving a binary with unsupported transform feedback.
     if (!mState.mExecutable->getLinkedTransformFeedbackVaryings().empty() &&
         context->getFrontendFeatures().disableProgramCachingForTransformFeedback.enabled)
@@ -2481,6 +2496,16 @@ bool Program::deserialize(const Context *context, BinaryInputStream &stream)
     // duplicated in the executable for convenience.
     mState.mExecutable->mPod.isSeparable = mState.mSeparable;
     mState.mExecutable->load(&stream);
+    if (HasAccelerationStructureUniforms(*mState.mExecutable))
+    {
+        const bool softwareRayQuery = stream.readBool();
+        if (stream.error() || !context->getExtensions().rayQueryNGE ||
+            softwareRayQuery != context->getLimitations().usesSoftwareRayQuery)
+        {
+            mState.mInfoLog << "Cannot load program binary with a different ray-query mode.";
+            return false;
+        }
+    }
 
     static_assert(static_cast<unsigned long>(ShaderType::EnumCount) <= sizeof(unsigned long) * 8,
                   "Too many shader types");

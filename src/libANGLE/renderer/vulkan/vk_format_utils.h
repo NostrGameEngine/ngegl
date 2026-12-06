@@ -276,6 +276,23 @@ bool HasSampleOnlyTextureFormatSupport(vk::Renderer *renderer, angle::FormatID f
 bool IsFilterableFormat(const angle::Format &format);
 // Checks if it is a ETC texture format
 bool IsETCFormat(angle::FormatID formatID);
+
+struct EacTextureViewFormats
+{
+    angle::FormatID unsignedFormat;
+    angle::FormatID signedFormat;
+    angle::FormatID unormStorage;
+    angle::FormatID snormView;
+    angle::FormatID floatStorage;
+
+    bool usesPairedStorage(angle::FormatID actual) const
+    {
+        return actual == unormStorage || actual == floatStorage;
+    }
+};
+
+const EacTextureViewFormats *GetEacTextureViewFormats(angle::FormatID intended);
+
 // Checks if it is an ASTC texture format
 bool IsASTC3DFormat(angle::FormatID formatID);
 // Checks if it is a BC texture format

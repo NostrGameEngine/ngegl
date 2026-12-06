@@ -304,6 +304,7 @@ void GetSliceAndDepth(const ImageNativeIndex &index, GLint *layer, GLint *startD
         case gl::TextureType::CubeMap:
             *layer = index.cubeMapFaceIndex();
             break;
+        case gl::TextureType::CubeMapArray:
         case gl::TextureType::_2DArray:
         case gl::TextureType::_2DMultisampleArray:
             *layer = index.getLayerIndex();
@@ -710,6 +711,7 @@ angle::Result ReadTexturePerSliceBytes(const gl::Context *context,
     switch (texture->textureType())
     {
         case MTLTextureTypeCube:
+        case MTLTextureTypeCubeArray:
         case MTLTextureType2DArray:
             layer = sliceOrDepth;
             break;
@@ -744,6 +746,7 @@ angle::Result ReadTexturePerSliceBytesToBuffer(const gl::Context *context,
     switch (texture->textureType())
     {
         case MTLTextureTypeCube:
+        case MTLTextureTypeCubeArray:
         case MTLTextureType2DArray:
             layer = sliceOrDepth;
             break;
@@ -1326,6 +1329,29 @@ bool IsFormatEmulated(const mtl::Format &mtlFormat)
     bool isFormatEmulated;
     (void)GetEmulatedColorWriteMask(mtlFormat, &isFormatEmulated);
     return isFormatEmulated;
+}
+
+angle::Result GetColorReadTexture(ContextMtl *contextMtl,
+                                  const TextureRef &texture,
+                                  TextureRef *sourceOut)
+{
+    if ((texture->getColorWritableMask() & MTLColorWriteMaskAlpha) == 0 &&
+        texture->samples() == 1 && contextMtl->getDisplay()->getFeatures().hasTextureSwizzle.enabled)
+    {
+        // Respect the logical alpha when a read can expose the physical padding.
+        const auto swizzle = MTLTextureSwizzleChannelsMake(
+            MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue,
+            MTLTextureSwizzleOne);
+        *sourceOut = texture->createMipsSwizzleView(kZeroNativeMipLevel, texture->mipmapLevels(),
+                                                     texture->pixelFormat(), swizzle);
+        ANGLE_CHECK(contextMtl, *sourceOut && (*sourceOut)->valid(),
+                    "Cannot create an opaque Metal color read view", GL_INVALID_OPERATION);
+    }
+    else
+    {
+        *sourceOut = texture;
+    }
+    return angle::Result::Continue;
 }
 
 size_t EstimateTextureSizeInBytes(const mtl::Format &mtlFormat,

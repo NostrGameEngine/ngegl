@@ -2071,7 +2071,12 @@ Error Display::createImage(const gl::Context *context,
 
     angle::UniqueObjectPointer<Image, Display> imagePtr(
         new Image(mImplementation, id, context, target, sibling, attribs), this);
-    ANGLE_TRY(imagePtr->initialize(this, context));
+    Error error = imagePtr->initialize(this, context);
+    if (error.isError())
+    {
+        mImageHandleAllocator.release(id.value);
+        return error;
+    }
 
     Image *image = imagePtr.release();
 

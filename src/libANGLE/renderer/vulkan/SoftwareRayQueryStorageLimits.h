@@ -59,7 +59,7 @@ class VulkanRayQueryDescriptorUsage
         return 0;
     }
 
-    bool fits(const VkPhysicalDeviceLimits &limits) const
+    bool fits(const VkPhysicalDeviceLimits &limits, uint32_t colorAttachments = 0) const
     {
         if (mAllStages > limits.maxDescriptorSetStorageBuffers ||
             mDynamic > limits.maxDescriptorSetStorageBuffersDynamic)
@@ -68,7 +68,8 @@ class VulkanRayQueryDescriptorUsage
             if (mStoragePerStage[i] > limits.maxPerStageDescriptorStorageBuffers ||
                 mResourcesPerStage[i] > limits.maxPerStageResources)
                 return false;
-        return true;
+        return resourcesForStage(VK_SHADER_STAGE_FRAGMENT_BIT) + colorAttachments <=
+               limits.maxPerStageResources;
     }
 
   private:

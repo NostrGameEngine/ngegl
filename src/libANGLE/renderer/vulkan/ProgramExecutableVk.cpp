@@ -1811,10 +1811,6 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
         }
     }
 
-    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
-        context, mDefaultUniformAndXfbSetDesc,
-        &mDescriptorSetLayouts[DescriptorSetIndex::UniformsAndXfb]));
-
     // Uniform buffers:
     mUniformBuffersSetDesc = {};
 
@@ -1848,10 +1844,6 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
 
     addInterfaceBlockDescriptorSetDesc(mExecutable->getUniformBlocks(), linkedShaderStages,
                                        mUniformBufferDescriptorType, &mUniformBuffersSetDesc);
-
-    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
-        context, mUniformBuffersSetDesc,
-        &mDescriptorSetLayouts[DescriptorSetIndex::UniformBuffers]));
 
     // Storage buffers, atomic counter buffers and images:
     mShaderResourceSetDesc = {};
@@ -1907,10 +1899,6 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
         mAccelerationStructureUniformIndices.push_back(index);
     }
 
-    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
-        context, mShaderResourceSetDesc,
-        &mDescriptorSetLayouts[DescriptorSetIndex::ShaderResource]));
-
     // Textures:
     mTextureSetDesc = {};
     ANGLE_TRY(addTextureDescriptorSetDesc(context, activeTextures, &mTextureSetDesc));
@@ -1931,6 +1919,19 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
         ANGLE_VK_CHECK(context, usage.fits(limits), VK_ERROR_FEATURE_NOT_PRESENT);
         mSoftwareRayQueryFragmentResources = usage.resourcesForStage(VK_SHADER_STAGE_FRAGMENT_BIT);
     }
+
+    // Validate the software scene's resource budget before creating any Vulkan layout.
+    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
+        context, mDefaultUniformAndXfbSetDesc,
+        &mDescriptorSetLayouts[DescriptorSetIndex::UniformsAndXfb]));
+
+    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
+        context, mUniformBuffersSetDesc,
+        &mDescriptorSetLayouts[DescriptorSetIndex::UniformBuffers]));
+
+    ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
+        context, mShaderResourceSetDesc,
+        &mDescriptorSetLayouts[DescriptorSetIndex::ShaderResource]));
 
     ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
         context, mTextureSetDesc, &mDescriptorSetLayouts[DescriptorSetIndex::Texture]));

@@ -213,6 +213,28 @@ angle::Result Texture::MakeCubeTexture(ContextMtl *context,
 }
 
 /** static */
+angle::Result Texture::MakeCubeArrayTexture(ContextMtl *context,
+                                            const Format &format,
+                                            uint32_t size,
+                                            uint32_t mips,
+                                            uint32_t cubes,
+                                            bool renderTargetOnly,
+                                            bool allowFormatView,
+                                            TextureRef *refOut)
+{
+    ANGLE_MTL_OBJC_SCOPE
+    {
+        MTLTextureDescriptor *desc =
+            [MTLTextureDescriptor textureCubeDescriptorWithPixelFormat:format.metalFormat
+                                                                  size:size
+                                                             mipmapped:mips == 0 || mips > 1];
+        desc.textureType = MTLTextureTypeCubeArray;
+        desc.arrayLength = cubes;
+        return MakeTexture(context, format, desc, mips, renderTargetOnly, allowFormatView, refOut);
+    }  // ANGLE_MTL_OBJC_SCOPE
+}
+
+/** static */
 angle::Result Texture::Make2DMSTexture(ContextMtl *context,
                                        const Format &format,
                                        uint32_t width,
@@ -750,6 +772,7 @@ TextureRef Texture::createSliceMipView(uint32_t slice, const MipmapNativeLevel &
         switch (textureType())
         {
             case MTLTextureTypeCube:
+            case MTLTextureTypeCubeArray:
             case MTLTextureType2D:
             case MTLTextureType2DArray:
                 return createSliceView(slice, level, 1, pixelFormat());
@@ -784,7 +807,7 @@ TextureRef Texture::createSliceView(uint32_t slice,
                                     MTLPixelFormat format)
 {
     ASSERT(textureType() == MTLTextureType2D || textureType() == MTLTextureType2DArray ||
-           textureType() == MTLTextureTypeCube);
+           textureType() == MTLTextureTypeCube || textureType() == MTLTextureTypeCubeArray);
     return createSubresourceView(MTLTextureType2D, baseLevel, levels, slice, 1, format);
 }
 

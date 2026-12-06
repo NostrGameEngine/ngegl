@@ -11,6 +11,7 @@
 
 #include "libANGLE/Context.h"
 #include "libANGLE/Image.h"
+#include "libANGLE/TextureViewCompatibility.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/ImageVk.h"
 #include "libANGLE/renderer/vulkan/TextureVk.h"
@@ -130,11 +131,16 @@ angle::Result RenderbufferVk::setStorageImpl(const gl::Context *context,
         isDepthStencilFormat ? vk::TileMemory::Preferred : vk::TileMemory::Prohibited;
 
     VkExtent3D extents = {static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1u};
+    // A renderbuffer can become an immutable color texture through an EGLImage.
+    const bool allowTextureViews = imageSamples <= 1 &&
+        contextVk->getRenderer()->getNativeExtensions().textureViewAny() &&
+        gl::GetTextureViewFormatClass(format.getIntendedGLFormat()) != 0;
     ANGLE_TRY(mImage->initExternal(
         contextVk, gl::TextureType::_2D, extents, format.getIntendedFormatID(), textureFormatID,
         imageSamples, usage, createFlags, vk::ImageAccess::Undefined, nullptr, gl::OwnerLevel(0), 1,
         1, robustInit, false, tileMemoryPreference, vk::YcbcrConversionDesc{}, nullptr,
-        vk::ImageFormatReinterpretability::ColorspaceOverrides));
+        allowTextureViews ? vk::ImageFormatReinterpretability::Full
+                          : vk::ImageFormatReinterpretability::ColorspaceOverrides));
 
     VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     ANGLE_TRY(contextVk->initImageAllocation(mImage, false, flags,

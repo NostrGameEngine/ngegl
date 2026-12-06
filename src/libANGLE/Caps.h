@@ -159,6 +159,8 @@ struct Limitations
 
     // The advertised ray-query implementation builds its BVH with compute shaders.
     bool rayQueryRequiresGLES31 = false;
+    // Native and software program binaries use different scene resource layouts.
+    bool usesSoftwareRayQuery = false;
 
     // Size limit for buffers. GL_INVALID_OPERATION should be generated if trying to allocate a
     // buffer larger than this limit.

@@ -67,15 +67,15 @@ egl::Error ImageVk::initialize(const egl::Display *display)
     {
         ASSERT(mContext != nullptr);
         ContextVk *contextVk = vk::GetImpl(mContext);
-        TextureVk *textureVk = GetImplAs<TextureVk>(GetAs<gl::Texture>(mState.source));
-
-        // Make sure the texture uses renderable format
-        TextureUpdateResult updateResult = TextureUpdateResult::ImageUnaffected;
-        ANGLE_TRY(ResultToEGL(textureVk->ensureRenderable(contextVk, &updateResult)));
-
-        // Make sure the texture has created its backing storage
-        ANGLE_TRY(ResultToEGL(textureVk->ensureImageAndReadViewsInitialized(
-            contextVk, ImageMipLevels::EnabledLevels)));
+        gl::Texture *texture = GetAs<gl::Texture>(mState.source);
+        if (texture->getState().isTextureView())
+        {
+            // An EGLImage source can hand its ImageHelper to the EGLImage when orphaned.
+            // A GL view borrows the allocation and addresses a relative range of subresources.
+            return egl::Error(EGL_BAD_ACCESS, "Cannot export borrowed texture view storage.");
+        }
+        TextureVk *textureVk = GetImplAs<TextureVk>(texture);
+        ANGLE_TRY(ResultToEGL(textureVk->prepareForEGLImageExport(contextVk)));
 
         mImage = &textureVk->getImage();
 

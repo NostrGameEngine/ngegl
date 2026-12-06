@@ -189,6 +189,14 @@ class ProgramPrelude : public TIntermTraverser
     void texture_2D();
     void texture_3D();
     void texture_Cube();
+    void cubeArraySlice();
+    void texture_CubeArray();
+    void texture_CubeArrayShadow();
+    void textureGrad_CubeArray();
+    void textureLod_CubeArray();
+    void textureLod_CubeArrayShadow();
+    void textureSize_CubeArray();
+    void textureGather_CubeArray();
     void texture_2DArray();
     void texture_2DShadow();
     void texture_CubeShadow();
@@ -1887,6 +1895,137 @@ ANGLE_ALWAYS_INLINE auto ANGLE_texture(
 )",
                         textureEnv())
 
+PROGRAM_PRELUDE_DECLARE(cubeArraySlice,
+                        R"(
+template <typename Texture>
+ANGLE_ALWAYS_INLINE uint32_t ANGLE_cubeArraySlice(
+    thread ANGLE_TextureEnv<Texture> &env, float layer)
+{
+    return uint32_t(metal::clamp(metal::floor(layer + 0.5f), 0.0f,
+                                 float(env.texture->get_array_size() - 1u)));
+}
+)",
+                        textureEnv())
+
+PROGRAM_PRELUDE_DECLARE(texture_CubeArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_texture(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, metal::float4 coord)
+{
+    return env.texture->sample(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_texture(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, metal::float4 coord, float bias)
+{
+    return env.texture->sample(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                               metal::bias(bias));
+}
+)",
+                        cubeArraySlice())
+
+PROGRAM_PRELUDE_DECLARE(texture_CubeArrayShadow,
+                        R"(
+ANGLE_ALWAYS_INLINE auto ANGLE_texture(
+    thread ANGLE_TextureEnv<metal::depthcube_array<float>> &env, metal::float4 coord, float refZ)
+{
+    return env.texture->sample_compare(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                                       refZ);
+}
+
+ANGLE_ALWAYS_INLINE auto ANGLE_texture(
+    thread ANGLE_TextureEnv<metal::depthcube_array<float>> &env, metal::float4 coord, float refZ,
+    float bias)
+{
+    return env.texture->sample_compare(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                                       refZ, metal::bias(bias));
+}
+)",
+                        cubeArraySlice())
+
+PROGRAM_PRELUDE_DECLARE(textureGrad_CubeArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGrad(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, metal::float4 coord,
+    metal::float3 dx, metal::float3 dy)
+{
+    return env.texture->sample(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                               metal::gradientcube(dx, dy));
+}
+)",
+                        cubeArraySlice())
+
+PROGRAM_PRELUDE_DECLARE(textureLod_CubeArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureLod(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, metal::float4 coord, float lod)
+{
+    return env.texture->sample(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                               metal::level(lod));
+}
+)",
+                        cubeArraySlice())
+
+PROGRAM_PRELUDE_DECLARE(textureLod_CubeArrayShadow,
+                        R"(
+ANGLE_ALWAYS_INLINE auto ANGLE_textureLod(
+    thread ANGLE_TextureEnv<metal::depthcube_array<float>> &env, metal::float4 coord, float refZ,
+    float lod)
+{
+    return env.texture->sample_compare(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                                       refZ, metal::level(lod));
+}
+)",
+                        cubeArraySlice())
+
+PROGRAM_PRELUDE_DECLARE(textureSize_CubeArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::int3 ANGLE_textureSize(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, int lod)
+{
+    return metal::int3(env.texture->get_width(lod), env.texture->get_height(lod),
+                       env.texture->get_array_size());
+}
+
+ANGLE_ALWAYS_INLINE metal::int3 ANGLE_textureSize(
+    thread ANGLE_TextureEnv<metal::depthcube_array<float>> &env, int lod)
+{
+    return metal::int3(env.texture->get_width(lod), env.texture->get_height(lod),
+                       env.texture->get_array_size());
+}
+)",
+                        textureEnv())
+
+PROGRAM_PRELUDE_DECLARE(textureGather_CubeArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::texturecube_array<T>> &env, metal::float4 coord, int comp = 0)
+{
+    uint32_t layer = ANGLE_cubeArraySlice(env, coord.w);
+    switch (comp)
+    {
+        case 1: return env.texture->gather(*env.sampler, coord.xyz, layer, metal::component::y);
+        case 2: return env.texture->gather(*env.sampler, coord.xyz, layer, metal::component::z);
+        case 3: return env.texture->gather(*env.sampler, coord.xyz, layer, metal::component::w);
+        default: return env.texture->gather(*env.sampler, coord.xyz, layer, metal::component::x);
+    }
+}
+
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::depthcube_array<float>> &env, metal::float4 coord, float refZ)
+{
+    return env.texture->gather_compare(*env.sampler, coord.xyz, ANGLE_cubeArraySlice(env, coord.w),
+                                       refZ);
+}
+)",
+                        cubeArraySlice())
+
 PROGRAM_PRELUDE_DECLARE(texture_2DArray,
                         R"(
 template <typename T>
@@ -3422,6 +3561,15 @@ struct ANGLE_aliasImageCube
     metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
 };
 
+template <typename T, metal::access Access>
+struct ANGLE_aliasImageCubeArray
+{
+    metal::texturecube_array<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> texture;
+    uint format;
+    metal::texture2d_array<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasArray;
+    metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
+};
+
 // GL image formats of equal size share an unsigned integer view. Convert at
 // each access, since two aliases can interpret the same bits differently.
 template <typename T>
@@ -3510,6 +3658,13 @@ ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube<T, Acce
     return metal::int2(texture.get_width(), texture.get_height());
 }
 
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube_array<T, Access ANGLE_IMAGE_COHERENCE> &texture)
+{
+    if (metal::is_null_texture(texture)) return metal::int3(0);
+    return metal::int3(texture.get_width(), texture.get_height(), texture.get_array_size());
+}
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImage2d<T, Access> &image)
 {
@@ -3546,6 +3701,15 @@ ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImageCube<T, Ac
     return metal::is_null_texture(image.aliasArray)
                ? ANGLE_imageSize(image.texture)
                : metal::int2(image.aliasArray.get_width(), image.aliasArray.get_height());
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImageCubeArray<T, Access> &image)
+{
+    return metal::is_null_texture(image.aliasArray)
+               ? ANGLE_imageSize(image.texture)
+               : metal::int3(image.aliasArray.get_width(), image.aliasArray.get_height(),
+                             image.aliasArray.get_array_size() / 6u);
 }
 )",
                         image2dType())
@@ -3604,6 +3768,18 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
     }
     return texture.read(uint2(coord.xy), uint(coord.z));
 }
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texturecube_array<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord)
+{
+    auto size = ANGLE_imageSize(texture);
+    size.z *= 6;
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return metal::vec<T, 4>(0);
+    }
+    return texture.read(uint2(coord.xy), uint(coord.z % 6), uint(coord.z / 6));
+}
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImage2d<T, Access> &image, metal::int2 coord)
 {
@@ -3636,6 +3812,16 @@ template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImageCube<T, Access> &image, metal::int3 coord)
 {
     const auto size = metal::int3(ANGLE_imageSize(image), 6);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    return metal::is_null_texture(image.aliasArray) ? ANGLE_imageLoad(image.texture, coord)
+               : ANGLE_decodeImageAlias<T>(ANGLE_imageLoad(image.aliasArray, coord), image.format);
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImageCubeArray<T, Access> &image, metal::int3 coord)
+{
+    auto size = ANGLE_imageSize(image);
+    size.z *= 6;
     if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
     return metal::is_null_texture(image.aliasArray) ? ANGLE_imageLoad(image.texture, coord)
                : ANGLE_decodeImageAlias<T>(ANGLE_imageLoad(image.aliasArray, coord), image.format);
@@ -3697,6 +3883,18 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Acc
     }
     texture.write(value, uint2(coord.xy), uint(coord.z));
 }
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube_array<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord, metal::vec<T, 4> value)
+{
+    auto size = ANGLE_imageSize(texture);
+    size.z *= 6;
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return;
+    }
+    texture.write(value, uint2(coord.xy), uint(coord.z % 6), uint(coord.z / 6));
+}
 // Unqualified GLSL images use the shared read/write view even when they are
 // the only binding. Their unused native fallback is read-only, preserving the
 // Metal per-function read/write texture limit.
@@ -3708,6 +3906,9 @@ template <typename T>
 ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
 template <typename T>
 ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube_array<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImage2d<T, Access> &image, metal::int2 coord, metal::vec<T, 4> value)
 {
@@ -3748,6 +3949,17 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImage2dArray<T, Acce
 }
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImageCube<T, Access> &image, metal::int3 coord, metal::vec<T, 4> value)
+{
+    if (metal::is_null_texture(image.aliasArray)) ANGLE_imageStore(image.texture, coord, value);
+    else
+    {
+        ANGLE_imageStore(image.aliasArray, coord, ANGLE_encodeImageAlias(value, image.format));
+        image.aliasArray.fence();
+    }
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImageCubeArray<T, Access> &image, metal::int3 coord, metal::vec<T, 4> value)
 {
     if (metal::is_null_texture(image.aliasArray)) ANGLE_imageStore(image.texture, coord, value);
     else
@@ -4027,6 +4239,12 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISamplerCube:
             case EbtUSamplerCube:
                 return bias ? pp.textureBias_Cube() : pp.texture_Cube();
+            case EbtSamplerCubeArray:
+            case EbtISamplerCubeArray:
+            case EbtUSamplerCubeArray:
+                return pp.texture_CubeArray();
+            case EbtSamplerCubeArrayShadow:
+                return pp.texture_CubeArrayShadow();
             case EbtSampler2DArray:
             case EbtISampler2DArray:
             case EbtUSampler2DArray:
@@ -4107,7 +4325,19 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
     putBuiltIn("textureCubeGradEXT", EMIT_METHOD(textureCubeGradEXT));
     putBuiltIn("textureCubeLod", EMIT_METHOD(textureCubeLod));
     putBuiltIn("textureCubeLodEXT", EMIT_METHOD(textureCubeLodEXT));
-    putBuiltIn("textureGather", EMIT_METHOD(textureGather));
+    putBuiltIn("textureGather", [](ProgramPrelude &pp, const TFunction &func) {
+        switch (func.getParam(0)->getType().getBasicType())
+        {
+            case EbtSamplerCubeArray:
+            case EbtISamplerCubeArray:
+            case EbtUSamplerCubeArray:
+                return pp.textureGather_CubeArray();
+            case EbtSamplerCubeArrayShadow:
+                return pp.textureGather_CubeArray();
+            default:
+                return pp.textureGather();
+        }
+    });
     putBuiltIn("textureGatherOffset", EMIT_METHOD(textureGather));
     putBuiltIn("textureGrad", [](ProgramPrelude &pp, const TFunction &func) {
         switch (func.getParam(0)->getType().getBasicType())
@@ -4124,6 +4354,10 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISamplerCube:
             case EbtUSamplerCube:
                 return pp.textureGrad_Cube();
+            case EbtSamplerCubeArray:
+            case EbtISamplerCubeArray:
+            case EbtUSamplerCubeArray:
+                return pp.textureGrad_CubeArray();
             case EbtSampler2DArray:
             case EbtISampler2DArray:
             case EbtUSampler2DArray:
@@ -4176,6 +4410,12 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISamplerCube:
             case EbtUSamplerCube:
                 return pp.textureLod_Cube();
+            case EbtSamplerCubeArray:
+            case EbtISamplerCubeArray:
+            case EbtUSamplerCubeArray:
+                return pp.textureLod_CubeArray();
+            case EbtSamplerCubeArrayShadow:
+                return pp.textureLod_CubeArrayShadow();
             case EbtSampler2DArray:
             case EbtISampler2DArray:
             case EbtUSampler2DArray:
@@ -4363,6 +4603,12 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISampler3D:
             case EbtUSampler3D:
                 return pp.textureSize_3D();
+            case EbtSamplerCubeArray:
+            case EbtISamplerCubeArray:
+            case EbtUSamplerCubeArray:
+                return pp.textureSize_CubeArray();
+            case EbtSamplerCubeArrayShadow:
+                return pp.textureSize_CubeArray();
             case EbtSampler2DArray:
             case EbtISampler2DArray:
             case EbtUSampler2DArray:

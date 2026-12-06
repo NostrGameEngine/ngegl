@@ -104,21 +104,32 @@ void swRayQueryInitialize(out SwRayQuery q, vec3 origin, vec3 direction,
 }
 #endif
 
-bool swRayQueryBox(SwRayQuery q, vec3 lo, vec3 hi)
+float swRayQuerySlabDistance(float bound, float origin, float direction)
+{
+    float difference = bound - origin;
+    if (isinf(difference) && abs(direction) >= 1.0)
+    {
+        // A finite difference outside the float range can yield a finite
+        // ray parameter. Halve both sides before subtracting and dividing.
+        float halfDifference = bound * 0.5 - origin * 0.5;
+        return halfDifference / (direction * 0.5);
+    }
+    return difference / direction;
+}
+
+bool swRayQueryBox(vec3 origin, vec3 direction, float loT, float hiT, vec3 lo, vec3 hi)
 {
     if (any(greaterThan(lo, hi))) return false;
-    float loT = q.tMin;
-    float hiT = q.committedT;
     for (int axis = 0; axis < 3; ++axis)
     {
-        if (q.direction[axis] == 0.0)
+        if (direction[axis] == 0.0)
         {
-            if (q.origin[axis] < lo[axis] || q.origin[axis] > hi[axis]) return false;
+            if (origin[axis] < lo[axis] || origin[axis] > hi[axis]) return false;
         }
         else
         {
-            float a = (lo[axis] - q.origin[axis]) / q.direction[axis];
-            float b = (hi[axis] - q.origin[axis]) / q.direction[axis];
+            float a = swRayQuerySlabDistance(lo[axis], origin[axis], direction[axis]);
+            float b = swRayQuerySlabDistance(hi[axis], origin[axis], direction[axis]);
             loT = max(loT, min(a, b));
             hiT = min(hiT, max(a, b));
             if (loT > hiT) return false;
@@ -275,7 +286,7 @@ bool swRayQueryProceed(inout SwRayQuery q)
         if (q.previousNode == parent)
         {
             Node node = SW_RAY_LOAD_NODE(q.scene, q.nodeBase + uint(current));
-            if (swRayQueryBox(q, node.lo.xyz, node.hi.xyz))
+            if (swRayQueryBox(q.origin, q.direction, q.tMin, q.committedT, node.lo.xyz, node.hi.xyz))
             {
                 if (uint(current) < q.leafBase)
                 {

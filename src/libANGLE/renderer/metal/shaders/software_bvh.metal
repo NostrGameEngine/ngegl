@@ -107,6 +107,10 @@ static void softwareBvhAccumulateCorner(SoftwareBvhInstance instance, float3 cor
     }
     lo=min(lo,value-error);hi=max(hi,value+error);
 }
+#define ANGLE_METAL_SOFTWARE_BVH
+#include "../../shaders/SoftwareBvhInverse.inc"
+#undef ANGLE_METAL_SOFTWARE_BVH
+
 kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0)]],
                                  device const SoftwareBvhInstance *inputs [[buffer(1)]],
                                  device uint4 *world [[buffer(2)]],
@@ -128,15 +132,36 @@ kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0
         // Matrix rows form r0/r1/r2. Columns of its inverse are their cofactors.
         float3 col0=cross(r1,r2),col1=cross(r2,r0),col2=cross(r0,r1);
         float det=dot(r0,col0);
-        failed=invalid || det==0 || isnan(det) || isinf(det) || instance.metadata.w>=p.bottomNodeCount;
-        float3x3 inv=float3x3(0.0f);
-        if(!failed) inv=float3x3((col0/det)/scale.x,(col1/det)/scale.y,(col2/det)/scale.z);
+        bool fastInverse = !invalid && bvhReliableDeterminant(r0, r1, r2, det) &&
+                           !bvhLostNormalizedElement(instance.row0.xyz, r0) &&
+                           !bvhLostNormalizedElement(instance.row1.xyz, r1) &&
+                           !bvhLostNormalizedElement(instance.row2.xyz, r2);
+        float3x3 inv = float3x3(0.0f);
+        if (fastInverse)
+        {
+            float3x3 inverseNormalized = float3x3(col0 / det, col1 / det, col2 / det);
+            inv = float3x3(inverseNormalized[0] / scale.x, inverseNormalized[1] / scale.y,
+                           inverseNormalized[2] / scale.z);
+            fastInverse = !bvhLostNormalizedElement(inverseNormalized[0], inv[0]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[1], inv[1]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[2], inv[2]);
+        }
         float3 translation=-(inv*float3(instance.row0.w,instance.row1.w,instance.row2.w));
         float4 inverse0=float4(inv[0].x,inv[1].x,inv[2].x,translation.x);
         float4 inverse1=float4(inv[0].y,inv[1].y,inv[2].y,translation.y);
         float4 inverse2=float4(inv[0].z,inv[1].z,inv[2].z,translation.z);
-        failed=failed||any(isnan(inverse0))||any(isinf(inverse0))||any(isnan(inverse1))||
-               any(isinf(inverse1))||any(isnan(inverse2))||any(isinf(inverse2));
+        float3 inputTranslation = float3(instance.row0.w, instance.row1.w, instance.row2.w);
+        fastInverse = fastInverse && bvhFiniteRow(inverse0) && bvhFiniteRow(inverse1) &&
+                      bvhFiniteRow(inverse2) &&
+                      bvhReliableTranslation(inverse0.xyz, inputTranslation, inverse0.w) &&
+                      bvhReliableTranslation(inverse1.xyz, inputTranslation, inverse1.w) &&
+                      bvhReliableTranslation(inverse2.xyz, inputTranslation, inverse2.w);
+        failed = instance.metadata.w >= p.bottomNodeCount;
+        BvhInverse inverse = {{inverse0, inverse1, inverse2}, {int3(0), int3(0), int3(0)}};
+        if (!failed && !fastInverse)
+        {
+            failed = !bvhExactInverse(instance.row0, instance.row1, instance.row2, inverse);
+        }
         if(instance.metadata.w<p.bottomNodeCount)
         {
             SoftwareBvhNode source=bottom[instance.metadata.w];failed=failed||source.lo.w<0;
@@ -149,10 +174,22 @@ kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0
                 }
         }
         instance.blas1.z=failed?1u:0u;
+        bool hasExponents = any(inverse.exponents[0] != int3(0)) ||
+                            any(inverse.exponents[1] != int3(0)) ||
+                            any(inverse.exponents[2] != int3(0));
+        instance.blas1.w = hasExponents ? 1u : 0u;
+        if (hasExponents)
+        {
+            uint exponentOffset = p.recordOffsetWords + p.instanceCount * 9u + i * 3u;
+            for (uint row = 0u; row < 3u; ++row)
+            {
+                world[exponentOffset + row] = as_type<uint4>(int4(inverse.exponents[row], 0));
+            }
+        }
         uint offset=p.recordOffsetWords+i*9u;
         world[offset]=as_type<uint4>(instance.row0);world[offset+1]=as_type<uint4>(instance.row1);
-        world[offset+2]=as_type<uint4>(instance.row2);world[offset+3]=as_type<uint4>(inverse0);
-        world[offset+4]=as_type<uint4>(inverse1);world[offset+5]=as_type<uint4>(inverse2);
+        world[offset+2]=as_type<uint4>(instance.row2);world[offset+3]=as_type<uint4>(inverse.rows[0]);
+        world[offset+4]=as_type<uint4>(inverse.rows[1]);world[offset+5]=as_type<uint4>(inverse.rows[2]);
         world[offset+6]=instance.metadata;world[offset+7]=instance.blas0;world[offset+8]=instance.blas1;
     }
     uint nodeWord=(p.leafCount-1u+i)*2u;

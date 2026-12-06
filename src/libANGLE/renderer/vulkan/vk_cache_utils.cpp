@@ -6460,7 +6460,7 @@ void DescriptorSetDescBuilder::updatePreCacheActiveTextures(
                 infoDesc.samplerOrBufferSerialOrStorageFormat =
                     samplerHelper.getSamplerSerial().getValue();
                 memcpy(&infoDesc.imageSubresourceRange, &imageViewSerial.subresource,
-                       sizeof(uint32_t));
+                       sizeof(ImageSubresourceRange));
             }
         }
     }
@@ -6843,19 +6843,17 @@ angle::Result DescriptorSetDescBuilder::updateImages(
                     continue;
                 }
 
-                vk::ImageHelper *image         = &textureVk->getImage();
+                vk::ImageHelper &image = textureVk->getImageForStorageBinding(binding);
                 const vk::ImageView *imageView = nullptr;
-
-                vk::ImageOrBufferViewSubresourceSerial serial =
-                    textureVk->getStorageImageViewSerial(binding);
-
                 ANGLE_TRY(textureVk->getStorageImageView(contextVk, binding, &imageView));
+                const vk::ImageOrBufferViewSubresourceSerial serial =
+                    textureVk->getStorageImageViewSerial(contextVk, binding);
 
                 // Note: binding.access is unused because it is implied by the shader.
 
                 DescriptorInfoDesc &infoDesc = mDesc.getInfoDesc(infoIndex);
-                SetBitField(infoDesc.imageLayoutOrRange, image->getCurrentLayout(renderer));
-                memcpy(&infoDesc.imageSubresourceRange, &serial.subresource, sizeof(uint32_t));
+                SetBitField(infoDesc.imageLayoutOrRange, image.getCurrentLayout(renderer));
+                memcpy(&infoDesc.imageSubresourceRange, &serial.subresource, sizeof(ImageSubresourceRange));
                 infoDesc.imageViewSerialOrOffset = serial.viewSerial.getValue();
                 // special handling for storage images to store binding format here.
                 infoDesc.samplerOrBufferSerialOrStorageFormat =
@@ -7000,7 +6998,7 @@ void DescriptorSetDescBuilder::updateInputAttachment(
     // The serial is not totally precise.
     SetBitField(infoDesc.imageLayoutOrRange, layout);
     infoDesc.imageViewSerialOrOffset = serial.viewSerial.getValue();
-    memcpy(&infoDesc.imageSubresourceRange, &serial.subresource, sizeof(uint32_t));
+    memcpy(&infoDesc.imageSubresourceRange, &serial.subresource, sizeof(ImageSubresourceRange));
     infoDesc.samplerOrBufferSerialOrStorageFormat = 0;
 
     mHandles[infoIndex].imageView = imageView->getHandle();

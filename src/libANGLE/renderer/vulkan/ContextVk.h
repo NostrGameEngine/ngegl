@@ -1206,6 +1206,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
                                     uint32_t *numIndicesOut);
 
     angle::Result setupDispatch(const gl::Context *context);
+    angle::Result syncActiveTextureMipTails();
 
     gl::Rectangle getCorrectedViewport(const gl::Rectangle &viewport) const;
     void updateViewport(FramebufferVk *framebufferVk,

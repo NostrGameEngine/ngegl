@@ -2487,6 +2487,8 @@ class ImageHelper final : public Resource, public angle::Subject
     // Image formats used for the creation of imageless framebuffers.
     ImageFormats &getViewFormats() { return mViewFormats; }
     const ImageFormats &getViewFormats() const { return mViewFormats; }
+    // VK_FORMAT_UNDEFINED requests the entire compatible class.
+    bool allowsTextureViewFormat(VkFormat format) const;
 
     // Release the underlying VkImage object for garbage collection.
     void releaseImage(Renderer *renderer);
@@ -2627,7 +2629,9 @@ class ImageHelper final : public Resource, public angle::Subject
     // Generate mipmap from level 0 into the rest of the levels with blit.
     angle::Result generateMipmapsWithBlit(ContextVk *contextVk,
                                           LevelIndex baseLevel,
-                                          LevelIndex maxLevel);
+                                          LevelIndex maxLevel,
+                                          gl::OwnerLayer firstLayer,
+                                          uint32_t layerCount);
 
     // Copy this image into a destination image.  This image should be in the TransferSrc layout.
     // The destination image should be in the TransferDst layout.
@@ -2667,7 +2671,8 @@ class ImageHelper final : public Resource, public angle::Subject
                                     const gl::InternalFormat &formatInfo,
                                     const Format &vkFormat,
                                     ImageFormatSupport formatSupport,
-                                    const uint8_t *data);
+                                    const uint8_t *data,
+                                    angle::FormatID viewFormat = angle::FormatID::NONE);
 
     angle::Result stageSubresourceUpdate(ContextVk *contextVk,
                                          const gl::OwnerImageIndex &index,
@@ -2940,7 +2945,8 @@ class ImageHelper final : public Resource, public angle::Subject
                                         const VkOffset3D &srcOffset,
                                         const VkExtent3D &srcExtent,
                                         ptrdiff_t pixelsOffset,
-                                        const VkImageSubresourceLayers &srcSubresource);
+                                        const VkImageSubresourceLayers &srcSubresource,
+                                        angle::FormatID readFormat);
 
     angle::Result readPixels(ContextVk *contextVk,
                              const gl::Rectangle &area,
@@ -2948,7 +2954,8 @@ class ImageHelper final : public Resource, public angle::Subject
                              VkImageAspectFlagBits copyAspectFlags,
                              gl::OwnerLevel levelGL,
                              gl::OwnerLayer layer,
-                             void *pixels);
+                             void *pixels,
+                             angle::FormatID readFormatOverride = angle::FormatID::NONE);
 
     angle::Result calculateBufferInfo(ContextVk *contextVk,
                                       const gl::Extents &glExtents,
@@ -2961,6 +2968,9 @@ class ImageHelper final : public Resource, public angle::Subject
                                       GLuint *inputSkipBytes);
 
     void onRenderPassAttach(const QueueSerial &queueSerial);
+
+    uint64_t getWriteRevision() const { return mWriteRevision; }
+    void markPotentialWrite() { ++mWriteRevision; }
 
     // Mark a given subresource as written to.  The subresource is identified by [levelStart,
     // levelStart + levelCount) and [layerStart, layerStart + layerCount).
@@ -3432,7 +3442,8 @@ class ImageHelper final : public Resource, public angle::Subject
                                  VkImageAspectFlagBits copyAspectFlags,
                                  gl::OwnerLevel levelGL,
                                  gl::OwnerLayer layer,
-                                 void *pixels);
+                                 void *pixels,
+                                 angle::FormatID readFormatOverride = angle::FormatID::NONE);
 
     angle::Result packReadPixelBuffer(ContextVk *contextVk,
                                       const gl::Rectangle &area,
@@ -3530,6 +3541,7 @@ class ImageHelper final : public Resource, public angle::Subject
     angle::FormatID mActualFormatID;
     GLint mSamples;
     ImageSerial mImageSerial;
+    uint64_t mWriteRevision = 0;
 
     // Current state.
     DeviceQueueIndex mCurrentDeviceQueueIndex;
@@ -3576,6 +3588,7 @@ class ImageHelper final : public Resource, public angle::Subject
 
     // Image formats used for imageless framebuffers.
     ImageFormats mViewFormats;
+    bool mUnrestrictedViewFormats = false;
 
     std::vector<SubresourceUpdates> mSubresourceUpdates;
     VkDeviceSize mTotalStagedBufferUpdateSize;
@@ -3637,10 +3650,8 @@ using LayerLevelImageViewVectorMap =
 
 using SubresourceImageViewMap = angle::HashMap<ImageSubresourceRange, std::unique_ptr<ImageView>>;
 
-// Address mode for layers: only possible to access either all layers, or up to
-// IMPLEMENTATION_ANGLE_MULTIVIEW_MAX_VIEWS layers.  This enum uses 0 for all layers and the rest of
-// the values conveniently alias the number of layers.
-enum LayerMode
+// Zero means the whole image. Other values encode the exact number of layers in a view.
+enum LayerMode : uint32_t
 {
     All,
     _1,

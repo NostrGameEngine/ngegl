@@ -6,6 +6,9 @@
 // Bounds padding and inverse precision are preliminary, so the software ray
 // query extension must not be exposed solely because this shader compiles.
 #version 450 core
+#extension GL_GOOGLE_include_directive : require
+#include "../../../shaders/SoftwareBvhInverse.inc"
+
 layout(local_size_x = 64) in;
 struct Node { vec4 lo; vec4 hi; };
 struct Instance { vec4 row0; vec4 row1; vec4 row2; uvec4 metadata; uvec4 blas0; uvec4 blas1; };
@@ -60,21 +63,37 @@ void main()
         vec3 r2 = invalidScale ? vec3(0.0) : instance.row2.xyz / scale.z;
         mat3 normalized = mat3(vec3(r0.x, r1.x, r2.x), vec3(r0.y, r1.y, r2.y), vec3(r0.z, r1.z, r2.z));
         float det = determinant(normalized);
-        failed = invalidScale || det == 0.0 || isnan(det) || isinf(det) || instance.metadata.w >= params.bottomNodeCount;
+        bool fastInverse = !invalidScale && bvhReliableDeterminant(r0, r1, r2, det) &&
+                           !bvhLostNormalizedElement(instance.row0.xyz, r0) &&
+                           !bvhLostNormalizedElement(instance.row1.xyz, r1) &&
+                           !bvhLostNormalizedElement(instance.row2.xyz, r2);
         mat3 inv = mat3(0.0);
-        if (!failed)
+        if (fastInverse)
         {
             mat3 inverseNormalized = inverse(normalized);
             inv = mat3(inverseNormalized[0] / scale.x, inverseNormalized[1] / scale.y,
                        inverseNormalized[2] / scale.z);
+            fastInverse = !bvhLostNormalizedElement(inverseNormalized[0], inv[0]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[1], inv[1]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[2], inv[2]);
         }
         vec3 translation = -inv * vec3(instance.row0.w, instance.row1.w, instance.row2.w);
         vec4 inverse0 = vec4(inv[0].x, inv[1].x, inv[2].x, translation.x);
         vec4 inverse1 = vec4(inv[0].y, inv[1].y, inv[2].y, translation.y);
         vec4 inverse2 = vec4(inv[0].z, inv[1].z, inv[2].z, translation.z);
-        failed = failed || any(isnan(inverse0)) || any(isinf(inverse0)) ||
-                 any(isnan(inverse1)) || any(isinf(inverse1)) ||
-                 any(isnan(inverse2)) || any(isinf(inverse2));
+        vec3 inputTranslation = vec3(instance.row0.w, instance.row1.w, instance.row2.w);
+        fastInverse = fastInverse && bvhFiniteRow(inverse0) && bvhFiniteRow(inverse1) &&
+                      bvhFiniteRow(inverse2) &&
+                      bvhReliableTranslation(inverse0.xyz, inputTranslation, inverse0.w) &&
+                      bvhReliableTranslation(inverse1.xyz, inputTranslation, inverse1.w) &&
+                      bvhReliableTranslation(inverse2.xyz, inputTranslation, inverse2.w);
+        failed = instance.metadata.w >= params.bottomNodeCount;
+        BvhInverse inverseData = BvhInverse(vec4[3](inverse0, inverse1, inverse2),
+                                           ivec3[3](ivec3(0), ivec3(0), ivec3(0)));
+        if (!failed && !fastInverse)
+        {
+            failed = !bvhExactInverse(instance.row0, instance.row1, instance.row2, inverseData);
+        }
         if (instance.metadata.w < params.bottomNodeCount)
         {
             Node source = bottom.nodes[instance.metadata.w];
@@ -91,13 +110,25 @@ void main()
             }
         }
         instance.blas1.z = failed ? 1u : 0u;
+        bool hasExponents = any(notEqual(inverseData.exponents[0], ivec3(0))) ||
+                            any(notEqual(inverseData.exponents[1], ivec3(0))) ||
+                            any(notEqual(inverseData.exponents[2], ivec3(0)));
+        instance.blas1.w = hasExponents ? 1u : 0u;
+        if (hasExponents)
+        {
+            uint exponentOffset = params.recordOffsetWords + params.instanceCount * 9u + i * 3u;
+            for (uint row = 0u; row < 3u; ++row)
+            {
+                world.words[exponentOffset + row] = uvec4(ivec4(inverseData.exponents[row], 0));
+            }
+        }
         uint offset = params.recordOffsetWords + i * 9u;
         world.words[offset] = floatBitsToUint(instance.row0);
         world.words[offset + 1u] = floatBitsToUint(instance.row1);
         world.words[offset + 2u] = floatBitsToUint(instance.row2);
-        world.words[offset + 3u] = floatBitsToUint(inverse0);
-        world.words[offset + 4u] = floatBitsToUint(inverse1);
-        world.words[offset + 5u] = floatBitsToUint(inverse2);
+        world.words[offset + 3u] = floatBitsToUint(inverseData.rows[0]);
+        world.words[offset + 4u] = floatBitsToUint(inverseData.rows[1]);
+        world.words[offset + 5u] = floatBitsToUint(inverseData.rows[2]);
         world.words[offset + 6u] = instance.metadata;
         world.words[offset + 7u] = instance.blas0;
         world.words[offset + 8u] = instance.blas1;

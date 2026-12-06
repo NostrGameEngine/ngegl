@@ -168,6 +168,9 @@ MTLColorWriteMask GetEmulatedColorWriteMask(const mtl::Format &mtlFormat,
                                             bool *emulatedChannelsOut);
 MTLColorWriteMask GetEmulatedColorWriteMask(const mtl::Format &mtlFormat);
 bool IsFormatEmulated(const mtl::Format &mtlFormat);
+angle::Result GetColorReadTexture(ContextMtl *contextMtl,
+                                  const TextureRef &texture,
+                                  TextureRef *sourceOut);
 size_t EstimateTextureSizeInBytes(const mtl::Format &mtlFormat,
                                   size_t width,
                                   size_t height,

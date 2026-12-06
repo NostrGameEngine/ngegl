@@ -503,14 +503,14 @@ vk::ImageAccess GetImageWriteAccessAndSubresource(const gl::ImageUnit &imageUnit
                                                   gl::OwnerLayer *layerStartOut,
                                                   uint32_t *layerCountOut)
 {
-    *levelOut = imageUnit.texture->getState().toOwnerLevel(gl::LevelIndex(imageUnit.level));
-
-    *layerStartOut = gl::OwnerLayer(0);
-    *layerCountOut = image.getLayerCount();
-    if (!imageUnit.layered)
+    const gl::TextureState &state = imageUnit.texture->getState();
+    *levelOut = state.toOwnerLevel(gl::LevelIndex(imageUnit.level));
+    const bool selectLayer = !imageUnit.layered && gl::IsLayeredTextureType(state.getType());
+    *layerStartOut = state.toOwnerLayer(gl::LayerIndex(selectLayer ? imageUnit.layer : 0));
+    *layerCountOut = selectLayer ? 1 : image.getLayerCount();
+    if (!selectLayer && state.isTextureView() && image.getType() != VK_IMAGE_TYPE_3D)
     {
-        *layerStartOut = *layerStartOut + imageUnit.layer;
-        *layerCountOut = 1;
+        *layerCountOut = state.getViewState().numLayers;
     }
 
     gl::ShaderType firstShader = shaderStages.first();
@@ -1745,6 +1745,7 @@ angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    const void *indices,
                                    DirtyBits dirtyBitMask)
 {
+    ANGLE_TRY(syncActiveTextureMipTails());
     ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
     if (executableVk->hasAccelerationStructures())
     {
@@ -2101,8 +2102,47 @@ angle::Result ContextVk::setupLineLoopDraw(const gl::Context *context,
                      indexTypeOrInvalid, indices, mIndexedDirtyBitsMask);
 }
 
+angle::Result ContextVk::syncActiveTextureMipTails()
+{
+    bool refreshed = false;
+    const gl::ActiveTextureMask &active = mState.getProgramExecutable()->getActiveSamplersMask();
+    for (size_t unit : active)
+    {
+        TextureVk *texture = mActiveTextures[unit];
+        if (texture != nullptr)
+        {
+            ANGLE_TRY(texture->syncCubeMipTailForSampling(this, &refreshed));
+        }
+    }
+    if (refreshed)
+    {
+        // The transfer changed the source and destination image layouts.
+        mGraphicsDirtyBits.set(DIRTY_BIT_TEXTURES);
+        mGraphicsDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
+        mGraphicsDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+        mComputeDirtyBits.set(DIRTY_BIT_TEXTURES);
+        mComputeDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
+        mComputeDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+    }
+    // Writable bindings can be reused without emitting a new layout barrier.
+    // Record a possible tail write for each command, even when descriptor
+    // and barrier state is retained from the preceding draw or dispatch.
+    for (size_t unit : mState.getProgramExecutable()->getActiveImagesMask())
+    {
+        const gl::ImageUnit &imageUnit = mState.getImageUnit(unit);
+        const gl::Texture *texture = imageUnit.texture.get();
+        if (texture && texture->getType() != gl::TextureType::Buffer &&
+            imageUnit.access != GL_READ_ONLY)
+        {
+            vk::GetImpl(texture)->markCubeMipTailStorageWrite(imageUnit);
+        }
+    }
+    return angle::Result::Continue;
+}
+
 angle::Result ContextVk::setupDispatch(const gl::Context *context)
 {
+    ANGLE_TRY(syncActiveTextureMipTails());
     // TODO: We don't currently check if this flush is necessary.  It serves to make sure the
     // barriers issued during dirty bit handling aren't reordered too early.
     // http://anglebug.com/382090958
@@ -2178,7 +2218,7 @@ bool ContextVk::renderPassUsesStorageResources() const
         }
         else
         {
-            vk::ImageHelper &image = textureVk->getImage();
+            vk::ImageHelper &image = textureVk->getImageForStorageBinding(mState.getImageUnit(imageUnitIndex));
             // Images only need to close the render pass if they need a layout transition.  Outside
             // render pass command buffer doesn't need closing as the layout transition barriers are
             // recorded in sequence with the rest of the commands.
@@ -4958,6 +4998,38 @@ void ContextVk::updateBlendEnabled()
                                               enabledBlend & framebufferMask);
 }
 
+namespace
+{
+gl::BlendFactorType BlendFactorWithOpaqueDestination(gl::BlendFactorType factor)
+{
+    switch (factor)
+    {
+        case gl::BlendFactorType::DstAlpha:
+            return gl::BlendFactorType::One;
+        case gl::BlendFactorType::OneMinusDstAlpha:
+        case gl::BlendFactorType::SrcAlphaSaturate:
+            return gl::BlendFactorType::Zero;
+        default:
+            return factor;
+    }
+}
+
+gl::BlendStateExt BlendStateForFramebuffer(const gl::BlendStateExt &state,
+                                           const FramebufferVk &framebuffer)
+{
+    gl::BlendStateExt blend = state;
+    for (size_t attachment : framebuffer.getEmulatedAlphaAttachmentMask())
+    {
+        blend.setFactorsIndexed(attachment,
+                                BlendFactorWithOpaqueDestination(state.getSrcColorIndexed(attachment)),
+                                BlendFactorWithOpaqueDestination(state.getDstColorIndexed(attachment)),
+                                state.getSrcAlphaIndexed(attachment),
+                                state.getDstAlphaIndexed(attachment));
+    }
+    return blend;
+}
+}  // namespace
+
 void ContextVk::updateBlendFuncsAndEquations()
 {
     const gl::BlendStateExt &blendStateExt = mState.getBlendStateExt();
@@ -4965,8 +5037,9 @@ void ContextVk::updateBlendFuncsAndEquations()
     FramebufferVk *framebufferVk              = vk::GetImpl(mState.getDrawFramebuffer());
     mCachedDrawFramebufferColorAttachmentMask = framebufferVk->getState().getEnabledDrawBuffers();
 
-    mGraphicsPipelineDesc->updateBlendFuncs(&mGraphicsPipelineTransition, blendStateExt,
-                                            mCachedDrawFramebufferColorAttachmentMask);
+    mGraphicsPipelineDesc->updateBlendFuncs(
+        &mGraphicsPipelineTransition, BlendStateForFramebuffer(blendStateExt, *framebufferVk),
+        mCachedDrawFramebufferColorAttachmentMask);
 
     mGraphicsPipelineDesc->updateBlendEquations(&mGraphicsPipelineTransition, blendStateExt,
                                                 mCachedDrawFramebufferColorAttachmentMask);
@@ -5627,7 +5700,8 @@ angle::Result ContextVk::syncState(const gl::Context *context,
                 break;
             case gl::state::DIRTY_BIT_BLEND_FUNCS:
                 mGraphicsPipelineDesc->updateBlendFuncs(
-                    &mGraphicsPipelineTransition, glState.getBlendStateExt(),
+                    &mGraphicsPipelineTransition,
+                    BlendStateForFramebuffer(glState.getBlendStateExt(), *drawFramebufferVk),
                     drawFramebufferVk->getState().getColorAttachmentsMask());
                 break;
             case gl::state::DIRTY_BIT_BLEND_EQUATIONS:
@@ -6686,6 +6760,7 @@ angle::Result ContextVk::onFramebufferChange(FramebufferVk *framebufferVk, gl::C
     updateDither();
 
     // Attachments might have changed.
+    updateColorMasks();
     updateMissingAttachments();
     updateBlendEnabled();
 
@@ -6717,6 +6792,13 @@ void ContextVk::onDrawFramebufferRenderPassDescChange(FramebufferVk *framebuffer
     mGraphicsPipelineDesc->updateRenderPassDesc(&mGraphicsPipelineTransition, getFeatures(),
                                                 framebufferVk->getRenderPassDesc(),
                                                 framebufferFetchMode);
+
+    // Re-evaluate the logical destination alpha when replacing an attachment
+    // at an occupied index, even if its native Vulkan format stays the same.
+    mGraphicsPipelineDesc->updateBlendFuncs(
+        &mGraphicsPipelineTransition,
+        BlendStateForFramebuffer(mState.getBlendStateExt(), *framebufferVk),
+        framebufferVk->getState().getColorAttachmentsMask());
 
     if (renderPassDescChangedOut)
     {
@@ -7737,7 +7819,7 @@ angle::Result ContextVk::updateActiveImages(CommandBufferHelperT *commandBufferH
             continue;
         }
 
-        vk::ImageHelper *image = &textureVk->getImage();
+        vk::ImageHelper *image = &textureVk->getImageForStorageBinding(imageUnit);
 
         if (alreadyProcessed.find(image) != alreadyProcessed.end())
         {
@@ -9094,7 +9176,7 @@ angle::Result ContextVk::endRenderPassIfComputeAccessAfterGraphicsImageAccess()
         }
         else
         {
-            vk::ImageHelper &image = textureVk->getImage();
+            vk::ImageHelper &image = textureVk->getImageForStorageBinding(mState.getImageUnit(imageUnitIndex));
 
             // This is to handle the implicit layout transition in render pass of this image,
             // while it currently be bound and used by current compute program.

@@ -34,6 +34,11 @@ using namespace err;
 
 
 namespace {
+using uint = uint32_t;
+#define ANGLE_HOST_SOFTWARE_BVH
+#include "libANGLE/renderer/shaders/SoftwareBvhInverse.inc"
+#undef ANGLE_HOST_SOFTWARE_BVH
+
 bool ValidateRayQueryNGE(const Context *context, angle::EntryPoint entryPoint) {
     if (!context->getExtensions().rayQueryNGE) {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "GL_NGE_ray_query is unavailable"); return false;
@@ -143,11 +148,10 @@ bool ValidateSetAccelerationStructureInstance(const Context *context, angle::Ent
             ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, "Instance transform must be finite"); return false;
         }
     }
-    double a=transform[0], b=transform[1], c=transform[2];
-    double d=transform[4], e=transform[5], f=transform[6];
-    double g=transform[8], h=transform[9], i=transform[10];
-    if (a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g) == 0) {
-        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, "Instance transform must be invertible"); return false;
+    if (!bvhInvertibleTransform(transform))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, "Instance transform must be invertible");
+        return false;
     }
     return true;
 }
@@ -1343,28 +1347,6 @@ bool ValidateTextureViewParameters(const Context *context,
     }
     return true;
 }
-
-bool ValidateTextureViewPending(const Context *context,
-                                angle::EntryPoint entryPoint,
-                                TextureID texture,
-                                GLenum target,
-                                GLuint original,
-                                GLenum internalFormat,
-                                GLuint minLevel,
-                                GLuint numLevels,
-                                GLuint minLayer,
-                                GLuint numLayers)
-{
-    if (!ValidateTextureViewParameters(context, entryPoint, texture, target, original,
-                                       internalFormat, minLevel, numLevels, minLayer, numLayers))
-    {
-        return false;
-    }
-    // The backend and shared GL storage are not connected yet. The extension
-    // must stay unadvertised until the command can actually create the view.
-    ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "Texture view backend is not implemented");
-    return false;
-}
 }  // namespace
 
 bool ValidateTextureViewEXT(const Context *context, angle::EntryPoint entryPoint,
@@ -1372,8 +1354,8 @@ bool ValidateTextureViewEXT(const Context *context, angle::EntryPoint entryPoint
                             GLenum internalFormat, GLuint minLevel, GLuint numLevels,
                             GLuint minLayer, GLuint numLayers)
 {
-    return ValidateTextureViewPending(context, entryPoint, texture, target, original,
-                                      internalFormat, minLevel, numLevels, minLayer, numLayers);
+    return ValidateTextureViewParameters(context, entryPoint, texture, target, original,
+                                         internalFormat, minLevel, numLevels, minLayer, numLayers);
 }
 
 bool ValidateTextureViewOES(const Context *context, angle::EntryPoint entryPoint,
@@ -1381,8 +1363,8 @@ bool ValidateTextureViewOES(const Context *context, angle::EntryPoint entryPoint
                             GLenum internalFormat, GLuint minLevel, GLuint numLevels,
                             GLuint minLayer, GLuint numLayers)
 {
-    return ValidateTextureViewPending(context, entryPoint, texture, target, original,
-                                      internalFormat, minLevel, numLevels, minLayer, numLayers);
+    return ValidateTextureViewParameters(context, entryPoint, texture, target, original,
+                                         internalFormat, minLevel, numLevels, minLayer, numLayers);
 }
 
 bool ValidateCopyImageSubDataEXT(const Context *context,

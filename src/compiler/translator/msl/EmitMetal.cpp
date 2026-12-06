@@ -1158,6 +1158,12 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
                     mOut << (useImageAliasBindings() && !mEmittingNativeImages
                                  ? "ANGLE_aliasImageCube<" : "metal::texturecube<");
                 }
+                else if (basicType == EbtImageCubeArray || basicType == EbtIImageCubeArray ||
+                         basicType == EbtUImageCubeArray)
+                {
+                    mOut << (useImageAliasBindings() && !mEmittingNativeImages
+                                 ? "ANGLE_aliasImageCubeArray<" : "metal::texturecube_array<");
+                }
                 else
                 {
                     UNIMPLEMENTED();

@@ -44,15 +44,17 @@ constexpr unsigned int kEmulatedAlphaValue = 1;
 bool HasSrcBlitFeature(vk::Renderer *renderer, RenderTargetVk *srcRenderTarget)
 {
     angle::FormatID srcFormatID = srcRenderTarget->getImageActualFormatID();
-    return renderer->hasImageFormatFeatureBits(srcFormatID, VK_FORMAT_FEATURE_BLIT_SRC_BIT) &&
-           srcRenderTarget->getImageForCopy().canTransferFrom();
+    const vk::ImageHelper &image = srcRenderTarget->getImageForCopy();
+    return srcFormatID == image.getActualFormatID() && image.canTransferFrom() &&
+           renderer->hasImageFormatFeatureBits(srcFormatID, VK_FORMAT_FEATURE_BLIT_SRC_BIT);
 }
 
 bool HasDstBlitFeature(vk::Renderer *renderer, RenderTargetVk *dstRenderTarget)
 {
     angle::FormatID dstFormatID = dstRenderTarget->getImageActualFormatID();
-    return renderer->hasImageFormatFeatureBits(dstFormatID, VK_FORMAT_FEATURE_BLIT_DST_BIT) &&
-           dstRenderTarget->getImageForWrite().canTransferTo();
+    const vk::ImageHelper &image = dstRenderTarget->getImageForWrite();
+    return dstFormatID == image.getActualFormatID() && image.canTransferTo() &&
+           renderer->hasImageFormatFeatureBits(dstFormatID, VK_FORMAT_FEATURE_BLIT_DST_BIT);
 }
 
 // Returns false if destination has any channel the source doesn't.  This means that channel was
@@ -70,7 +72,10 @@ bool AreSrcAndDstColorChannelsBlitCompatible(RenderTargetVk *srcRenderTarget,
     // All color formats have the red channel.
     ASSERT(dstFormat.redBits > 0 && srcFormat.redBits > 0);
 
-    return (dstFormat.greenBits > 0 || srcFormat.greenBits == 0) &&
+    const bool exposesPadding = srcFormat.alphaBits == 0 &&
+                                srcRenderTarget->getImageActualFormat().alphaBits > 0 &&
+                                dstFormat.alphaBits > 0;
+    return !exposesPadding && (dstFormat.greenBits > 0 || srcFormat.greenBits == 0) &&
            (dstFormat.blueBits > 0 || srcFormat.blueBits == 0) &&
            (dstFormat.alphaBits > 0 || srcFormat.alphaBits == 0);
 }
@@ -1593,6 +1598,7 @@ angle::Result FramebufferVk::blit(const gl::Context *context,
 
             const vk::ImageView *copyImageView = nullptr;
             ANGLE_TRY(readRenderTarget->getCopyImageView(contextVk, &copyImageView));
+            params.sourceColorFormat = readRenderTarget->getImageActualFormatID();
             ANGLE_TRY(utilsVk.colorBlitResolve(
                 contextVk, this, &readRenderTarget->getImageForCopy(), copyImageView, params));
         }
@@ -2462,6 +2468,7 @@ angle::Result FramebufferVk::updateColorAttachment(const gl::Context *context,
     }
     else
     {
+        mEmulatedAlphaAttachmentMask.reset(colorIndexGL);
         updateActiveColorMasks(colorIndexGL, false, false, false, false);
     }
 
@@ -4160,8 +4167,22 @@ angle::Result FramebufferVk::readPixelsImpl(ContextVk *contextVk,
     ANGLE_TRACE_EVENT0("gpu.angle", "FramebufferVk::readPixelsImpl");
     gl::OwnerLevel levelGL = renderTarget->getLevelIndex();
     gl::OwnerLayer layer   = renderTarget->getLayerIndex();
-    return renderTarget->getImageForCopy().readPixels(contextVk, area, packPixelsParams,
-                                                      copyAspectFlags, levelGL, layer, pixels);
+    vk::ImageHelper &image = renderTarget->getImageForCopy();
+    auto params = packPixelsParams;
+    angle::FormatID viewFormatOverride = angle::FormatID::NONE;
+    if (copyAspectFlags == VK_IMAGE_ASPECT_COLOR_BIT)
+    {
+        const angle::Format &viewFormat = renderTarget->getImageActualFormat();
+        params.opaqueAlpha = renderTarget->getImageIntendedFormat().alphaBits == 0 &&
+                             viewFormat.alphaBits != 0 && params.destFormat->alphaBits != 0;
+        if (!image.isYuvExternalFormat() && viewFormat.id != image.getActualFormatID() &&
+            viewFormat.pixelBytes == image.getActualFormat().pixelBytes)
+        {
+            viewFormatOverride = viewFormat.id;
+        }
+    }
+    return image.readPixels(contextVk, area, params, copyAspectFlags, levelGL, layer, pixels,
+                            viewFormatOverride);
 }
 
 gl::Extents FramebufferVk::getReadImageExtents() const

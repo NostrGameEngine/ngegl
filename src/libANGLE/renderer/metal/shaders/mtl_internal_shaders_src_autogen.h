@@ -3070,6 +3070,238 @@ static void softwareBvhAccumulateCorner(SoftwareBvhInstance instance, float3 cor
     }
     lo=min(lo,value-error);hi=max(hi,value+error);
 }
+struct BvhFactor
+{
+    uint significand;
+    int exponent;
+    bool negative;
+};
+struct BvhInteger
+{
+    uint words[27];
+};
+static BvhFactor bvhDecodeFloat(float value)
+{
+    uint bits = as_type<uint>(value);
+    uint exponent = (bits >> 23u) & 255u;
+    BvhFactor result;
+    result.significand = (bits & 0x7fffffu) | (exponent == 0u ? 0u : 0x800000u);
+    result.exponent = exponent == 0u ? -149 : int(exponent) - 150;
+    result.negative = (bits & 0x80000000u) != 0u;
+    return result;
+}
+static uint bvhMultiplyHigh(uint a, uint b)
+{
+    return mulhi(a, b);
+}
+static BvhInteger bvhZeroInteger()
+{
+    BvhInteger result;
+    for (int i = 0; i < 27; ++i)
+        result.words[i] = 0u;
+    return result;
+}
+static void bvhAddProduct(thread BvhInteger & sum, BvhFactor a, BvhFactor b,
+                            BvhFactor c, bool subtract)
+{
+    if (a.significand == 0u || b.significand == 0u || c.significand == 0u)
+        return;
+    uint low = a.significand * b.significand;
+    uint high = bvhMultiplyHigh(a.significand, b.significand);
+    uint middleCarry = bvhMultiplyHigh(low, c.significand);
+    uint product0 = low * c.significand;
+    uint product1 = high * c.significand + middleCarry;
+    uint product2 = bvhMultiplyHigh(high, c.significand) + uint(product1 < middleCarry);
+    int bitOffset = a.exponent + b.exponent + c.exponent - (-447);
+    int baseWord = bitOffset / 32;
+    uint shift = uint(bitOffset % 32);
+    uint words[4];
+    words[0] = product0 << shift;
+    words[1] = product1 << shift;
+    words[2] = product2 << shift;
+    words[3] = 0u;
+    if (shift != 0u)
+    {
+        words[1] |= product0 >> (32u - shift);
+        words[2] |= product1 >> (32u - shift);
+        words[3] = product2 >> (32u - shift);
+    }
+    bool negative = ((a.negative != b.negative) != c.negative) != subtract;
+    uint carry = uint(negative);
+    for (int i = baseWord; i < 27; ++i)
+    {
+        int relativeWord = i - baseWord;
+        if (relativeWord >= 4 && carry == uint(negative))
+            break;
+        uint word = relativeWord < 4 ? words[relativeWord] : 0u;
+        uint addend = negative ? ~word : word;
+        uint next = sum.words[i] + addend;
+        uint result = next + carry;
+        carry = uint(next < sum.words[i] || result < next);
+        sum.words[i] = result;
+    }
+}
+struct BvhScaled
+{
+    float significand;
+    int exponent;
+};
+struct BvhInverse
+{
+    float4 rows[3];
+    int3 exponents[3];
+};
+static BvhScaled bvhLeadingBits(thread BvhInteger & value)
+{
+    bool negative = (value.words[27 - 1] & 0x80000000u) != 0u;
+    if (negative)
+    {
+        uint carry = 1u;
+        for (int i = 0; i < 27; ++i)
+        {
+            value.words[i] = ~value.words[i] + carry;
+            carry = uint(carry != 0u && value.words[i] == 0u);
+        }
+    }
+    BvhScaled result;
+    result.significand = 0.0f;
+    result.exponent = 0;
+    for (int i = 27 - 1; i >= 0; --i)
+    {
+        uint word = value.words[i];
+        if (word == 0u)
+            continue;
+        uint shift = clz(word);
+        uint leading = word << shift;
+        if (shift != 0u && i > 0)
+            leading |= value.words[i - 1] >> (32u - shift);
+        result.significand = float(leading) * (1.0f / 4294967296.0f);
+        if (negative)
+            result.significand = -result.significand;
+        result.exponent = (-447) + i * 32 + 32 - int(shift);
+        break;
+    }
+    return result;
+}
+static float bvhPackScaledFloat(float significand, int exponent)
+{
+    uint bits = as_type<uint>(significand);
+    uint sign = bits & 0x80000000u;
+    if ((bits & 0x7fffffffu) == 0u)
+        return significand;
+    int biasedExponent = int((bits >> 23u) & 255u) + exponent;
+    if (biasedExponent >= 255)
+        return as_type<float>(sign | 0x7f800000u);
+    if (biasedExponent > 0)
+        return as_type<float>(sign | (uint(biasedExponent) << 23u) | (bits & 0x7fffffu));
+    if (biasedExponent < -23)
+        return as_type<float>(sign);
+    uint shift = uint(1 - biasedExponent);
+    uint mantissa = (bits & 0x7fffffu) | 0x800000u;
+    uint truncated = mantissa >> shift;
+    uint halfway = 1u << (shift - 1u);
+    uint remainder = mantissa & ((1u << shift) - 1u);
+    if (remainder > halfway || (remainder == halfway && (truncated & 1u) != 0u))
+        ++truncated;
+    return as_type<float>(sign | truncated);
+}
+static bool bvhFiniteRow(float4 row)
+{
+    for (int i = 0; i < 4; ++i)
+    {
+        if ((as_type<uint>(row[i]) & 0x7f800000u) == 0x7f800000u)
+            return false;
+    }
+    return true;
+}
+static bool bvhLostNormalizedElement(float3 original, float3 normalized)
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        if ((as_type<uint>(original[i]) & 0x7fffffffu) != 0u &&
+            (as_type<uint>(normalized[i]) & 0x7f800000u) == 0u)
+            return true;
+    }
+    return false;
+}
+static bool bvhReliableDeterminant(float3 row0, float3 row1,
+                                     float3 row2, float determinant)
+{
+    float3 a = abs(row0);
+    float3 b = abs(row1);
+    float3 c = abs(row2);
+    float magnitude = dot(a, b.yzx * c.zxy + b.zxy * c.yzx);
+    return abs(determinant) > magnitude * (1.0f / 65536.0f);
+}
+static bool bvhReliableTranslation(float3 row, float3 translation, float result)
+{
+    float magnitude = dot(abs(row), abs(translation));
+    return magnitude == 0.0f || abs(result) > magnitude * (1.0f / 65536.0f);
+}
+static bool bvhExactInverse(float4 row0, float4 row1, float4 row2,
+                               thread BvhInverse & inverse)
+{
+    if (!bvhFiniteRow(row0) || !bvhFiniteRow(row1) || !bvhFiniteRow(row2))
+        return false;
+    float4 inputRows[3];
+    inputRows[0] = row0;
+    inputRows[1] = row1;
+    inputRows[2] = row2;
+    BvhFactor coefficients[9];
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            coefficients[row * 3 + col] = bvhDecodeFloat(inputRows[row][col]);
+    BvhInteger denominator = bvhZeroInteger();
+    for (int col = 0; col < 3; ++col)
+    {
+        int next = (col + 1) % 3;
+        int last = (col + 2) % 3;
+        bvhAddProduct(denominator, coefficients[col], coefficients[3 + next],
+                      coefficients[6 + last], false);
+        bvhAddProduct(denominator, coefficients[col], coefficients[3 + last],
+                      coefficients[6 + next], true);
+    }
+    BvhScaled determinant = bvhLeadingBits(denominator);
+    if (determinant.significand == 0.0f)
+        return false;
+    BvhFactor one;
+    one.significand = 1u;
+    one.exponent = 0;
+    one.negative = false;
+    for (int row = 0; row < 3; ++row)
+    {
+        BvhInteger translation = bvhZeroInteger();
+        for (int col = 0; col < 3; ++col)
+        {
+            int r0 = ((col + 1) % 3) * 3;
+            int r1 = ((col + 2) % 3) * 3;
+            int c0 = (row + 1) % 3;
+            int c1 = (row + 2) % 3;
+            BvhInteger cofactor = bvhZeroInteger();
+            bvhAddProduct(cofactor, coefficients[r0 + c0], coefficients[r1 + c1], one, false);
+            bvhAddProduct(cofactor, coefficients[r0 + c1], coefficients[r1 + c0], one, true);
+            BvhScaled numerator = bvhLeadingBits(cofactor);
+            float ratio = numerator.significand / determinant.significand;
+            int exponent = numerator.exponent - determinant.exponent;
+            float entry = bvhPackScaledFloat(ratio, exponent);
+            uint magnitude = as_type<uint>(entry) & 0x7fffffffu;
+            bool needsExponent = magnitude == 0x7f800000u ||
+                                 (magnitude < 0x00800000u &&
+                                  (as_type<uint>(ratio) & 0x7fffffffu) != 0u);
+            inverse.rows[row][col] = needsExponent ? ratio : entry;
+            inverse.exponents[row][col] = needsExponent ? exponent : 0;
+            BvhFactor position = bvhDecodeFloat(inputRows[col].w);
+            bvhAddProduct(translation, coefficients[r0 + c0], coefficients[r1 + c1],
+                          position, true);
+            bvhAddProduct(translation, coefficients[r0 + c1], coefficients[r1 + c0],
+                          position, false);
+        }
+        BvhScaled offset = bvhLeadingBits(translation);
+        inverse.rows[row].w = bvhPackScaledFloat(offset.significand / determinant.significand,
+                                                offset.exponent - determinant.exponent);
+    }
+    return true;
+}
 kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0)]],
                                  device const SoftwareBvhInstance *inputs [[buffer(1)]],
                                  device uint4 *world [[buffer(2)]],
@@ -3090,15 +3322,36 @@ kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0
         float3 r2=invalid?float3(0):instance.row2.xyz/scale.z;
         float3 col0=cross(r1,r2),col1=cross(r2,r0),col2=cross(r0,r1);
         float det=dot(r0,col0);
-        failed=invalid || det==0 || isnan(det) || isinf(det) || instance.metadata.w>=p.bottomNodeCount;
-        float3x3 inv=float3x3(0.0f);
-        if(!failed) inv=float3x3((col0/det)/scale.x,(col1/det)/scale.y,(col2/det)/scale.z);
+        bool fastInverse = !invalid && bvhReliableDeterminant(r0, r1, r2, det) &&
+                           !bvhLostNormalizedElement(instance.row0.xyz, r0) &&
+                           !bvhLostNormalizedElement(instance.row1.xyz, r1) &&
+                           !bvhLostNormalizedElement(instance.row2.xyz, r2);
+        float3x3 inv = float3x3(0.0f);
+        if (fastInverse)
+        {
+            float3x3 inverseNormalized = float3x3(col0 / det, col1 / det, col2 / det);
+            inv = float3x3(inverseNormalized[0] / scale.x, inverseNormalized[1] / scale.y,
+                           inverseNormalized[2] / scale.z);
+            fastInverse = !bvhLostNormalizedElement(inverseNormalized[0], inv[0]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[1], inv[1]) &&
+                          !bvhLostNormalizedElement(inverseNormalized[2], inv[2]);
+        }
         float3 translation=-(inv*float3(instance.row0.w,instance.row1.w,instance.row2.w));
         float4 inverse0=float4(inv[0].x,inv[1].x,inv[2].x,translation.x);
         float4 inverse1=float4(inv[0].y,inv[1].y,inv[2].y,translation.y);
         float4 inverse2=float4(inv[0].z,inv[1].z,inv[2].z,translation.z);
-        failed=failed||any(isnan(inverse0))||any(isinf(inverse0))||any(isnan(inverse1))||
-               any(isinf(inverse1))||any(isnan(inverse2))||any(isinf(inverse2));
+        float3 inputTranslation = float3(instance.row0.w, instance.row1.w, instance.row2.w);
+        fastInverse = fastInverse && bvhFiniteRow(inverse0) && bvhFiniteRow(inverse1) &&
+                      bvhFiniteRow(inverse2) &&
+                      bvhReliableTranslation(inverse0.xyz, inputTranslation, inverse0.w) &&
+                      bvhReliableTranslation(inverse1.xyz, inputTranslation, inverse1.w) &&
+                      bvhReliableTranslation(inverse2.xyz, inputTranslation, inverse2.w);
+        failed = instance.metadata.w >= p.bottomNodeCount;
+        BvhInverse inverse = {{inverse0, inverse1, inverse2}, {int3(0), int3(0), int3(0)}};
+        if (!failed && !fastInverse)
+        {
+            failed = !bvhExactInverse(instance.row0, instance.row1, instance.row2, inverse);
+        }
         if(instance.metadata.w<p.bottomNodeCount)
         {
             SoftwareBvhNode source=bottom[instance.metadata.w];failed=failed||source.lo.w<0;
@@ -3111,10 +3364,22 @@ kernel void softwareBvhInstances(device const SoftwareBvhNode *bottom [[buffer(0
                 }
         }
         instance.blas1.z=failed?1u:0u;
+        bool hasExponents = any(inverse.exponents[0] != int3(0)) ||
+                            any(inverse.exponents[1] != int3(0)) ||
+                            any(inverse.exponents[2] != int3(0));
+        instance.blas1.w = hasExponents ? 1u : 0u;
+        if (hasExponents)
+        {
+            uint exponentOffset = p.recordOffsetWords + p.instanceCount * 9u + i * 3u;
+            for (uint row = 0u; row < 3u; ++row)
+            {
+                world[exponentOffset + row] = as_type<uint4>(int4(inverse.exponents[row], 0));
+            }
+        }
         uint offset=p.recordOffsetWords+i*9u;
         world[offset]=as_type<uint4>(instance.row0);world[offset+1]=as_type<uint4>(instance.row1);
-        world[offset+2]=as_type<uint4>(instance.row2);world[offset+3]=as_type<uint4>(inverse0);
-        world[offset+4]=as_type<uint4>(inverse1);world[offset+5]=as_type<uint4>(inverse2);
+        world[offset+2]=as_type<uint4>(instance.row2);world[offset+3]=as_type<uint4>(inverse.rows[0]);
+        world[offset+4]=as_type<uint4>(inverse.rows[1]);world[offset+5]=as_type<uint4>(inverse.rows[2]);
         world[offset+6]=instance.metadata;world[offset+7]=instance.blas0;world[offset+8]=instance.blas1;
     }
     uint nodeWord=(p.leafCount-1u+i)*2u;

@@ -284,8 +284,31 @@ void FormatTable::initialize(Renderer *renderer, gl::TextureCapsMap *outTextureC
             continue;
         }
 
+        const EacTextureViewFormats *eac = GetEacTextureViewFormats(intendedFormatID);
+        bool usePairedEac = false;
+        if (eac &&
+            (renderer->getFeatures().forceFallbackFormat.enabled ||
+             !HasNonRenderableTextureFormatSupport(renderer, eac->unsignedFormat) ||
+             !HasNonRenderableTextureFormatSupport(renderer, eac->signedFormat)))
+        {
+            // A decoded UNORM or SNORM image alone loses the other
+            // interpretation. Keep both in the same image so every alias
+            // sees the same updates, including writes through a nested view.
+            if (HasNonRenderableTextureFormatSupport(renderer, eac->unormStorage) &&
+                HasNonRenderableTextureFormatSupport(renderer, eac->snormView))
+            {
+                format.mActualSampleOnlyImageFormatID = eac->unormStorage;
+                usePairedEac = true;
+            }
+            else if (HasNonRenderableTextureFormatSupport(renderer, eac->floatStorage))
+            {
+                format.mActualSampleOnlyImageFormatID = eac->floatStorage;
+                usePairedEac = true;
+            }
+        }
+
         bool transcodeEtcToBc = false;
-        if (renderer->getFeatures().supportsComputeTranscodeEtcToBc.enabled &&
+        if (!usePairedEac && renderer->getFeatures().supportsComputeTranscodeEtcToBc.enabled &&
             IsETCFormat(intendedFormatID) &&
             !angle::Format::Get(format.mActualSampleOnlyImageFormatID).isBlock)
         {
@@ -555,6 +578,30 @@ bool IsETCFormat(angle::FormatID formatID)
 {
     return formatID >= angle::FormatID::EAC_R11G11_SNORM_BLOCK &&
            formatID <= angle::FormatID::ETC2_R8G8B8_UNORM_BLOCK;
+}
+
+const EacTextureViewFormats *GetEacTextureViewFormats(angle::FormatID intended)
+{
+    using angle::FormatID;
+    constexpr static EacTextureViewFormats kR11 = {
+        FormatID::EAC_R11_UNORM_BLOCK, FormatID::EAC_R11_SNORM_BLOCK, FormatID::R16G16_UNORM,
+        FormatID::R16G16_SNORM, FormatID::R16G16_FLOAT,
+    };
+    constexpr static EacTextureViewFormats kRG11 = {
+        FormatID::EAC_R11G11_UNORM_BLOCK, FormatID::EAC_R11G11_SNORM_BLOCK,
+        FormatID::R16G16B16A16_UNORM, FormatID::R16G16B16A16_SNORM, FormatID::R16G16B16A16_FLOAT,
+    };
+    switch (intended)
+    {
+        case FormatID::EAC_R11_UNORM_BLOCK:
+        case FormatID::EAC_R11_SNORM_BLOCK:
+            return &kR11;
+        case FormatID::EAC_R11G11_UNORM_BLOCK:
+        case FormatID::EAC_R11G11_SNORM_BLOCK:
+            return &kRG11;
+        default:
+            return nullptr;
+    }
 }
 
 // Checks if it is an ASTC 3D texture format

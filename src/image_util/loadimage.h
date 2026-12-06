@@ -994,6 +994,20 @@ void LoadEACRG11SToRG16F(const ImageLoadContext &context,
                          size_t outputRowPitch,
                          size_t outputDepthPitch);
 
+// Each output texel stores its unsigned channels followed by its signed
+// channels. Both interpretations must be decoded from the original EAC blocks.
+template <size_t ChannelCount, bool IsFloat>
+void LoadEACToPaired16(const ImageLoadContext &context,
+                      size_t width,
+                      size_t height,
+                      size_t depth,
+                      const uint8_t *input,
+                      size_t inputRowPitch,
+                      size_t inputDepthPitch,
+                      uint8_t *output,
+                      size_t outputRowPitch,
+                      size_t outputDepthPitch);
+
 void LoadETC2RGB8ToRGBA8(const ImageLoadContext &context,
                          size_t width,
                          size_t height,

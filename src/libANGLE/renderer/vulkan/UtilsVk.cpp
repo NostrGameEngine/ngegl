@@ -12,6 +12,7 @@
 
 #include "common/spirv/spirv_instruction_builder_autogen.h"
 
+#include "libANGLE/renderer/SoftwareBvhLayout.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/RenderTargetVk.h"
@@ -2194,12 +2195,13 @@ angle::Result UtilsVk::buildSoftwareBvhInstances(ContextVk *contextVk,
                    VK_ERROR_INITIALIZATION_FAILED);
     const uint64_t nodeCount = uint64_t(leafCount) * 2 - 1;
     const uint64_t recordOffsetWords = nodeCount * 2;
-    const uint64_t worldWords = recordOffsetWords + uint64_t(instanceCount) * 9;
+    const uint64_t worldBytes =
+        recordOffsetWords * 16 + uint64_t(instanceCount) * software_bvh::kWorldBytesPerInstance;
     const uint64_t bottomBytes = uint64_t(bottomNodeCount) * 32;
     const uint64_t instanceBytes = uint64_t(instanceCount) * 96;
-    const uint64_t worldBytes = worldWords * 16;
     const auto &limits = contextVk->getRenderer()->getPhysicalDeviceProperties().limits;
-    ANGLE_VK_CHECK(contextVk, worldWords <= UINT32_MAX && bottomBytes <= bottomNodes->getSize() &&
+    ANGLE_VK_CHECK(contextVk, worldBytes / 16 <= UINT32_MAX &&
+                                  bottomBytes <= bottomNodes->getSize() &&
                                   instanceBytes <= instances->getSize() && worldBytes <= world->getSize() &&
                                   bottomBytes <= limits.maxStorageBufferRange &&
                                   instanceBytes <= limits.maxStorageBufferRange &&
@@ -2700,15 +2702,27 @@ angle::Result UtilsVk::clearTextureNoFlush(ContextVk *contextVk,
                                            vk::ImageHelper *dst,
                                            const ClearTextureParameters &params)
 {
-    const angle::Format &dstActualFormat = dst->getActualFormat();
-    bool isDepthOrStencil                = dstActualFormat.hasDepthOrStencilBits();
+    const angle::Format &dstFormat = params.viewFormat == angle::FormatID::NONE
+                                         ? dst->getActualFormat()
+                                         : angle::Format::Get(params.viewFormat);
+    const bool isDepthOrStencil = dstFormat.hasDepthOrStencilBits();
 
     vk::DeviceScoped<vk::ImageView> destView(contextVk->getDevice());
     const gl::TextureType destViewType = vk::Get2DTextureType(1, dst->getSamples());
 
-    ANGLE_TRY(dst->initLayerImageView(contextVk, destViewType, params.aspectFlags,
-                                      gl::SwizzleState(), &destView.get(), params.level, 1,
-                                      params.layer, 1));
+    if (dstFormat.id == dst->getActualFormatID())
+    {
+        ANGLE_TRY(dst->initLayerImageView(contextVk, destViewType, params.aspectFlags,
+                                         gl::SwizzleState(), &destView.get(), params.level, 1,
+                                         params.layer, 1));
+    }
+    else
+    {
+        ANGLE_TRY(dst->initReinterpretedLayerImageView(
+            contextVk, destViewType, params.aspectFlags, gl::SwizzleState(), &destView.get(),
+            params.level, 1, params.layer, 1, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, dstFormat.id,
+            GL_NONE));
+    }
 
     gl::Rectangle renderArea = {};
     renderArea.x             = params.clearArea.x;
@@ -2721,11 +2735,11 @@ angle::Result UtilsVk::clearTextureNoFlush(ContextVk *contextVk,
 
     if (isDepthOrStencil)
     {
-        renderPassDesc.packDepthStencilAttachment(dstActualFormat.id);
+        renderPassDesc.packDepthStencilAttachment(dstFormat.id);
     }
     else
     {
-        renderPassDesc.packColorAttachment(0, dstActualFormat.id);
+        renderPassDesc.packColorAttachment(0, dstFormat.id);
     }
 
     vk::RenderPassCommandBuffer *commandBuffer;
@@ -3577,7 +3591,10 @@ angle::Result UtilsVk::colorBlitResolve(ContextVk *contextVk,
     // Linear sampling is only valid with color blitting.
     ASSERT(!isResolve || !params.linear);
 
-    uint32_t flags = GetColorBlitResolveFlags(srcImage->getIntendedFormat());
+    const angle::Format &sourceFormat = params.sourceColorFormat == angle::FormatID::NONE
+                                           ? srcImage->getIntendedFormat()
+                                           : angle::Format::Get(params.sourceColorFormat);
+    uint32_t flags = GetColorBlitResolveFlags(sourceFormat);
     flags |= srcImage->getLayerCount() > 1 ? BlitResolve_frag::kSrcIsArray : 0;
     flags |= isResolve ? BlitResolve_frag::kIsResolve : 0;
 
@@ -3587,7 +3604,7 @@ angle::Result UtilsVk::colorBlitResolve(ContextVk *contextVk,
     ASSERT(!isSrc3D || !isResolve);
     if (isSrc3D)
     {
-        flags = GetFormatFlags(srcImage->getIntendedFormat(), Blit3DSrc_frag::kBlitInt,
+        flags = GetFormatFlags(sourceFormat, Blit3DSrc_frag::kBlitInt,
                                Blit3DSrc_frag::kBlitUint, Blit3DSrc_frag::kBlitFloat);
     }
 
@@ -4615,7 +4632,9 @@ angle::Result UtilsVk::copyImageToBuffer(ContextVk *contextVk,
 
     ANGLE_TRY(ensureCopyImageToBufferResourcesInitialized(contextVk));
 
-    const angle::Format &srcFormat = src->getActualFormat();
+    const angle::Format &srcFormat = params.sourceFormat == angle::FormatID::NONE
+                                         ? src->getActualFormat()
+                                         : angle::Format::Get(params.sourceFormat);
 
     ASSERT(params.outputOffset % sizeof(uint32_t) == 0);
     ASSERT(params.outputPitch % sizeof(uint32_t) == 0);
@@ -4638,6 +4657,11 @@ angle::Result UtilsVk::copyImageToBuffer(ContextVk *contextVk,
         swizzle.swizzleBlue = GL_RED;
     }
 
+    if (params.opaqueAlpha)
+    {
+        swizzle.swizzleAlpha = GL_ONE;
+    }
+
     uint32_t flags = GetCopyImageToBufferFlags(srcFormat);
     gl::TextureType textureType;
     if (src->getType() == VK_IMAGE_TYPE_3D)
@@ -4652,9 +4676,8 @@ angle::Result UtilsVk::copyImageToBuffer(ContextVk *contextVk,
     }
 
     // Don't decode to linear colorspace when copying an image
-    angle::FormatID imageFormat = src->getActualFormatID();
-    angle::FormatID linearFormat =
-        src->getActualFormat().isSRGB ? ConvertToLinear(imageFormat) : imageFormat;
+    const angle::FormatID linearFormat = srcFormat.isSRGB ? ConvertToLinear(srcFormat.id)
+                                                          : srcFormat.id;
     ASSERT(linearFormat != angle::FormatID::NONE);
 
     vk::DeviceScoped<vk::ImageView> srcView(contextVk->getDevice());
@@ -5008,6 +5031,10 @@ angle::Result UtilsVk::generateMipmap(ContextVk *contextVk,
 angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
                                               vk::ImageHelper *image,
                                               const angle::FormatID actualFormatID,
+                                              vk::LevelIndex baseLevelVk,
+                                              vk::LevelIndex maxLevelVk,
+                                              gl::OwnerLayer firstLayer,
+                                              uint32_t layerCount,
                                               const bool isMipmapFiltered)
 {
     // This function only supports -
@@ -5027,27 +5054,27 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
     // Ensure required resources are initialized
     ANGLE_TRY(ensureBlitResolveResourcesInitialized(contextVk));
 
-    uint32_t layerCount        = image->getLayerCount();
-    uint32_t levelCount        = image->getLevelCount();
-    GLint sampleCount          = image->getSamples();
-    gl::OwnerLevel baseLevelGL = image->getFirstAllocatedLevel();
-    vk::LevelIndex baseLevelVK = image->toVkLevel(baseLevelGL);
-    vk::LevelIndex maxLevelVK  = baseLevelVK + (levelCount - 1);
+    ASSERT(baseLevelVk < maxLevelVk && maxLevelVk.get() < image->getLevelCount());
+    ASSERT(layerCount > 0 && firstLayer.get() < image->getLayerCount() &&
+           layerCount <= image->getLayerCount() - firstLayer.get());
+    const uint32_t levelCount = maxLevelVk - baseLevelVk + 1;
+    const GLint sampleCount = image->getSamples();
+    const gl::OwnerLevel baseLevelGL = image->toGLLevel(baseLevelVk);
 
-    // Transition entire image to color attachment layout
+    // ImageHelper tracks the layout for the whole image. ANGLE transitions
+    // the image here and this utility temporarily transitions only the mips
+    // and layers it samples.
     vk::CommandResources resources;
-    resources.onImageDrawMipmapGenerationWrite(baseLevelGL, levelCount, gl::OwnerLayer(0),
+    resources.onImageDrawMipmapGenerationWrite(baseLevelGL, levelCount, firstLayer,
                                                layerCount, VK_IMAGE_ASPECT_COLOR_BIT, image);
     vk::OutsideRenderPassCommandBuffer *outsideCommandBuffer;
     ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer(resources, &outsideCommandBuffer));
 
-    gl::TextureType textureType       = vk::Get2DTextureType(layerCount, sampleCount);
     gl::SwizzleState swizzle          = {};
     VkImageUsageFlags imageUsageFlags = image->getUsage();
 
     // Setup shaders for draw
     uint32_t flags = GetColorBlitResolveFlags(actualFormat);
-    flags |= layerCount > 1 ? BlitResolve_frag::kSrcIsArray : 0;
     Function function = Function::BlitResolve;
 
     vk::ShaderLibrary &shaderLibrary                 = contextVk->getShaderLibrary();
@@ -5057,7 +5084,7 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
     ANGLE_TRY(shaderLibrary.getBlitResolve_frag(contextVk, flags, &fragmentShader));
 
     // Setup blit shader parameters
-    BlitResolveShaderParams shaderParams;
+    BlitResolveShaderParams shaderParams = {};
     shaderParams.offset.blit[0] = 0.0f;
     shaderParams.offset.blit[1] = 0.0f;
     shaderParams.stretch[0]     = 1.0f;
@@ -5116,9 +5143,9 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
     barrier.srcQueueFamilyIndex             = VK_QUEUE_FAMILY_IGNORED;
     barrier.dstQueueFamilyIndex             = VK_QUEUE_FAMILY_IGNORED;
     barrier.subresourceRange.aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT;
-    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.baseArrayLayer = firstLayer.get();
     barrier.subresourceRange.layerCount     = layerCount;
-    barrier.subresourceRange.baseMipLevel   = baseLevelVK.get();
+    barrier.subresourceRange.baseMipLevel   = baseLevelVk.get();
     barrier.subresourceRange.levelCount     = 1;
     barrier.oldLayout                       = drawLayout;
     barrier.srcAccessMask                   = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -5126,9 +5153,9 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
     barrier.dstAccessMask                   = VK_ACCESS_SHADER_READ_BIT;
 
     // Sample from mipLevel N and draw to mipLevel N+1
-    for (vk::LevelIndex srcLevelVk = baseLevelVK; srcLevelVk < maxLevelVK;)
+    for (vk::LevelIndex srcLevelVk = baseLevelVk; srcLevelVk < maxLevelVk;)
     {
-        // Transition "srcLevel" of all layers to shader read only optimal layout
+        // Transition the source mip of the selected layers to shader-read layout.
         outsideCommandBuffer = nullptr;
         ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer({}, &outsideCommandBuffer));
 
@@ -5138,7 +5165,6 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
 
         // Update render area
         vk::LevelIndex dstLevelVk = srcLevelVk + 1;
-        ASSERT(dstLevelVk <= baseLevelVK + levelCount);
         gl::Extents extents      = image->getLevelExtents(dstLevelVk);
         gl::Rectangle renderArea = gl::Rectangle(0, 0, extents.width, extents.height);
         VkViewport viewport;
@@ -5149,19 +5175,19 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
         shaderParams.invSrcExtent[1] = 1.0f / renderArea.height;
 
         // mipLevel N --> mipLevel N+1 must be done for each layer
-        for (vk::LayerIndex currentLayer = vk::LayerIndex(0); currentLayer < layerCount;
+        for (gl::OwnerLayer currentLayer = firstLayer; currentLayer < firstLayer + layerCount;
              ++currentLayer)
         {
             // Create image views for currentLayer's srcLevelVk and dstLevelVk
             vk::ImageView srcImageView;
             ANGLE_TRY(image->initReinterpretedLayerImageView(
-                contextVk, textureType, image->getAspectFlags(), swizzle, &srcImageView, srcLevelVk,
-                1, currentLayer, 1, imageUsageFlags, actualFormatID, GL_NONE));
+                contextVk, gl::TextureType::_2D, image->getAspectFlags(), swizzle, &srcImageView, srcLevelVk,
+                1, vk::LayerIndex(currentLayer.get()), 1, imageUsageFlags, actualFormatID, GL_NONE));
 
             vk::ImageView dstImageView;
             ANGLE_TRY(image->initReinterpretedLayerImageView(
-                contextVk, textureType, image->getAspectFlags(), swizzle, &dstImageView, dstLevelVk,
-                1, currentLayer, 1, imageUsageFlags, actualFormatID, GL_NONE));
+                contextVk, gl::TextureType::_2D, image->getAspectFlags(), swizzle, &dstImageView, dstLevelVk,
+                1, vk::LayerIndex(currentLayer.get()), 1, imageUsageFlags, actualFormatID, GL_NONE));
 
             vk::RenderPassCommandBuffer *commandBuffer = nullptr;
             ANGLE_TRY(startRenderPass(contextVk, &dstImageView, renderPassDesc, renderArea,
@@ -5180,8 +5206,6 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
             imageInfos.imageView = srcImageView.getHandle();
             VK_CALL(vkUpdateDescriptorSets, contextVk->getDevice(), 2, writeInfos, 0, nullptr);
 
-            // Update layer index and create pipeline
-            shaderParams.srcLayer = currentLayer.get();
             ANGLE_TRY(setupGraphicsProgram(contextVk, function, vertexShader, fragmentShader,
                                            &mBlitResolve[flags], &pipelineDesc, descriptorSet,
                                            &shaderParams, sizeof(shaderParams), commandBuffer));
@@ -5207,16 +5231,20 @@ angle::Result UtilsVk::generateMipmapWithDraw(ContextVk *contextVk,
         srcLevelVk = dstLevelVk;
     }
 
-    // Transition the last mipLevel to shader read only optimal layout
+    // Restore the shared layout before another alias uses this image. The
+    // destination mip and all subresources outside the view stayed in drawLayout.
     outsideCommandBuffer = nullptr;
     ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer({}, &outsideCommandBuffer));
-
-    barrier.subresourceRange.baseMipLevel = maxLevelVK.get();
-    outsideCommandBuffer->imageBarrier(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, barrier);
-
-    // Update image's layout related state to shader read only optimal layout
-    image->setCurrentImageAccess(renderer, vk::ImageAccess::FragmentShaderReadOnly);
+    barrier.subresourceRange.baseMipLevel = baseLevelVk.get();
+    barrier.subresourceRange.levelCount = levelCount - 1;
+    barrier.oldLayout = readLayout;
+    barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.newLayout = drawLayout;
+    barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    outsideCommandBuffer->imageBarrier(
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, barrier);
+    contextVk->trackImageWithOutsideRenderPassEvent(image);
 
     return angle::Result::Continue;
 }

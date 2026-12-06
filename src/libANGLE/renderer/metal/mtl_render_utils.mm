@@ -1279,7 +1279,9 @@ angle::Result ColorBlitUtils::setupColorBlitWithDraw(const gl::Context *context,
         contextMtl->getDisplay()->getStateCache().getNullDepthStencilState(
             contextMtl->getMetalDevice()));
 
-    SetupCommonBlitWithDrawStates(context, cmdEncoder, params, true);
+    ColorBlitParams blit = params;
+    ANGLE_TRY(GetColorReadTexture(contextMtl, params.src, &blit.src));
+    SetupCommonBlitWithDrawStates(context, cmdEncoder, blit, true);
 
     // Set sampler state
     SamplerDesc samplerDesc;

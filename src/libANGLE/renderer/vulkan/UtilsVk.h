@@ -122,6 +122,7 @@ class UtilsVk : angle::NonCopyable
         vk::LayerIndex layer           = vk::LayerIndex(0);
         gl::Rectangle clearArea        = {};
         VkClearValue clearValue        = {};
+        angle::FormatID viewFormat     = angle::FormatID::NONE;
     };
 
     struct BlitResolveParameters
@@ -148,6 +149,7 @@ class UtilsVk : angle::NonCopyable
         bool flipX               = false;
         bool flipY               = false;
         SurfaceRotation rotation = SurfaceRotation::Identity;
+        angle::FormatID sourceColorFormat = angle::FormatID::NONE;
     };
 
     struct ClearImageParameters
@@ -201,6 +203,8 @@ class UtilsVk : angle::NonCopyable
         uint32_t outputPitch              = 0;
         bool reverseRowOrder              = false;
         const angle::Format *outputFormat = nullptr;
+        angle::FormatID sourceFormat      = angle::FormatID::NONE;
+        bool opaqueAlpha                  = false;
     };
 
     struct GenerateMipmapParameters
@@ -394,6 +398,10 @@ class UtilsVk : angle::NonCopyable
     angle::Result generateMipmapWithDraw(ContextVk *contextVk,
                                          vk::ImageHelper *image,
                                          const angle::FormatID actualFormatID,
+                                         vk::LevelIndex baseLevelVk,
+                                         vk::LevelIndex maxLevelVk,
+                                         gl::OwnerLayer firstLayer,
+                                         uint32_t layerCount,
                                          const bool isMipmapFiltered);
 
     angle::Result unresolve(ContextVk *contextVk,

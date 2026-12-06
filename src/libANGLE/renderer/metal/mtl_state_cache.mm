@@ -488,6 +488,20 @@ void RenderPassDesc::populateRenderPipelineOutputDesc(const WriteMaskArray &writ
     populateRenderPipelineOutputDesc(blendDescArray, outDesc);
 }
 
+static MTLBlendFactor GetOpaqueDestinationAlphaBlendFactor(MTLBlendFactor factor)
+{
+    switch (factor)
+    {
+        case MTLBlendFactorDestinationAlpha:
+            return MTLBlendFactorOne;
+        case MTLBlendFactorOneMinusDestinationAlpha:
+        case MTLBlendFactorSourceAlphaSaturated:
+            return MTLBlendFactorZero;
+        default:
+            return factor;
+    }
+}
+
 void RenderPassDesc::populateRenderPipelineOutputDesc(const BlendDescArray &blendDescArray,
                                                       RenderPipelineOutputDesc *outDesc) const
 {
@@ -504,7 +518,20 @@ void RenderPassDesc::populateRenderPipelineOutputDesc(const BlendDescArray &blen
                 blendDescArray[i].getWriteMask() != MTLColorWriteMaskNone)
             {
                 // Copy parameters from blend state
-                outColorAttachment.reset(texture->pixelFormat(), blendDescArray[i]);
+                BlendDesc blend = blendDescArray[i];
+                if (blend.isBlendingEnabled() &&
+                    (texture->getColorWritableMask() & MTLColorWriteMaskAlpha) == 0)
+                {
+                    // The RGB attachment may be backed by RGBA texels whose
+                    // fourth component has a different numeric encoding.
+                    blend.setBlendingEnabled(
+                        GetOpaqueDestinationAlphaBlendFactor(blend.getSourceRgbBlendFactor()),
+                        blend.getSourceAlphaBlendFactor(),
+                        GetOpaqueDestinationAlphaBlendFactor(blend.getDestinationRgbBlendFactor()),
+                        blend.getDestinationAlphaBlendFactor(), blend.getRgbBlendOperation(),
+                        blend.getAlphaBlendOperation());
+                }
+                outColorAttachment.reset(texture->pixelFormat(), blend);
             }
             else
             {

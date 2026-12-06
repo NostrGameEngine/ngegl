@@ -36,6 +36,10 @@ class TextureMtl : public TextureImpl
     using TextureViewVector           = std::vector<mtl::TextureRef>;
     using LayerLevelTextureViewVector = std::vector<TextureViewVector>;
 
+    static bool SupportsTextureViews(const DisplayMtl &display,
+                                     const gl::TextureCapsMap &caps,
+                                     const gl::Extensions &extensions);
+
     TextureMtl(const gl::TextureState &state);
     // Texture  view
     TextureMtl(const TextureMtl &mtl, GLenum format);

@@ -7,6 +7,7 @@
 // DisplayMtl.mm: Metal implementation of DisplayImpl
 
 #include "libANGLE/renderer/metal/DisplayMtl.h"
+#include "libANGLE/renderer/metal/TextureMtl.h"
 #include <sys/param.h>
 
 #include "common/apple_platform_utils.h"
@@ -772,7 +773,6 @@ void DisplayMtl::ensureCapsInitialized() const
 
     // Fill extension and texture caps
     initializeExtensions();
-    mNativeLimitations.rayQueryRequiresGLES31 = !mNativeNGERayQuery;
     initializeTextureCaps();
 
     // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
@@ -1085,13 +1085,26 @@ void DisplayMtl::initializeExtensions() const
     // Reset
     mNativeExtensions = gl::Extensions();
     mNativeNGERayQuery = false;
+    const bool gles31 = supportsMetalGLES31();
+    const std::string nativeSetting = angle::GetEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY");
     if (@available(macOS 12.0, iOS 16.0, *))
     {
-        mNativeNGERayQuery = angle::GetBoolEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY") &&
-            mMetalDevice.get().supportsRaytracing && mMetalDevice.get().supportsRaytracingFromRender &&
-            mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
+        const bool allowNative = nativeSetting.empty() ? gles31 : nativeSetting == "1";
+        mNativeNGERayQuery = allowNative && mMetalDevice.get().supportsRaytracing &&
+                             mMetalDevice.get().supportsRaytracingFromRender &&
+                             mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
     }
-    mNativeExtensions.rayQueryNGE = mNativeNGERayQuery;
+    // The software path uses one tier-2 argument buffer per shader stage,
+    // regular device buffers, and the GLES 3.1 storage and compute profile.
+    const std::string fallbackSetting =
+        angle::GetEnvironmentVar("ANGLE_ENABLE_EXPERIMENTAL_NGE_RAY_QUERY_FALLBACK");
+    const bool softwareRayQuery = !mNativeNGERayQuery && gles31 &&
+                                  (fallbackSetting.empty() || fallbackSetting == "1") &&
+                                  mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
+    mNativeExtensions.rayQueryNGE = mNativeNGERayQuery || softwareRayQuery;
+    mNativeLimitations.usesSoftwareRayQuery = softwareRayQuery;
+    // Keep the existing explicit native opt-in for Metal GLES 3.0 contexts.
+    mNativeLimitations.rayQueryRequiresGLES31 = !mNativeNGERayQuery || nativeSetting != "1";
 
 
     // Enable this for simple buffer readback testing, but some functionality is missing.
@@ -1354,6 +1367,11 @@ void DisplayMtl::initializeTextureCaps() const
     {
         mNativeExtensions.textureCompressionAstcHdrKHR = true;
     }
+
+    const bool textureViews =
+        supportsMetalGLES31() && TextureMtl::SupportsTextureViews(*this, mNativeTextureCaps, mNativeExtensions);
+    mNativeExtensions.textureViewEXT = textureViews;
+    mNativeExtensions.textureViewOES = textureViews;
 
     // Disable all depth buffer and stencil buffer readback extensions until we need them
     mNativeExtensions.readDepthNV         = false;

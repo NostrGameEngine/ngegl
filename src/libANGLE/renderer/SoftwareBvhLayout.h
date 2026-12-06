@@ -31,6 +31,8 @@ struct alignas(16) BoundsNode
 static_assert(sizeof(BoundsNode) == 32, "Software BVH node must match the shader layout");
 static_assert(alignof(BoundsNode) == 16, "Software BVH node alignment must match std430");
 constexpr size_t kRootStatusOffset = offsetof(BoundsNode, minimum) + 3 * sizeof(float);
+// Nine vectors for each instance record and three for its optional inverse exponents.
+constexpr size_t kWorldBytesPerInstance = 12 * 4 * sizeof(uint32_t);
 
 struct Limits
 {

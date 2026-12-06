@@ -157,7 +157,9 @@ def main():
 
     # auto_script parameters.
     if len(sys.argv) > 1:
-        inputs = angle_format_script_files + src_files + ['common.h', 'constants.h']
+        inputs = angle_format_script_files + src_files + [
+            'common.h', 'constants.h', '../../shaders/SoftwareBvhInverse.inc'
+        ]
         outputs = [metal_source_output_header, metal_shader_output_file]
 
         if sys.argv[1] == 'inputs':
