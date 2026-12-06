@@ -85,6 +85,14 @@ SurfaceMtl::SurfaceMtl(DisplayMtl *display,
     mRobustResourceInit =
         attribs.get(EGL_ROBUST_RESOURCE_INITIALIZATION_ANGLE, EGL_FALSE) == EGL_TRUE;
     mColorFormat = display->getPixelFormat(angle::FormatID::B8G8R8A8_UNORM);
+    if (state.config && state.config->colorComponentType == EGL_COLOR_COMPONENT_TYPE_FLOAT_EXT)
+    {
+        mColorFormat = display->getPixelFormat(angle::FormatID::R16G16B16A16_FLOAT);
+    }
+    else if (attribs.get(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_LINEAR_KHR) == EGL_GL_COLORSPACE_SRGB_KHR)
+    {
+        mColorFormat = display->getPixelFormat(angle::FormatID::B8G8R8A8_UNORM_SRGB);
+    }
 
     mSamples = state.config->samples;
 
@@ -424,6 +432,12 @@ void WindowSurfaceMtl::destroy(const egl::ThreadSafeDisplay *display)
 
 egl::Error WindowSurfaceMtl::initialize(const egl::ThreadSafeDisplay *display)
 {
+    const bool hdr = mState.attributes.get(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_LINEAR_KHR) ==
+                     EGL_GL_COLORSPACE_SCRGB_LINEAR_EXT;
+    if (hdr && mColorFormat.metalFormat != MTLPixelFormatRGBA16Float)
+    {
+        return egl::Error(EGL_BAD_MATCH, "Linear scRGB window surfaces require an FP16 configuration");
+    }
     egl::Error re = SurfaceMtl::initialize(display);
     if (re.isError())
     {
@@ -450,6 +464,26 @@ egl::Error WindowSurfaceMtl::initialize(const egl::ThreadSafeDisplay *display)
         mMetalLayer.get().device          = metalDevice;
         mMetalLayer.get().pixelFormat     = mColorFormat.metalFormat;
         mMetalLayer.get().framebufferOnly = NO;  // Support blitting and glReadPixels
+        CGColorSpaceRef extended = CGColorSpaceCreateWithName(kCGColorSpaceExtendedLinearSRGB);
+        if (hdr)
+        {
+            mMetalLayer.get().colorspace = extended;
+        }
+        else if (!mMetalLayer.get().colorspace || CFEqual(mMetalLayer.get().colorspace, extended))
+        {
+            // Tag new SDR layers and reset layers reused after HDR negotiation is abandoned.
+            CGColorSpaceRef sdr = CGColorSpaceCreateWithName(
+                mColorFormat.metalFormat == MTLPixelFormatRGBA16Float ? kCGColorSpaceLinearSRGB
+                                                                    : kCGColorSpaceSRGB);
+            mMetalLayer.get().colorspace = sdr;
+            CGColorSpaceRelease(sdr);
+        }
+        CGColorSpaceRelease(extended);
+#if TARGET_OS_OSX || TARGET_OS_MACCATALYST
+        mMetalLayer.get().wantsExtendedDynamicRangeContent = hdr;
+#elif TARGET_OS_IOS && !TARGET_OS_TV && !TARGET_OS_WATCH
+        if (@available(iOS 16.0, *)) mMetalLayer.get().wantsExtendedDynamicRangeContent = hdr;
+#endif
 
 #if TARGET_OS_OSX || TARGET_OS_MACCATALYST
         // Autoresize with parent layer.

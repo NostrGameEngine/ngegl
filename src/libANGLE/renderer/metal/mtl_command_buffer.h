@@ -541,6 +541,15 @@ class RenderCommandEncoder final : public CommandEncoder
                                                     uint32_t vertexCount,
                                                     uint32_t instances,
                                                     uint32_t baseInstance);
+    RenderCommandEncoder &drawIndirect(MTLPrimitiveType primitiveType,
+                                       const BufferRef &indirectBuffer,
+                                       size_t indirectBufferOffset);
+    RenderCommandEncoder &drawIndexedIndirect(MTLPrimitiveType primitiveType,
+                                              MTLIndexType indexType,
+                                              const BufferRef &indexBuffer,
+                                              size_t indexBufferOffset,
+                                              const BufferRef &indirectBuffer,
+                                              size_t indirectBufferOffset);
     RenderCommandEncoder &drawIndexed(MTLPrimitiveType primitiveType,
                                       uint32_t indexCount,
                                       MTLIndexType indexType,
@@ -748,6 +757,10 @@ class ComputeCommandEncoder final : public CommandEncoder
 
     ComputeCommandEncoder &dispatch(const MTLSize &threadGroupsPerGrid,
                                     const MTLSize &threadsPerGroup);
+
+    ComputeCommandEncoder &dispatchIndirect(const BufferRef &indirectBuffer,
+                                            size_t indirectBufferOffset,
+                                            const MTLSize &threadsPerGroup);
 
     ComputeCommandEncoder &dispatchNonUniform(const MTLSize &threadsPerGrid,
                                               const MTLSize &threadsPerGroup);

@@ -70,6 +70,8 @@ namespace
     PROC(Draw)                                       \
     PROC(DrawInstanced)                              \
     PROC(DrawInstancedBaseInstance)                  \
+    PROC(DrawIndirect)                               \
+    PROC(DrawIndexedIndirect)                        \
     PROC(DrawIndexed)                                \
     PROC(DrawIndexedInstanced)                       \
     PROC(DrawIndexedInstancedBaseVertexBaseInstance) \
@@ -311,6 +313,36 @@ inline void DrawInstancedBaseInstanceCmd(id<MTLRenderCommandEncoder> encoder,
                 vertexCount:vertexCount
               instanceCount:instances
                baseInstance:baseInstance];
+}
+
+inline void DrawIndirectCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCommandStream *stream)
+{
+    MTLPrimitiveType primitiveType = stream->fetch<MTLPrimitiveType>();
+    id<MTLBuffer> indirectBuffer   = stream->fetch<id<MTLBuffer>>();
+    size_t indirectBufferOffset    = stream->fetch<size_t>();
+    [encoder drawPrimitives:primitiveType
+              indirectBuffer:indirectBuffer
+        indirectBufferOffset:indirectBufferOffset];
+    [indirectBuffer ANGLE_MTL_RELEASE];
+}
+
+inline void DrawIndexedIndirectCmd(id<MTLRenderCommandEncoder> encoder,
+                                   IntermediateCommandStream *stream)
+{
+    MTLPrimitiveType primitiveType = stream->fetch<MTLPrimitiveType>();
+    MTLIndexType indexType         = stream->fetch<MTLIndexType>();
+    id<MTLBuffer> indexBuffer      = stream->fetch<id<MTLBuffer>>();
+    size_t indexBufferOffset       = stream->fetch<size_t>();
+    id<MTLBuffer> indirectBuffer   = stream->fetch<id<MTLBuffer>>();
+    size_t indirectBufferOffset    = stream->fetch<size_t>();
+    [encoder drawIndexedPrimitives:primitiveType
+                         indexType:indexType
+                       indexBuffer:indexBuffer
+                 indexBufferOffset:indexBufferOffset
+                    indirectBuffer:indirectBuffer
+              indirectBufferOffset:indirectBufferOffset];
+    [indexBuffer ANGLE_MTL_RELEASE];
+    [indirectBuffer ANGLE_MTL_RELEASE];
 }
 
 inline void DrawIndexedCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCommandStream *stream)
@@ -2150,6 +2182,55 @@ RenderCommandEncoder &RenderCommandEncoder::drawInstancedBaseInstance(
     return *this;
 }
 
+RenderCommandEncoder &RenderCommandEncoder::drawIndirect(MTLPrimitiveType primitiveType,
+                                                         const BufferRef &indirectBuffer,
+                                                         size_t indirectBufferOffset)
+{
+    ASSERT(mPipelineStateSet);
+    CheckPrimitiveType(primitiveType);
+    ASSERT(indirectBuffer);
+    ASSERT(indirectBufferOffset % 4 == 0);
+    ASSERT(indirectBufferOffset <= indirectBuffer->size() &&
+           sizeof(MTLDrawPrimitivesIndirectArguments) <=
+               indirectBuffer->size() - indirectBufferOffset);
+
+    mHasDrawCalls = true;
+    cmdBuffer().setReadDependency(indirectBuffer, /*isRenderCommand=*/true);
+    mCommands.push(CmdType::DrawIndirect)
+        .push(primitiveType)
+        .push([indirectBuffer->get() ANGLE_MTL_RETAIN])
+        .push(indirectBufferOffset);
+    return *this;
+}
+
+RenderCommandEncoder &RenderCommandEncoder::drawIndexedIndirect(MTLPrimitiveType primitiveType,
+                                                                MTLIndexType indexType,
+                                                                const BufferRef &indexBuffer,
+                                                                size_t indexBufferOffset,
+                                                                const BufferRef &indirectBuffer,
+                                                                size_t indirectBufferOffset)
+{
+    ASSERT(mPipelineStateSet);
+    CheckPrimitiveType(primitiveType);
+    ASSERT(indexBuffer && indirectBuffer);
+    ASSERT(indirectBufferOffset % 4 == 0);
+    ASSERT(indirectBufferOffset <= indirectBuffer->size() &&
+           sizeof(MTLDrawIndexedPrimitivesIndirectArguments) <=
+               indirectBuffer->size() - indirectBufferOffset);
+
+    mHasDrawCalls = true;
+    cmdBuffer().setReadDependency(indexBuffer, /*isRenderCommand=*/true);
+    cmdBuffer().setReadDependency(indirectBuffer, /*isRenderCommand=*/true);
+    mCommands.push(CmdType::DrawIndexedIndirect)
+        .push(primitiveType)
+        .push(indexType)
+        .push([indexBuffer->get() ANGLE_MTL_RETAIN])
+        .push(indexBufferOffset)
+        .push([indirectBuffer->get() ANGLE_MTL_RETAIN])
+        .push(indirectBufferOffset);
+    return *this;
+}
+
 RenderCommandEncoder &RenderCommandEncoder::drawIndexed(MTLPrimitiveType primitiveType,
                                                         uint32_t indexCount,
                                                         MTLIndexType indexType,
@@ -2780,6 +2861,22 @@ ComputeCommandEncoder &ComputeCommandEncoder::dispatch(const MTLSize &threadGrou
                                                        const MTLSize &threadsPerGroup)
 {
     [get() dispatchThreadgroups:threadGroupsPerGrid threadsPerThreadgroup:threadsPerGroup];
+    return *this;
+}
+
+ComputeCommandEncoder &ComputeCommandEncoder::dispatchIndirect(const BufferRef &indirectBuffer,
+                                                               size_t indirectBufferOffset,
+                                                               const MTLSize &threadsPerGroup)
+{
+    ASSERT(indirectBuffer);
+    ASSERT(indirectBufferOffset % 4 == 0);
+    ASSERT(indirectBufferOffset <= indirectBuffer->size() &&
+           sizeof(MTLDispatchThreadgroupsIndirectArguments) <=
+               indirectBuffer->size() - indirectBufferOffset);
+    cmdBuffer().setReadDependency(indirectBuffer, /*isRenderCommand=*/false);
+    [get() dispatchThreadgroupsWithIndirectBuffer:indirectBuffer->get()
+                             indirectBufferOffset:indirectBufferOffset
+                            threadsPerThreadgroup:threadsPerGroup];
     return *this;
 }
 
