@@ -625,6 +625,8 @@ basic_types_enumeration = [
     'SubpassInput',
     'ISubpassInput',
     'USubpassInput',
+    'AccelerationStructureNGE',
+    'RayQueryNGE',
 ]
 
 id_counter = 0
@@ -1050,6 +1052,8 @@ class TType:
             'bool': 'Bool',
             'void': 'Void',
             'atomic_uint': 'AtomicCounter',
+            'accelerationStructureEXT': 'AccelerationStructureNGE',
+            'rayQueryEXT': 'RayQueryNGE',
             'yuvCscStandardEXT': 'YuvCscStandardEXT'
         }
 
@@ -1786,19 +1790,20 @@ m_{name_with_suffix} = new TVariable(BuiltInId::{name_with_suffix}, BuiltInName:
 
     elif 'value' in props:
         # Handle variables with constant value, such as gl_MaxDrawBuffers.
-        if props['value'] != 'resources':
+        if props['value'] != 'resources' and not isinstance(props['value'], int):
             raise Exception('Unrecognized value source in variable properties: ' +
                             str(props['value']))
         resources_key = variable_name[3:]
         if 'valueKey' in props:
             resources_key = props['valueKey']
-        template_args['value'] = 'resources.' + resources_key
+        template_args['value'] = str(props['value']) if isinstance(props['value'], int) else 'resources.' + resources_key
+        template_args['const_setter'] = 'setUConst' if props['type']['basic'] == 'UInt' else 'setIConst'
         template_args['object_size'] = TType(props['type']).get_object_size()
         template_args['extension'] = extension_string
         template_init_variable = """    m_{name_with_suffix} = new TVariable(BuiltInId::{name_with_suffix}, BuiltInName::{name}, SymbolType::BuiltIn, {extension}, {type});
 {{
     TConstantUnion *unionArray = new TConstantUnion[{object_size}];
-    unionArray->setIConst({value});
+    unionArray->{const_setter}({value});
     static_cast<TVariable *>(m_{name_with_suffix})->shareConstPointer(unionArray);
 }}"""
         if template_args['object_size'] > 1:

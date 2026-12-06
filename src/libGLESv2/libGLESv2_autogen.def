@@ -996,6 +996,9 @@ EXPORTS
 
     ; GL_EXT_texture_type_2_10_10_10_REV
 
+    ; GL_EXT_texture_view
+    glTextureViewEXT
+
     ; GL_EXT_unpack_subimage
 
     ; GL_IMG_texture_compression_pvrtc
@@ -1043,6 +1046,16 @@ EXPORTS
     ; GL_MESA_framebuffer_flip_y
     glFramebufferParameteriMESA
     glGetFramebufferParameterivMESA
+
+    ; GL_NGE_ray_query
+    glBindAccelerationStructure
+    glBuildAabbAccelerationStructure
+    glBuildTopLevelAccelerationStructure
+    glBuildTriangleAccelerationStructure
+    glDeleteAccelerationStructures
+    glGenAccelerationStructures
+    glIsAccelerationStructure
+    glSetAccelerationStructureInstance
 
     ; GL_NV_fence
     glDeleteFencesNV
@@ -1253,6 +1266,9 @@ EXPORTS
 
     ; GL_OES_texture_storage_multisample_2d_array
     glTexStorage3DMultisampleOES
+
+    ; GL_OES_texture_view
+    glTextureViewOES
 
     ; GL_OES_vertex_array_object
     glBindVertexArrayOES

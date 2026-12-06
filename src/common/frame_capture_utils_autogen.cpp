@@ -22,6 +22,18 @@ void WriteParamCaptureReplay(std::ostream &os, const CallCapture &call, const Pa
             WriteParamValueReplay<ParamType::TAHardwareBufferConstPointer>(
                 os, call, param.value.AHardwareBufferConstPointerVal);
             break;
+        case ParamType::TAccelerationStructureID:
+            WriteParamValueReplay<ParamType::TAccelerationStructureID>(
+                os, call, param.value.AccelerationStructureIDVal);
+            break;
+        case ParamType::TAccelerationStructureIDConstPointer:
+            WriteParamValueReplay<ParamType::TAccelerationStructureIDConstPointer>(
+                os, call, param.value.AccelerationStructureIDConstPointerVal);
+            break;
+        case ParamType::TAccelerationStructureIDPointer:
+            WriteParamValueReplay<ParamType::TAccelerationStructureIDPointer>(
+                os, call, param.value.AccelerationStructureIDPointerVal);
+            break;
         case ParamType::TAlphaTestFunc:
             WriteParamValueReplay<ParamType::TAlphaTestFunc>(os, call,
                                                              param.value.AlphaTestFuncVal);
@@ -936,6 +948,12 @@ const char *ParamTypeToString(ParamType paramType)
     {
         case ParamType::TAHardwareBufferConstPointer:
             return "const GLenum *";
+        case ParamType::TAccelerationStructureID:
+            return "GLuint";
+        case ParamType::TAccelerationStructureIDConstPointer:
+            return "const GLuint *";
+        case ParamType::TAccelerationStructureIDPointer:
+            return "GLuint *";
         case ParamType::TAlphaTestFunc:
             return "GLenum";
         case ParamType::TBufferBinding:
@@ -1440,6 +1458,12 @@ ResourceIDType GetResourceIDTypeFromParamType(ParamType paramType)
 {
     switch (paramType)
     {
+        case ParamType::TAccelerationStructureID:
+            return ResourceIDType::AccelerationStructure;
+        case ParamType::TAccelerationStructureIDConstPointer:
+            return ResourceIDType::AccelerationStructure;
+        case ParamType::TAccelerationStructureIDPointer:
+            return ResourceIDType::AccelerationStructure;
         case ParamType::TBufferID:
             return ResourceIDType::Buffer;
         case ParamType::TBufferIDConstPointer:
@@ -1538,6 +1562,8 @@ const char *GetResourceIDTypeName(ResourceIDType resourceIDType)
 {
     switch (resourceIDType)
     {
+        case ResourceIDType::AccelerationStructure:
+            return "AccelerationStructure";
         case ResourceIDType::Buffer:
             return "Buffer";
         case ResourceIDType::Context:

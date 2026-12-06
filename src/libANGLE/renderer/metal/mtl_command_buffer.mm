@@ -2094,7 +2094,7 @@ RenderCommandEncoder &RenderCommandEncoder::setTexture(gl::ShaderType shaderType
                                                        const TextureRef &texture,
                                                        uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= angle::metal::kImageTextureArgumentCount)
     {
         return *this;
     }
@@ -2103,12 +2103,17 @@ RenderCommandEncoder &RenderCommandEncoder::setTexture(gl::ShaderType shaderType
 
     id<MTLTexture> mtlTexture = (texture ? texture->get() : nil);
 
-    RenderCommandEncoderShaderStates &shaderStates = mStateCache.perShaderStates[shaderType];
-    if (shaderStates.textures[index] == mtlTexture)
+    // Sampled textures use slots 0..15. Additional image/volume slots do not
+    // have entries in the legacy cache and are always rebound explicitly.
+    if (index < kMaxShaderSamplers)
     {
-        return *this;
+        RenderCommandEncoderShaderStates &shaderStates = mStateCache.perShaderStates[shaderType];
+        if (shaderStates.textures[index] == mtlTexture)
+        {
+            return *this;
+        }
+        shaderStates.textures[index] = mtlTexture;
     }
-    shaderStates.textures[index] = mtlTexture;
 
     mCommands.push(static_cast<CmdType>(mSetTextureCmds[shaderType]))
         .push([mtlTexture ANGLE_MTL_RETAIN])
@@ -2121,7 +2126,7 @@ RenderCommandEncoder &RenderCommandEncoder::setRWTexture(gl::ShaderType shaderTy
                                                          const TextureRef &texture,
                                                          uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= angle::metal::kImageTextureArgumentCount)
     {
         return *this;
     }
@@ -2341,7 +2346,7 @@ MTLVisibilityResultMode RenderCommandEncoder::getVisibilityResultMode() const
     return mStateCache.visibilityResultMode;
 }
 
-RenderCommandEncoder &RenderCommandEncoder::useResource(const BufferRef &resource,
+RenderCommandEncoder &RenderCommandEncoder::useResource(const ResourceRef &resource,
                                                         MTLResourceUsage usage,
                                                         MTLRenderStages stages)
 {
@@ -2353,7 +2358,7 @@ RenderCommandEncoder &RenderCommandEncoder::useResource(const BufferRef &resourc
     cmdBuffer().setReadDependency(resource, /*isRenderCommand=*/true);
 
     mCommands.push(CmdType::UseResource)
-        .push([resource->get() ANGLE_MTL_RETAIN])
+        .push([static_cast<id<MTLResource>>(resource->getID()) ANGLE_MTL_RETAIN])
         .push(usage)
         .push(stages);
 
@@ -2776,6 +2781,14 @@ ComputeCommandEncoder &ComputeCommandEncoder::setComputePipelineState(
     return *this;
 }
 
+ComputeCommandEncoder &ComputeCommandEncoder::useResource(const ResourceRef &resource,
+                                                           MTLResourceUsage usage)
+{
+    cmdBuffer().setReadDependency(resource, false);
+    [get() useResource:static_cast<id<MTLResource>>(resource->getID()) usage:usage];
+    return *this;
+}
+
 ComputeCommandEncoder &ComputeCommandEncoder::setBuffer(const BufferRef &buffer,
                                                         size_t offset,
                                                         uint32_t index)
@@ -2835,7 +2848,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::setSamplerState(id<MTLSamplerState
 }
 ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &texture, uint32_t index)
 {
-    if (index >= kMaxComputeTextures)
+    if (index >= angle::metal::kImageTextureArgumentCount)
     {
         return *this;
     }
@@ -2848,7 +2861,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &textu
 ComputeCommandEncoder &ComputeCommandEncoder::setTextureForWrite(const TextureRef &texture,
                                                                  uint32_t index)
 {
-    if (index >= kMaxComputeTextures)
+    if (index >= angle::metal::kImageTextureArgumentCount)
     {
         return *this;
     }

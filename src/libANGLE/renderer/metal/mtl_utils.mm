@@ -942,6 +942,8 @@ angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibrary(
 #pragma clang diagnostic pop
         }
 
+        if (source.find("ANGLE_ray_query") != std::string_view::npos)
+            options.get().languageVersion = MTLLanguageVersion2_4;
         if (substitutionMacros.count("ANGLE_METAL_COMPUTE_MEMORY_FENCES"))
         {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000 || __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000

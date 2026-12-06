@@ -89,6 +89,10 @@ class VulkanSecondaryCommandBuffer : public priv::CommandBuffer
                           uint32_t rectCount,
                           const VkClearRect *rects);
 
+    void buildAccelerationStructure(PFN_vkCmdBuildAccelerationStructuresKHR build,
+        const VkAccelerationStructureBuildGeometryInfoKHR &info,
+        const VkAccelerationStructureGeometryKHR &geometry,
+        const VkAccelerationStructureBuildRangeInfoKHR &range);
     void copyBuffer(const Buffer &srcBuffer,
                     const Buffer &destBuffer,
                     uint32_t regionCount,
@@ -352,6 +356,19 @@ ANGLE_INLINE void VulkanSecondaryCommandBuffer::clearAttachments(
     onRecordCommand();
     mCommandTracker.onClearAttachments();
     CommandBuffer::clearAttachments(attachmentCount, attachments, rectCount, rects);
+}
+
+ANGLE_INLINE void VulkanSecondaryCommandBuffer::buildAccelerationStructure(PFN_vkCmdBuildAccelerationStructuresKHR build,
+        const VkAccelerationStructureBuildGeometryInfoKHR &info,
+        const VkAccelerationStructureGeometryKHR &geometry,
+        const VkAccelerationStructureBuildRangeInfoKHR &range)
+{
+    ASSERT(info.geometryCount == 1 && !info.pNext && !info.ppGeometries && !geometry.pNext);
+    onRecordCommand();
+    auto buildInfo = info;
+    buildInfo.pGeometries = &geometry;
+    const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
+    build(getHandle(), 1, &buildInfo, &ranges);
 }
 
 ANGLE_INLINE void VulkanSecondaryCommandBuffer::copyBuffer(const Buffer &srcBuffer,

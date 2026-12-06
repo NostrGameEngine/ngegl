@@ -2682,7 +2682,8 @@ class ImageHelper final : public Resource, public angle::Subject
                                          const GLuint inputDepthPitch,
                                          const GLuint inputSkipBytes,
                                          ApplyImageUpdate applyUpdate,
-                                         bool *updateAppliedImmediatelyOut);
+                                         bool *updateAppliedImmediatelyOut,
+                                         angle::FormatID copyFormatOverride = angle::FormatID::NONE);
 
     angle::Result stageSubresourceUpdateAndGetData(ContextVk *contextVk,
                                                    size_t allocationSize,
@@ -3669,6 +3670,9 @@ class ImageViewHelper final : angle::NonCopyable
     void init(Renderer *renderer);
     void destroy(VkDevice device);
 
+    void setDrawFormatOverride(angle::FormatID format) { mDrawFormatOverride = format; }
+    angle::FormatID getDrawFormatOverride() const { return mDrawFormatOverride; }
+
     const ImageView &getLinearReadImageView() const
     {
         return getValidReadViewImpl(mPerLevelRangeLinearReadImageViews);
@@ -3748,7 +3752,8 @@ class ImageViewHelper final : angle::NonCopyable
                                 uint32_t layerCount,
                                 bool requiresSRGBViews,
                                 VkImageUsageFlags imageUsageFlags,
-                                GLenum astcDecodePrecision);
+                                GLenum astcDecodePrecision,
+                                angle::FormatID reinterpretFormat);
 
     // Creates a storage view with all layers of the level.
     angle::Result getLevelStorageImageView(ContextVk *contextVk,
@@ -3756,6 +3761,7 @@ class ImageViewHelper final : angle::NonCopyable
                                            const ImageHelper &image,
                                            LevelIndex levelVk,
                                            LayerIndex layer,
+                                           uint32_t layerCount,
                                            VkImageUsageFlags imageUsageFlags,
                                            angle::FormatID formatID,
                                            const ImageView **imageViewOut);
@@ -3960,7 +3966,8 @@ class ImageViewHelper final : angle::NonCopyable
                                     LayerIndex baseLayer,
                                     uint32_t layerCount,
                                     VkImageUsageFlags imageUsageFlags,
-                                    GLenum astcDecodePrecision);
+                                    GLenum astcDecodePrecision,
+                                    angle::FormatID reinterpretFormat);
 
     // Create linear and srgb read views
     angle::Result initLinearAndSrgbReadViewsImpl(ContextVk *contextVk,
@@ -4021,6 +4028,8 @@ class ImageViewHelper final : angle::NonCopyable
 
     // Fragment shading rate view
     ImageView mFragmentShadingRateImageView;
+
+    angle::FormatID mDrawFormatOverride = angle::FormatID::NONE;
 
     // Serial for the image view set. getSubresourceSerial combines it with subresource info.
     ImageOrBufferViewSerial mImageViewSerial;
@@ -4181,6 +4190,27 @@ class CommandResources : angle::NonCopyable
     CommandResources();
     ~CommandResources();
 
+    void onAccelerationStructureInputRead(BufferHelper *buffer)
+    {
+        onBufferRead(VK_ACCESS_SHADER_READ_BIT, PipelineStage::AccelerationStructureBuild, buffer);
+    }
+    void onAccelerationStructureRead(BufferHelper *buffer)
+    {
+        onBufferRead(VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+                     PipelineStage::AccelerationStructureBuild, buffer);
+    }
+    void onAccelerationStructureWrite(BufferHelper *buffer)
+    {
+        onBufferWrite(VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                      PipelineStage::AccelerationStructureBuild, buffer);
+    }
+    void onAccelerationStructureScratch(BufferHelper *buffer)
+    {
+        onBufferWrite(VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+                          VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+                      PipelineStage::AccelerationStructureBuild, buffer);
+    }
+
     void onBufferTransferRead(BufferHelper *buffer)
     {
         onBufferRead(VK_ACCESS_TRANSFER_READ_BIT, PipelineStage::Transfer, buffer);
@@ -4290,7 +4320,9 @@ class CommandResources : angle::NonCopyable
 
     // The limits reflect the current maximum concurrent usage of each resource type.  ASSERTs will
     // fire if this limit is exceeded in the future.
-    using ReadBuffers  = angle::FixedVector<CommandResourceBuffer, 2>;
+    // A TLAS build can read any number of BLAS storage buffers. Keep the usual
+    // two-buffer operations inline while allowing that dependency list to grow.
+    using ReadBuffers  = angle::FastVector<CommandResourceBuffer, 2>;
     using WriteBuffers = angle::FixedVector<CommandResourceBuffer, 2>;
     using ReadImages   = angle::FixedVector<CommandResourceImage, 2>;
     using WriteImages =

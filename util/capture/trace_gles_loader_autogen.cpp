@@ -769,6 +769,7 @@ ANGLE_TRACE_LOADER_EXPORT PFNGLTEXSTORAGE2DEXTPROC t_glTexStorage2DEXT;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXSTORAGE3DEXTPROC t_glTexStorage3DEXT;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXSTORAGEATTRIBS2DEXTPROC t_glTexStorageAttribs2DEXT;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXSTORAGEATTRIBS3DEXTPROC t_glTexStorageAttribs3DEXT;
+ANGLE_TRACE_LOADER_EXPORT PFNGLTEXTUREVIEWEXTPROC t_glTextureViewEXT;
 ANGLE_TRACE_LOADER_EXPORT PFNGLBLENDBARRIERKHRPROC t_glBlendBarrierKHR;
 ANGLE_TRACE_LOADER_EXPORT PFNGLDEBUGMESSAGECALLBACKKHRPROC t_glDebugMessageCallbackKHR;
 ANGLE_TRACE_LOADER_EXPORT PFNGLDEBUGMESSAGECONTROLKHRPROC t_glDebugMessageControlKHR;
@@ -789,6 +790,18 @@ ANGLE_TRACE_LOADER_EXPORT PFNGLGETNUNIFORMUIVKHRPROC t_glGetnUniformuivKHR;
 ANGLE_TRACE_LOADER_EXPORT PFNGLREADNPIXELSKHRPROC t_glReadnPixelsKHR;
 ANGLE_TRACE_LOADER_EXPORT PFNGLFRAMEBUFFERPARAMETERIMESAPROC t_glFramebufferParameteriMESA;
 ANGLE_TRACE_LOADER_EXPORT PFNGLGETFRAMEBUFFERPARAMETERIVMESAPROC t_glGetFramebufferParameterivMESA;
+ANGLE_TRACE_LOADER_EXPORT PFNGLBINDACCELERATIONSTRUCTUREPROC t_glBindAccelerationStructure;
+ANGLE_TRACE_LOADER_EXPORT PFNGLBUILDAABBACCELERATIONSTRUCTUREPROC
+    t_glBuildAabbAccelerationStructure;
+ANGLE_TRACE_LOADER_EXPORT PFNGLBUILDTOPLEVELACCELERATIONSTRUCTUREPROC
+    t_glBuildTopLevelAccelerationStructure;
+ANGLE_TRACE_LOADER_EXPORT PFNGLBUILDTRIANGLEACCELERATIONSTRUCTUREPROC
+    t_glBuildTriangleAccelerationStructure;
+ANGLE_TRACE_LOADER_EXPORT PFNGLDELETEACCELERATIONSTRUCTURESPROC t_glDeleteAccelerationStructures;
+ANGLE_TRACE_LOADER_EXPORT PFNGLGENACCELERATIONSTRUCTURESPROC t_glGenAccelerationStructures;
+ANGLE_TRACE_LOADER_EXPORT PFNGLISACCELERATIONSTRUCTUREPROC t_glIsAccelerationStructure;
+ANGLE_TRACE_LOADER_EXPORT PFNGLSETACCELERATIONSTRUCTUREINSTANCEPROC
+    t_glSetAccelerationStructureInstance;
 ANGLE_TRACE_LOADER_EXPORT PFNGLDELETEFENCESNVPROC t_glDeleteFencesNV;
 ANGLE_TRACE_LOADER_EXPORT PFNGLFINISHFENCENVPROC t_glFinishFenceNV;
 ANGLE_TRACE_LOADER_EXPORT PFNGLGENFENCESNVPROC t_glGenFencesNV;
@@ -841,6 +854,7 @@ ANGLE_TRACE_LOADER_EXPORT PFNGLTEXPARAMETERIUIVOESPROC t_glTexParameterIuivOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXBUFFEROESPROC t_glTexBufferOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXBUFFERRANGEOESPROC t_glTexBufferRangeOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLTEXSTORAGE3DMULTISAMPLEOESPROC t_glTexStorage3DMultisampleOES;
+ANGLE_TRACE_LOADER_EXPORT PFNGLTEXTUREVIEWOESPROC t_glTextureViewOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLBINDVERTEXARRAYOESPROC t_glBindVertexArrayOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLDELETEVERTEXARRAYSOESPROC t_glDeleteVertexArraysOES;
 ANGLE_TRACE_LOADER_EXPORT PFNGLGENVERTEXARRAYSOESPROC t_glGenVertexArraysOES;
@@ -2080,6 +2094,7 @@ void LoadTraceGLES(LoadProc loadProc)
         reinterpret_cast<PFNGLTEXSTORAGEATTRIBS2DEXTPROC>(loadProc("glTexStorageAttribs2DEXT"));
     t_glTexStorageAttribs3DEXT =
         reinterpret_cast<PFNGLTEXSTORAGEATTRIBS3DEXTPROC>(loadProc("glTexStorageAttribs3DEXT"));
+    t_glTextureViewEXT  = reinterpret_cast<PFNGLTEXTUREVIEWEXTPROC>(loadProc("glTextureViewEXT"));
     t_glBlendBarrierKHR = reinterpret_cast<PFNGLBLENDBARRIERKHRPROC>(loadProc("glBlendBarrierKHR"));
     t_glDebugMessageCallbackKHR =
         reinterpret_cast<PFNGLDEBUGMESSAGECALLBACKKHRPROC>(loadProc("glDebugMessageCallbackKHR"));
@@ -2116,6 +2131,25 @@ void LoadTraceGLES(LoadProc loadProc)
         loadProc("glFramebufferParameteriMESA"));
     t_glGetFramebufferParameterivMESA = reinterpret_cast<PFNGLGETFRAMEBUFFERPARAMETERIVMESAPROC>(
         loadProc("glGetFramebufferParameterivMESA"));
+    t_glBindAccelerationStructure = reinterpret_cast<PFNGLBINDACCELERATIONSTRUCTUREPROC>(
+        loadProc("glBindAccelerationStructure"));
+    t_glBuildAabbAccelerationStructure = reinterpret_cast<PFNGLBUILDAABBACCELERATIONSTRUCTUREPROC>(
+        loadProc("glBuildAabbAccelerationStructure"));
+    t_glBuildTopLevelAccelerationStructure =
+        reinterpret_cast<PFNGLBUILDTOPLEVELACCELERATIONSTRUCTUREPROC>(
+            loadProc("glBuildTopLevelAccelerationStructure"));
+    t_glBuildTriangleAccelerationStructure =
+        reinterpret_cast<PFNGLBUILDTRIANGLEACCELERATIONSTRUCTUREPROC>(
+            loadProc("glBuildTriangleAccelerationStructure"));
+    t_glDeleteAccelerationStructures = reinterpret_cast<PFNGLDELETEACCELERATIONSTRUCTURESPROC>(
+        loadProc("glDeleteAccelerationStructures"));
+    t_glGenAccelerationStructures = reinterpret_cast<PFNGLGENACCELERATIONSTRUCTURESPROC>(
+        loadProc("glGenAccelerationStructures"));
+    t_glIsAccelerationStructure =
+        reinterpret_cast<PFNGLISACCELERATIONSTRUCTUREPROC>(loadProc("glIsAccelerationStructure"));
+    t_glSetAccelerationStructureInstance =
+        reinterpret_cast<PFNGLSETACCELERATIONSTRUCTUREINSTANCEPROC>(
+            loadProc("glSetAccelerationStructureInstance"));
     t_glDeleteFencesNV = reinterpret_cast<PFNGLDELETEFENCESNVPROC>(loadProc("glDeleteFencesNV"));
     t_glFinishFenceNV  = reinterpret_cast<PFNGLFINISHFENCENVPROC>(loadProc("glFinishFenceNV"));
     t_glGenFencesNV    = reinterpret_cast<PFNGLGENFENCESNVPROC>(loadProc("glGenFencesNV"));
@@ -2199,6 +2233,7 @@ void LoadTraceGLES(LoadProc loadProc)
         reinterpret_cast<PFNGLTEXBUFFERRANGEOESPROC>(loadProc("glTexBufferRangeOES"));
     t_glTexStorage3DMultisampleOES = reinterpret_cast<PFNGLTEXSTORAGE3DMULTISAMPLEOESPROC>(
         loadProc("glTexStorage3DMultisampleOES"));
+    t_glTextureViewOES = reinterpret_cast<PFNGLTEXTUREVIEWOESPROC>(loadProc("glTextureViewOES"));
     t_glBindVertexArrayOES =
         reinterpret_cast<PFNGLBINDVERTEXARRAYOESPROC>(loadProc("glBindVertexArrayOES"));
     t_glDeleteVertexArraysOES =

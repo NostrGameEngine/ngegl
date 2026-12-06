@@ -273,6 +273,18 @@ void QueryTexParameterBase(const Context *context,
         case GL_TEXTURE_IMMUTABLE_LEVELS:
             *params = CastFromGLintStateValue<ParamType>(pname, texture->getImmutableLevels());
             break;
+        case GL_TEXTURE_VIEW_MIN_LEVEL_EXT:
+            *params = CastFromGLintStateValue<ParamType>(pname, texture->getState().getViewState().minLevel);
+            break;
+        case GL_TEXTURE_VIEW_NUM_LEVELS_EXT:
+            *params = CastFromGLintStateValue<ParamType>(pname, texture->getState().getViewState().numLevels);
+            break;
+        case GL_TEXTURE_VIEW_MIN_LAYER_EXT:
+            *params = CastFromGLintStateValue<ParamType>(pname, texture->getState().getViewState().minLayer);
+            break;
+        case GL_TEXTURE_VIEW_NUM_LAYERS_EXT:
+            *params = CastFromGLintStateValue<ParamType>(pname, texture->getState().getViewState().numLayers);
+            break;
         case GL_TEXTURE_USAGE_ANGLE:
             *params = CastFromGLintStateValue<ParamType>(pname, texture->getUsage());
             break;
@@ -4204,6 +4216,11 @@ bool GetQueryParameterInfo(const State &glState,
                 *numParams = 1;
                 return true;
         }
+    }
+
+    if (extensions.rayQueryNGE && pname == GL_MAX_ACCELERATION_STRUCTURE_BINDINGS)
+    {
+        *type = GL_INT; *numParams = 1; return true;
     }
 
     if (extensions.shaderPixelLocalStorageANGLE)

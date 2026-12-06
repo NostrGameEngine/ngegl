@@ -4019,6 +4019,16 @@ ANGLE_EXPORT void GL_APIENTRY GL_TexStorageAttribs3DEXTContextANGLE(GLeglDisplay
                                                                     GLsizei height,
                                                                     GLsizei depth,
                                                                     const GLint *attrib_list);
+ANGLE_EXPORT void GL_APIENTRY GL_TextureViewEXTContextANGLE(GLeglDisplayANGLE dpy,
+                                                            GLeglContextANGLE ctx,
+                                                            GLuint texture,
+                                                            GLenum target,
+                                                            GLuint origtexture,
+                                                            GLenum internalformat,
+                                                            GLuint minlevel,
+                                                            GLuint numlevels,
+                                                            GLuint minlayer,
+                                                            GLuint numlayers);
 ANGLE_EXPORT void GL_APIENTRY GL_BlendBarrierKHRContextANGLE(GLeglDisplayANGLE dpy,
                                                              GLeglContextANGLE ctx);
 ANGLE_EXPORT void GL_APIENTRY GL_DebugMessageCallbackKHRContextANGLE(GLeglDisplayANGLE dpy,
@@ -4130,6 +4140,58 @@ ANGLE_EXPORT void GL_APIENTRY GL_GetFramebufferParameterivMESAContextANGLE(GLegl
                                                                            GLenum target,
                                                                            GLenum pname,
                                                                            GLint *params);
+ANGLE_EXPORT void GL_APIENTRY GL_GenAccelerationStructuresContextANGLE(GLeglDisplayANGLE dpy,
+                                                                       GLeglContextANGLE ctx,
+                                                                       GLsizei n,
+                                                                       GLuint *structures);
+ANGLE_EXPORT void GL_APIENTRY GL_DeleteAccelerationStructuresContextANGLE(GLeglDisplayANGLE dpy,
+                                                                          GLeglContextANGLE ctx,
+                                                                          GLsizei n,
+                                                                          const GLuint *structures);
+ANGLE_EXPORT GLboolean GL_APIENTRY GL_IsAccelerationStructureContextANGLE(GLeglDisplayANGLE dpy,
+                                                                          GLeglContextANGLE ctx,
+                                                                          GLuint structure);
+ANGLE_EXPORT void GL_APIENTRY
+GL_BuildTriangleAccelerationStructureContextANGLE(GLeglDisplayANGLE dpy,
+                                                  GLeglContextANGLE ctx,
+                                                  GLuint structure,
+                                                  GLuint vertexBuffer,
+                                                  GLintptr vertexOffset,
+                                                  GLsizei vertexStride,
+                                                  GLsizei vertexCount,
+                                                  GLuint indexBuffer,
+                                                  GLintptr indexOffset,
+                                                  GLenum indexType,
+                                                  GLsizei indexCount,
+                                                  GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_BuildAabbAccelerationStructureContextANGLE(GLeglDisplayANGLE dpy,
+                                                                            GLeglContextANGLE ctx,
+                                                                            GLuint structure,
+                                                                            GLuint buffer,
+                                                                            GLintptr offset,
+                                                                            GLsizei stride,
+                                                                            GLsizei count,
+                                                                            GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY
+GL_SetAccelerationStructureInstanceContextANGLE(GLeglDisplayANGLE dpy,
+                                                GLeglContextANGLE ctx,
+                                                GLuint structure,
+                                                GLuint instance,
+                                                GLuint blas,
+                                                const GLfloat *transform,
+                                                GLuint customIndex,
+                                                GLuint mask,
+                                                GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY
+GL_BuildTopLevelAccelerationStructureContextANGLE(GLeglDisplayANGLE dpy,
+                                                  GLeglContextANGLE ctx,
+                                                  GLuint structure,
+                                                  GLsizei instanceCount,
+                                                  GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_BindAccelerationStructureContextANGLE(GLeglDisplayANGLE dpy,
+                                                                       GLeglContextANGLE ctx,
+                                                                       GLuint binding,
+                                                                       GLuint structure);
 ANGLE_EXPORT void GL_APIENTRY GL_DeleteFencesNVContextANGLE(GLeglDisplayANGLE dpy,
                                                             GLeglContextANGLE ctx,
                                                             GLsizei n,
@@ -4622,6 +4684,16 @@ GL_TexStorage3DMultisampleOESContextANGLE(GLeglDisplayANGLE dpy,
                                           GLsizei height,
                                           GLsizei depth,
                                           GLboolean fixedsamplelocations);
+ANGLE_EXPORT void GL_APIENTRY GL_TextureViewOESContextANGLE(GLeglDisplayANGLE dpy,
+                                                            GLeglContextANGLE ctx,
+                                                            GLuint texture,
+                                                            GLenum target,
+                                                            GLuint origtexture,
+                                                            GLenum internalformat,
+                                                            GLuint minlevel,
+                                                            GLuint numlevels,
+                                                            GLuint minlayer,
+                                                            GLuint numlayers);
 ANGLE_EXPORT void GL_APIENTRY GL_BindVertexArrayOESContextANGLE(GLeglDisplayANGLE dpy,
                                                                 GLeglContextANGLE ctx,
                                                                 GLuint array);

@@ -27,7 +27,7 @@ using TableBase = TSymbolTableBase;
 
 struct SymbolIdChecker
 {
-    static_assert(TSymbolTable::kFirstUserDefinedSymbolId > 2012);
+    static_assert(TSymbolTable::kFirstUserDefinedSymbolId > 2054);
 };
 
 namespace BuiltInName
@@ -224,6 +224,31 @@ constexpr const ImmutableString gl_Position("gl_Position");
 constexpr const ImmutableString gl_PrimitiveID("gl_PrimitiveID");
 constexpr const ImmutableString gl_PrimitiveIDIn("gl_PrimitiveIDIn");
 constexpr const ImmutableString gl_PrimitiveShadingRateEXT("gl_PrimitiveShadingRateEXT");
+constexpr const ImmutableString gl_RayFlagsCullBackFacingTrianglesEXT(
+    "gl_RayFlagsCullBackFacingTrianglesEXT");
+constexpr const ImmutableString gl_RayFlagsCullFrontFacingTrianglesEXT(
+    "gl_RayFlagsCullFrontFacingTrianglesEXT");
+constexpr const ImmutableString gl_RayFlagsCullNoOpaqueEXT("gl_RayFlagsCullNoOpaqueEXT");
+constexpr const ImmutableString gl_RayFlagsCullOpaqueEXT("gl_RayFlagsCullOpaqueEXT");
+constexpr const ImmutableString gl_RayFlagsNoOpaqueEXT("gl_RayFlagsNoOpaqueEXT");
+constexpr const ImmutableString gl_RayFlagsNoneEXT("gl_RayFlagsNoneEXT");
+constexpr const ImmutableString gl_RayFlagsOpaqueEXT("gl_RayFlagsOpaqueEXT");
+constexpr const ImmutableString gl_RayFlagsSkipAABBEXT("gl_RayFlagsSkipAABBEXT");
+constexpr const ImmutableString gl_RayFlagsSkipClosestHitShaderEXT(
+    "gl_RayFlagsSkipClosestHitShaderEXT");
+constexpr const ImmutableString gl_RayFlagsSkipTrianglesEXT("gl_RayFlagsSkipTrianglesEXT");
+constexpr const ImmutableString gl_RayFlagsTerminateOnFirstHitEXT(
+    "gl_RayFlagsTerminateOnFirstHitEXT");
+constexpr const ImmutableString gl_RayQueryCandidateIntersectionAABBEXT(
+    "gl_RayQueryCandidateIntersectionAABBEXT");
+constexpr const ImmutableString gl_RayQueryCandidateIntersectionTriangleEXT(
+    "gl_RayQueryCandidateIntersectionTriangleEXT");
+constexpr const ImmutableString gl_RayQueryCommittedIntersectionGeneratedEXT(
+    "gl_RayQueryCommittedIntersectionGeneratedEXT");
+constexpr const ImmutableString gl_RayQueryCommittedIntersectionNoneEXT(
+    "gl_RayQueryCommittedIntersectionNoneEXT");
+constexpr const ImmutableString gl_RayQueryCommittedIntersectionTriangleEXT(
+    "gl_RayQueryCommittedIntersectionTriangleEXT");
 constexpr const ImmutableString gl_SampleID("gl_SampleID");
 constexpr const ImmutableString gl_SampleMask("gl_SampleMask");
 constexpr const ImmutableString gl_SampleMaskIn("gl_SampleMaskIn");
@@ -320,6 +345,41 @@ constexpr const ImmutableString pixelLocalLoadANGLE("pixelLocalLoadANGLE");
 constexpr const ImmutableString pixelLocalStoreANGLE("pixelLocalStoreANGLE");
 constexpr const ImmutableString pow("pow");
 constexpr const ImmutableString radians("radians");
+constexpr const ImmutableString rayQueryConfirmIntersectionEXT("rayQueryConfirmIntersectionEXT");
+constexpr const ImmutableString rayQueryGenerateIntersectionEXT("rayQueryGenerateIntersectionEXT");
+constexpr const ImmutableString rayQueryGetIntersectionBarycentricsEXT(
+    "rayQueryGetIntersectionBarycentricsEXT");
+constexpr const ImmutableString rayQueryGetIntersectionCandidateAABBOpaqueEXT(
+    "rayQueryGetIntersectionCandidateAABBOpaqueEXT");
+constexpr const ImmutableString rayQueryGetIntersectionFrontFaceEXT(
+    "rayQueryGetIntersectionFrontFaceEXT");
+constexpr const ImmutableString rayQueryGetIntersectionGeometryIndexEXT(
+    "rayQueryGetIntersectionGeometryIndexEXT");
+constexpr const ImmutableString rayQueryGetIntersectionInstanceCustomIndexEXT(
+    "rayQueryGetIntersectionInstanceCustomIndexEXT");
+constexpr const ImmutableString rayQueryGetIntersectionInstanceIdEXT(
+    "rayQueryGetIntersectionInstanceIdEXT");
+constexpr const ImmutableString rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(
+    "rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT");
+constexpr const ImmutableString rayQueryGetIntersectionObjectRayDirectionEXT(
+    "rayQueryGetIntersectionObjectRayDirectionEXT");
+constexpr const ImmutableString rayQueryGetIntersectionObjectRayOriginEXT(
+    "rayQueryGetIntersectionObjectRayOriginEXT");
+constexpr const ImmutableString rayQueryGetIntersectionObjectToWorldEXT(
+    "rayQueryGetIntersectionObjectToWorldEXT");
+constexpr const ImmutableString rayQueryGetIntersectionPrimitiveIndexEXT(
+    "rayQueryGetIntersectionPrimitiveIndexEXT");
+constexpr const ImmutableString rayQueryGetIntersectionTEXT("rayQueryGetIntersectionTEXT");
+constexpr const ImmutableString rayQueryGetIntersectionTypeEXT("rayQueryGetIntersectionTypeEXT");
+constexpr const ImmutableString rayQueryGetIntersectionWorldToObjectEXT(
+    "rayQueryGetIntersectionWorldToObjectEXT");
+constexpr const ImmutableString rayQueryGetRayFlagsEXT("rayQueryGetRayFlagsEXT");
+constexpr const ImmutableString rayQueryGetRayTMinEXT("rayQueryGetRayTMinEXT");
+constexpr const ImmutableString rayQueryGetWorldRayDirectionEXT("rayQueryGetWorldRayDirectionEXT");
+constexpr const ImmutableString rayQueryGetWorldRayOriginEXT("rayQueryGetWorldRayOriginEXT");
+constexpr const ImmutableString rayQueryInitializeEXT("rayQueryInitializeEXT");
+constexpr const ImmutableString rayQueryProceedEXT("rayQueryProceedEXT");
+constexpr const ImmutableString rayQueryTerminateEXT("rayQueryTerminateEXT");
 constexpr const ImmutableString reflect("reflect");
 constexpr const ImmutableString refract("refract");
 constexpr const ImmutableString rgb_2_yuv("rgb_2_yuv");
@@ -1128,6 +1188,17 @@ constexpr const TVariable kpt01L(
     SymbolType::BuiltIn,
     std::array<TExtension, 1u>{{TExtension::UNDEFINED}},
     StaticType::Get<EbtUSubpassInput, EbpUndefined, EvqGlobal, 1, 1>());
+constexpr const TVariable kpt01M(
+    BuiltInId::pt01M,
+    BuiltInName::_empty,
+    SymbolType::BuiltIn,
+    std::array<TExtension, 1u>{{TExtension::UNDEFINED}},
+    StaticType::Get<EbtAccelerationStructureNGE, EbpUndefined, EvqGlobal, 1, 1>());
+constexpr const TVariable kpt01N(BuiltInId::pt01N,
+                                 BuiltInName::_empty,
+                                 SymbolType::BuiltIn,
+                                 std::array<TExtension, 1u>{{TExtension::UNDEFINED}},
+                                 StaticType::Get<EbtRayQueryNGE, EbpUndefined, EvqGlobal, 1, 1>());
 constexpr const TVariable kpt10B(BuiltInId::pt10B,
                                  BuiltInName::_empty,
                                  SymbolType::BuiltIn,
@@ -1249,6 +1320,12 @@ constexpr const TVariable kpt_io_00D(BuiltInId::pt_io_00D,
                                      SymbolType::BuiltIn,
                                      std::array<TExtension, 1u>{{TExtension::UNDEFINED}},
                                      StaticType::Get<EbtUInt, EbpUndefined, EvqParamInOut, 1, 1>());
+constexpr const TVariable kpt_io_01N(
+    BuiltInId::pt_io_01N,
+    BuiltInName::_empty,
+    SymbolType::BuiltIn,
+    std::array<TExtension, 1u>{{TExtension::UNDEFINED}},
+    StaticType::Get<EbtRayQueryNGE, EbpUndefined, EvqParamInOut, 1, 1>());
 constexpr const TVariable kpt_o_00B(BuiltInId::pt_o_00B,
                                     BuiltInName::_empty,
                                     SymbolType::BuiltIn,
@@ -1738,6 +1815,8 @@ constexpr std::array<const TVariable *, 2> p01H30C = {
     {&BuiltInVariable::kpt01H, &BuiltInVariable::kpt30C}};
 constexpr std::array<const TVariable *, 2> p01I30D = {
     {&BuiltInVariable::kpt01I, &BuiltInVariable::kpt30D}};
+constexpr std::array<const TVariable *, 2> p01N00E = {
+    {&BuiltInVariable::kpt01N, &BuiltInVariable::kpt00E}};
 constexpr std::array<const TVariable *, 2> p10B00C = {
     {&BuiltInVariable::kpt10B, &BuiltInVariable::kpt00C}};
 constexpr std::array<const TVariable *, 2> p10B10C = {
@@ -1794,6 +1873,8 @@ constexpr std::array<const TVariable *, 2> pE0BE0B = {
     {&BuiltInVariable::kptE0B, &BuiltInVariable::kptE0B}};
 constexpr std::array<const TVariable *, 2> pF0BF0B = {
     {&BuiltInVariable::kptF0B, &BuiltInVariable::kptF0B}};
+constexpr std::array<const TVariable *, 2> p_io_01N00B = {
+    {&BuiltInVariable::kpt_io_01N, &BuiltInVariable::kpt00B}};
 constexpr std::array<const TVariable *, 3> p00B00B00B = {
     {&BuiltInVariable::kpt00B, &BuiltInVariable::kpt00B, &BuiltInVariable::kpt00B}};
 constexpr std::array<const TVariable *, 3> p00B00B00E = {
@@ -2468,6 +2549,10 @@ constexpr std::array<const TVariable *, 5> p00c30B10B10B10C = {
 constexpr std::array<const TVariable *, 5> p00e30B10B10B10C = {
     {&BuiltInVariable::kpt00e, &BuiltInVariable::kpt30B, &BuiltInVariable::kpt10B,
      &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10C}};
+constexpr std::array<const TVariable *, 8> p_io_01N01M00D00D20B00B20B00B = {
+    {&BuiltInVariable::kpt_io_01N, &BuiltInVariable::kpt01M, &BuiltInVariable::kpt00D,
+     &BuiltInVariable::kpt00D, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt00B,
+     &BuiltInVariable::kpt20B, &BuiltInVariable::kpt00B}};
 
 }  // namespace BuiltInParameters
 
@@ -17515,6 +17600,214 @@ constexpr const TFunction saturate_30B(BuiltInId::saturate_Float4,
                                        StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
                                        EOpSaturate,
                                        true);
+constexpr const TFunction rayQueryInitializeEXT_01N01M00D00D20B00B20B00B(
+    BuiltInId::
+        rayQueryInitializeEXT_RayQueryNGE1_AccelerationStructureNGE1_UInt1_UInt1_Float3_Float1_Float3_Float1,
+    BuiltInName::rayQueryInitializeEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p_io_01N01M00D00D20B00B20B00B.data(),
+    8,
+    StaticType::Get<EbtVoid, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryInitializeEXT,
+    false);
+constexpr const TFunction rayQueryProceedEXT_01N(
+    BuiltInId::rayQueryProceedEXT_RayQueryNGE1,
+    BuiltInName::rayQueryProceedEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p_io_01N00B.data(),
+    1,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryProceedEXT,
+    false);
+constexpr const TFunction rayQueryConfirmIntersectionEXT_01N(
+    BuiltInId::rayQueryConfirmIntersectionEXT_RayQueryNGE1,
+    BuiltInName::rayQueryConfirmIntersectionEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p_io_01N00B.data(),
+    1,
+    StaticType::Get<EbtVoid, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryConfirmIntersectionEXT,
+    false);
+constexpr const TFunction rayQueryTerminateEXT_01N(
+    BuiltInId::rayQueryTerminateEXT_RayQueryNGE1,
+    BuiltInName::rayQueryTerminateEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p_io_01N00B.data(),
+    1,
+    StaticType::Get<EbtVoid, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryTerminateEXT,
+    false);
+constexpr const TFunction rayQueryGenerateIntersectionEXT_01N00B(
+    BuiltInId::rayQueryGenerateIntersectionEXT_RayQueryNGE1_Float1,
+    BuiltInName::rayQueryGenerateIntersectionEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p_io_01N00B.data(),
+    2,
+    StaticType::Get<EbtVoid, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGenerateIntersectionEXT,
+    false);
+constexpr const TFunction rayQueryGetRayTMinEXT_01N(
+    BuiltInId::rayQueryGetRayTMinEXT_RayQueryNGE1,
+    BuiltInName::rayQueryGetRayTMinEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    1,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetRayTMinEXT,
+    true);
+constexpr const TFunction rayQueryGetRayFlagsEXT_01N(
+    BuiltInId::rayQueryGetRayFlagsEXT_RayQueryNGE1,
+    BuiltInName::rayQueryGetRayFlagsEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    1,
+    StaticType::Get<EbtUInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetRayFlagsEXT,
+    true);
+constexpr const TFunction rayQueryGetWorldRayOriginEXT_01N(
+    BuiltInId::rayQueryGetWorldRayOriginEXT_RayQueryNGE1,
+    BuiltInName::rayQueryGetWorldRayOriginEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    1,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 3, 1>(),
+    EOpRayQueryGetWorldRayOriginEXT,
+    true);
+constexpr const TFunction rayQueryGetWorldRayDirectionEXT_01N(
+    BuiltInId::rayQueryGetWorldRayDirectionEXT_RayQueryNGE1,
+    BuiltInName::rayQueryGetWorldRayDirectionEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    1,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 3, 1>(),
+    EOpRayQueryGetWorldRayDirectionEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionTypeEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionTypeEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionTypeEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtUInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionTypeEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionTEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionTEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionTEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionTEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionInstanceCustomIndexEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionInstanceCustomIndexEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionInstanceCustomIndexEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionInstanceCustomIndexEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionInstanceIdEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionInstanceIdEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionInstanceIdEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionInstanceIdEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtUInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionGeometryIndexEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionGeometryIndexEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionGeometryIndexEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionGeometryIndexEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionPrimitiveIndexEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionPrimitiveIndexEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionPrimitiveIndexEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtInt, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionPrimitiveIndexEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionBarycentricsEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionBarycentricsEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionBarycentricsEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 2, 1>(),
+    EOpRayQueryGetIntersectionBarycentricsEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionFrontFaceEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionFrontFaceEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionFrontFaceEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionFrontFaceEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionObjectRayOriginEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionObjectRayOriginEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionObjectRayOriginEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 3, 1>(),
+    EOpRayQueryGetIntersectionObjectRayOriginEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionObjectRayDirectionEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionObjectRayDirectionEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionObjectRayDirectionEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 3, 1>(),
+    EOpRayQueryGetIntersectionObjectRayDirectionEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionObjectToWorldEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionObjectToWorldEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionObjectToWorldEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 3>(),
+    EOpRayQueryGetIntersectionObjectToWorldEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionWorldToObjectEXT_01N00E(
+    BuiltInId::rayQueryGetIntersectionWorldToObjectEXT_RayQueryNGE1_Bool1,
+    BuiltInName::rayQueryGetIntersectionWorldToObjectEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    2,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 3>(),
+    EOpRayQueryGetIntersectionWorldToObjectEXT,
+    true);
+constexpr const TFunction rayQueryGetIntersectionCandidateAABBOpaqueEXT_01N(
+    BuiltInId::rayQueryGetIntersectionCandidateAABBOpaqueEXT_RayQueryNGE1,
+    BuiltInName::rayQueryGetIntersectionCandidateAABBOpaqueEXT,
+    std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+    BuiltInParameters::p01N00E.data(),
+    1,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpRayQueryGetIntersectionCandidateAABBOpaqueEXT,
+    true);
 
 }  // namespace Func
 
@@ -17524,7 +17817,7 @@ using namespace Func;
 using Rule = SymbolRule;
 
 // Rules used to initialize the mangled name array.
-constexpr std::array<SymbolRule, 2048> kRules = {
+constexpr std::array<SymbolRule, 2087> kRules = {
     {Rule::Get<0, Shader::ALL, 0>(&radians_00B),
      Rule::Get<0, Shader::ALL, 0>(&radians_10B),
      Rule::Get<0, Shader::ALL, 0>(&radians_20B),
@@ -19464,6 +19757,42 @@ constexpr std::array<SymbolRule, 2048> kRules = {
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_10B),
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_20B),
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_30B),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryInitializeEXT_01N01M00D00D20B00B20B00B),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryProceedEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryConfirmIntersectionEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryTerminateEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGenerateIntersectionEXT_01N00B),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetRayTMinEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetRayFlagsEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetWorldRayOriginEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetWorldRayDirectionEXT_01N),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetIntersectionTypeEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryGetIntersectionTEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionInstanceCustomIndexEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionInstanceIdEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionGeometryIndexEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionPrimitiveIndexEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionBarycentricsEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionFrontFaceEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionObjectRayOriginEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionObjectRayDirectionEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionObjectToWorldEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionWorldToObjectEXT_01N00E),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &rayQueryGetIntersectionCandidateAABBOpaqueEXT_01N),
      Rule::Get<0, Shader::ALL, 0>(&TableBase::m_gl_DepthRangeParameters),
      Rule::Get<0, Shader::ALL, 0>(&TableBase::m_gl_DepthRange),
      Rule::Get<320, Shader::ALL, 0>(&BuiltInVariable::kgl_NumSamplesES3_2),
@@ -19861,10 +20190,37 @@ constexpr std::array<SymbolRule, 2048> kRules = {
      Rule::Get<300, Shader::NOT_COMPUTE, EXT_INDEX(EXT_clip_cull_distance)>(
          &TableBase::m_gl_CullDistance),
      Rule::Get<300, Shader::NOT_COMPUTE, EXT_INDEX(ANGLE_clip_cull_distance)>(
-         &TableBase::m_gl_CullDistance)}};
+         &TableBase::m_gl_CullDistance),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&TableBase::m_gl_RayFlagsNoneEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&TableBase::m_gl_RayFlagsOpaqueEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&TableBase::m_gl_RayFlagsNoOpaqueEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsTerminateOnFirstHitEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsSkipClosestHitShaderEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsCullBackFacingTrianglesEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsCullFrontFacingTrianglesEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&TableBase::m_gl_RayFlagsCullOpaqueEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsCullNoOpaqueEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayFlagsSkipTrianglesEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&TableBase::m_gl_RayFlagsSkipAABBEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayQueryCommittedIntersectionNoneEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayQueryCommittedIntersectionTriangleEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayQueryCommittedIntersectionGeneratedEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayQueryCandidateIntersectionTriangleEXT),
+     Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
+         &TableBase::m_gl_RayQueryCandidateIntersectionAABBEXT)}};
 
 // Flat array of all mangled names.
-constexpr std::array<const char *, 1424> kMangledNames = {
+constexpr std::array<const char *, 1463> kMangledNames = {
     {"radians(00B",
      "radians(10B",
      "radians(20B",
@@ -21166,6 +21522,29 @@ constexpr std::array<const char *, 1424> kMangledNames = {
      "saturate(10B",
      "saturate(20B",
      "saturate(30B",
+     "rayQueryInitializeEXT(01N01M00D00D20B00B20B00B",
+     "rayQueryProceedEXT(01N",
+     "rayQueryConfirmIntersectionEXT(01N",
+     "rayQueryTerminateEXT(01N",
+     "rayQueryGenerateIntersectionEXT(01N00B",
+     "rayQueryGetRayTMinEXT(01N",
+     "rayQueryGetRayFlagsEXT(01N",
+     "rayQueryGetWorldRayOriginEXT(01N",
+     "rayQueryGetWorldRayDirectionEXT(01N",
+     "rayQueryGetIntersectionTypeEXT(01N00E",
+     "rayQueryGetIntersectionTEXT(01N00E",
+     "rayQueryGetIntersectionInstanceCustomIndexEXT(01N00E",
+     "rayQueryGetIntersectionInstanceIdEXT(01N00E",
+     "rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(01N00E",
+     "rayQueryGetIntersectionGeometryIndexEXT(01N00E",
+     "rayQueryGetIntersectionPrimitiveIndexEXT(01N00E",
+     "rayQueryGetIntersectionBarycentricsEXT(01N00E",
+     "rayQueryGetIntersectionFrontFaceEXT(01N00E",
+     "rayQueryGetIntersectionObjectRayOriginEXT(01N00E",
+     "rayQueryGetIntersectionObjectRayDirectionEXT(01N00E",
+     "rayQueryGetIntersectionObjectToWorldEXT(01N00E",
+     "rayQueryGetIntersectionWorldToObjectEXT(01N00E",
+     "rayQueryGetIntersectionCandidateAABBOpaqueEXT(01N",
      "gl_DepthRangeParameters",
      "gl_DepthRange",
      "gl_NumSamples",
@@ -21288,10 +21667,26 @@ constexpr std::array<const char *, 1424> kMangledNames = {
      "gl_BoundingBoxOES",
      "gl_TessCoord",
      "gl_ViewID_OVR",
-     "gl_CullDistance"}};
+     "gl_CullDistance",
+     "gl_RayFlagsNoneEXT",
+     "gl_RayFlagsOpaqueEXT",
+     "gl_RayFlagsNoOpaqueEXT",
+     "gl_RayFlagsTerminateOnFirstHitEXT",
+     "gl_RayFlagsSkipClosestHitShaderEXT",
+     "gl_RayFlagsCullBackFacingTrianglesEXT",
+     "gl_RayFlagsCullFrontFacingTrianglesEXT",
+     "gl_RayFlagsCullOpaqueEXT",
+     "gl_RayFlagsCullNoOpaqueEXT",
+     "gl_RayFlagsSkipTrianglesEXT",
+     "gl_RayFlagsSkipAABBEXT",
+     "gl_RayQueryCommittedIntersectionNoneEXT",
+     "gl_RayQueryCommittedIntersectionTriangleEXT",
+     "gl_RayQueryCommittedIntersectionGeneratedEXT",
+     "gl_RayQueryCandidateIntersectionTriangleEXT",
+     "gl_RayQueryCandidateIntersectionAABBEXT"}};
 
 // Flat array of offsets from a symbol into the rules table.
-constexpr std::array<uint16_t, 1424> kMangledOffsets = {{
+constexpr std::array<uint16_t, 1463> kMangledOffsets = {{
     0,     // radians_00B
     1,     // radians_10B
     2,     // radians_20B
@@ -22593,135 +22988,174 @@ constexpr std::array<uint16_t, 1424> kMangledOffsets = {{
     1782,  // saturate_10B
     1783,  // saturate_20B
     1784,  // saturate_30B
-    1785,  // gl_DepthRangeParameters
-    1786,  // gl_DepthRange
-    1787,  // gl_NumSamples
-    1789,  // gl_MaxVertexAttribs
-    1790,  // gl_MaxVertexUniformVectors
-    1791,  // gl_MaxVertexTextureImageUnits
-    1792,  // gl_MaxCombinedTextureImageUnits
-    1793,  // gl_MaxTextureImageUnits
-    1794,  // gl_MaxFragmentUniformVectors
-    1795,  // gl_MaxVaryingVectors
-    1796,  // gl_MaxDrawBuffers
-    1797,  // gl_MaxDualSourceDrawBuffersEXT
-    1798,  // gl_MaxVertexOutputVectors
-    1799,  // gl_MaxFragmentInputVectors
-    1800,  // gl_MinProgramTexelOffset
-    1801,  // gl_MaxProgramTexelOffset
-    1802,  // gl_MaxImageUnits
-    1803,  // gl_MaxVertexImageUniforms
-    1804,  // gl_MaxFragmentImageUniforms
-    1805,  // gl_MaxComputeImageUniforms
-    1806,  // gl_MaxCombinedImageUniforms
-    1807,  // gl_MaxCombinedShaderOutputResources
-    1808,  // gl_MaxComputeWorkGroupCount
-    1809,  // gl_MaxComputeWorkGroupSize
-    1810,  // gl_MaxComputeUniformComponents
-    1811,  // gl_MaxComputeTextureImageUnits
-    1812,  // gl_MaxComputeAtomicCounters
-    1813,  // gl_MaxComputeAtomicCounterBuffers
-    1814,  // gl_MaxVertexAtomicCounters
-    1815,  // gl_MaxFragmentAtomicCounters
-    1816,  // gl_MaxCombinedAtomicCounters
-    1817,  // gl_MaxAtomicCounterBindings
-    1818,  // gl_MaxVertexAtomicCounterBuffers
-    1819,  // gl_MaxFragmentAtomicCounterBuffers
-    1820,  // gl_MaxCombinedAtomicCounterBuffers
-    1821,  // gl_MaxAtomicCounterBufferSize
-    1822,  // gl_ShadingRateFlag2VerticalPixelsEXT
-    1823,  // gl_ShadingRateFlag4VerticalPixelsEXT
-    1824,  // gl_ShadingRateFlag2HorizontalPixelsEXT
-    1825,  // gl_ShadingRateFlag4HorizontalPixelsEXT
-    1826,  // gl_MaxGeometryInputComponents
-    1829,  // gl_MaxGeometryOutputComponents
-    1832,  // gl_MaxGeometryImageUniforms
-    1835,  // gl_MaxGeometryTextureImageUnits
-    1838,  // gl_MaxGeometryOutputVertices
-    1841,  // gl_MaxGeometryTotalOutputComponents
-    1844,  // gl_MaxGeometryUniformComponents
-    1847,  // gl_MaxGeometryAtomicCounters
-    1850,  // gl_MaxGeometryAtomicCounterBuffers
-    1853,  // gl_MaxTessControlInputComponents
-    1856,  // gl_MaxTessControlOutputComponents
-    1859,  // gl_MaxTessControlTextureImageUnits
-    1862,  // gl_MaxTessControlUniformComponents
-    1865,  // gl_MaxTessControlTotalOutputComponents
-    1868,  // gl_MaxTessControlImageUniforms
-    1871,  // gl_MaxTessControlAtomicCounters
-    1874,  // gl_MaxTessControlAtomicCounterBuffers
-    1877,  // gl_MaxTessPatchComponents
-    1880,  // gl_MaxPatchVertices
-    1883,  // gl_MaxTessGenLevel
-    1886,  // gl_MaxTessEvaluationInputComponents
-    1889,  // gl_MaxTessEvaluationOutputComponents
-    1892,  // gl_MaxTessEvaluationTextureImageUnits
-    1895,  // gl_MaxTessEvaluationUniformComponents
-    1898,  // gl_MaxTessEvaluationImageUniforms
-    1901,  // gl_MaxTessEvaluationAtomicCounters
-    1904,  // gl_MaxTessEvaluationAtomicCounterBuffers
-    1907,  // gl_MaxSamples
-    1909,  // gl_MaxClipDistances
-    1912,  // gl_MaxCullDistances
-    1914,  // gl_MaxCombinedClipAndCullDistances
-    1916,  // gl_FragCoord
-    1918,  // gl_FrontFacing
-    1919,  // gl_PointCoord
-    1920,  // gl_FragColor
-    1921,  // gl_FragData
-    1922,  // gl_FragDepth
-    1923,  // gl_HelperInvocation
-    1924,  // gl_SecondaryFragColorEXT
-    1925,  // gl_SecondaryFragDataEXT
-    1926,  // gl_FragDepthEXT
-    1927,  // gl_LastFragData
-    1929,  // gl_LastFragColorARM
-    1930,  // gl_LastFragDepthARM
-    1931,  // gl_LastFragStencilARM
-    1932,  // gl_PrimitiveID
-    1944,  // gl_Layer
-    1951,  // gl_ShadingRateEXT
-    1952,  // gl_SampleID
-    1954,  // gl_SamplePosition
-    1956,  // gl_SampleMaskIn
-    1958,  // gl_SampleMask
-    1960,  // gl_Position
-    1967,  // gl_PointSize
-    1969,  // gl_InstanceID
-    1970,  // gl_InstanceIndex
-    1971,  // gl_VertexID
-    1972,  // gl_VertexIndex
-    1973,  // gl_DrawID
-    1974,  // gl_BaseVertex
-    1975,  // gl_BaseInstance
-    1976,  // gl_ClipDistance
-    1979,  // gl_PrimitiveShadingRateEXT
-    1981,  // gl_NumWorkGroups
-    1982,  // gl_WorkGroupSize
-    1983,  // gl_WorkGroupID
-    1984,  // gl_LocalInvocationID
-    1985,  // gl_GlobalInvocationID
-    1986,  // gl_LocalInvocationIndex
-    1987,  // gl_PrimitiveIDIn
-    1990,  // gl_InvocationID
-    1996,  // gl_PerVertex
-    2005,  // gl_in
-    2014,  // gl_PatchVerticesIn
-    2020,  // gl_TessLevelOuter
-    2026,  // gl_TessLevelInner
-    2032,  // gl_out
-    2035,  // gl_BoundingBox
-    2038,  // gl_BoundingBoxEXT
-    2041,  // gl_BoundingBoxOES
-    2044,  // gl_TessCoord
-    2045,  // gl_ViewID_OVR
-    2046,  // gl_CullDistance
+    1785,  // rayQueryInitializeEXT_01N01M00D00D20B00B20B00B
+    1786,  // rayQueryProceedEXT_01N
+    1787,  // rayQueryConfirmIntersectionEXT_01N
+    1788,  // rayQueryTerminateEXT_01N
+    1789,  // rayQueryGenerateIntersectionEXT_01N00B
+    1790,  // rayQueryGetRayTMinEXT_01N
+    1791,  // rayQueryGetRayFlagsEXT_01N
+    1792,  // rayQueryGetWorldRayOriginEXT_01N
+    1793,  // rayQueryGetWorldRayDirectionEXT_01N
+    1794,  // rayQueryGetIntersectionTypeEXT_01N00E
+    1795,  // rayQueryGetIntersectionTEXT_01N00E
+    1796,  // rayQueryGetIntersectionInstanceCustomIndexEXT_01N00E
+    1797,  // rayQueryGetIntersectionInstanceIdEXT_01N00E
+    1798,  // rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_01N00E
+    1799,  // rayQueryGetIntersectionGeometryIndexEXT_01N00E
+    1800,  // rayQueryGetIntersectionPrimitiveIndexEXT_01N00E
+    1801,  // rayQueryGetIntersectionBarycentricsEXT_01N00E
+    1802,  // rayQueryGetIntersectionFrontFaceEXT_01N00E
+    1803,  // rayQueryGetIntersectionObjectRayOriginEXT_01N00E
+    1804,  // rayQueryGetIntersectionObjectRayDirectionEXT_01N00E
+    1805,  // rayQueryGetIntersectionObjectToWorldEXT_01N00E
+    1806,  // rayQueryGetIntersectionWorldToObjectEXT_01N00E
+    1807,  // rayQueryGetIntersectionCandidateAABBOpaqueEXT_01N
+    1808,  // gl_DepthRangeParameters
+    1809,  // gl_DepthRange
+    1810,  // gl_NumSamples
+    1812,  // gl_MaxVertexAttribs
+    1813,  // gl_MaxVertexUniformVectors
+    1814,  // gl_MaxVertexTextureImageUnits
+    1815,  // gl_MaxCombinedTextureImageUnits
+    1816,  // gl_MaxTextureImageUnits
+    1817,  // gl_MaxFragmentUniformVectors
+    1818,  // gl_MaxVaryingVectors
+    1819,  // gl_MaxDrawBuffers
+    1820,  // gl_MaxDualSourceDrawBuffersEXT
+    1821,  // gl_MaxVertexOutputVectors
+    1822,  // gl_MaxFragmentInputVectors
+    1823,  // gl_MinProgramTexelOffset
+    1824,  // gl_MaxProgramTexelOffset
+    1825,  // gl_MaxImageUnits
+    1826,  // gl_MaxVertexImageUniforms
+    1827,  // gl_MaxFragmentImageUniforms
+    1828,  // gl_MaxComputeImageUniforms
+    1829,  // gl_MaxCombinedImageUniforms
+    1830,  // gl_MaxCombinedShaderOutputResources
+    1831,  // gl_MaxComputeWorkGroupCount
+    1832,  // gl_MaxComputeWorkGroupSize
+    1833,  // gl_MaxComputeUniformComponents
+    1834,  // gl_MaxComputeTextureImageUnits
+    1835,  // gl_MaxComputeAtomicCounters
+    1836,  // gl_MaxComputeAtomicCounterBuffers
+    1837,  // gl_MaxVertexAtomicCounters
+    1838,  // gl_MaxFragmentAtomicCounters
+    1839,  // gl_MaxCombinedAtomicCounters
+    1840,  // gl_MaxAtomicCounterBindings
+    1841,  // gl_MaxVertexAtomicCounterBuffers
+    1842,  // gl_MaxFragmentAtomicCounterBuffers
+    1843,  // gl_MaxCombinedAtomicCounterBuffers
+    1844,  // gl_MaxAtomicCounterBufferSize
+    1845,  // gl_ShadingRateFlag2VerticalPixelsEXT
+    1846,  // gl_ShadingRateFlag4VerticalPixelsEXT
+    1847,  // gl_ShadingRateFlag2HorizontalPixelsEXT
+    1848,  // gl_ShadingRateFlag4HorizontalPixelsEXT
+    1849,  // gl_MaxGeometryInputComponents
+    1852,  // gl_MaxGeometryOutputComponents
+    1855,  // gl_MaxGeometryImageUniforms
+    1858,  // gl_MaxGeometryTextureImageUnits
+    1861,  // gl_MaxGeometryOutputVertices
+    1864,  // gl_MaxGeometryTotalOutputComponents
+    1867,  // gl_MaxGeometryUniformComponents
+    1870,  // gl_MaxGeometryAtomicCounters
+    1873,  // gl_MaxGeometryAtomicCounterBuffers
+    1876,  // gl_MaxTessControlInputComponents
+    1879,  // gl_MaxTessControlOutputComponents
+    1882,  // gl_MaxTessControlTextureImageUnits
+    1885,  // gl_MaxTessControlUniformComponents
+    1888,  // gl_MaxTessControlTotalOutputComponents
+    1891,  // gl_MaxTessControlImageUniforms
+    1894,  // gl_MaxTessControlAtomicCounters
+    1897,  // gl_MaxTessControlAtomicCounterBuffers
+    1900,  // gl_MaxTessPatchComponents
+    1903,  // gl_MaxPatchVertices
+    1906,  // gl_MaxTessGenLevel
+    1909,  // gl_MaxTessEvaluationInputComponents
+    1912,  // gl_MaxTessEvaluationOutputComponents
+    1915,  // gl_MaxTessEvaluationTextureImageUnits
+    1918,  // gl_MaxTessEvaluationUniformComponents
+    1921,  // gl_MaxTessEvaluationImageUniforms
+    1924,  // gl_MaxTessEvaluationAtomicCounters
+    1927,  // gl_MaxTessEvaluationAtomicCounterBuffers
+    1930,  // gl_MaxSamples
+    1932,  // gl_MaxClipDistances
+    1935,  // gl_MaxCullDistances
+    1937,  // gl_MaxCombinedClipAndCullDistances
+    1939,  // gl_FragCoord
+    1941,  // gl_FrontFacing
+    1942,  // gl_PointCoord
+    1943,  // gl_FragColor
+    1944,  // gl_FragData
+    1945,  // gl_FragDepth
+    1946,  // gl_HelperInvocation
+    1947,  // gl_SecondaryFragColorEXT
+    1948,  // gl_SecondaryFragDataEXT
+    1949,  // gl_FragDepthEXT
+    1950,  // gl_LastFragData
+    1952,  // gl_LastFragColorARM
+    1953,  // gl_LastFragDepthARM
+    1954,  // gl_LastFragStencilARM
+    1955,  // gl_PrimitiveID
+    1967,  // gl_Layer
+    1974,  // gl_ShadingRateEXT
+    1975,  // gl_SampleID
+    1977,  // gl_SamplePosition
+    1979,  // gl_SampleMaskIn
+    1981,  // gl_SampleMask
+    1983,  // gl_Position
+    1990,  // gl_PointSize
+    1992,  // gl_InstanceID
+    1993,  // gl_InstanceIndex
+    1994,  // gl_VertexID
+    1995,  // gl_VertexIndex
+    1996,  // gl_DrawID
+    1997,  // gl_BaseVertex
+    1998,  // gl_BaseInstance
+    1999,  // gl_ClipDistance
+    2002,  // gl_PrimitiveShadingRateEXT
+    2004,  // gl_NumWorkGroups
+    2005,  // gl_WorkGroupSize
+    2006,  // gl_WorkGroupID
+    2007,  // gl_LocalInvocationID
+    2008,  // gl_GlobalInvocationID
+    2009,  // gl_LocalInvocationIndex
+    2010,  // gl_PrimitiveIDIn
+    2013,  // gl_InvocationID
+    2019,  // gl_PerVertex
+    2028,  // gl_in
+    2037,  // gl_PatchVerticesIn
+    2043,  // gl_TessLevelOuter
+    2049,  // gl_TessLevelInner
+    2055,  // gl_out
+    2058,  // gl_BoundingBox
+    2061,  // gl_BoundingBoxEXT
+    2064,  // gl_BoundingBoxOES
+    2067,  // gl_TessCoord
+    2068,  // gl_ViewID_OVR
+    2069,  // gl_CullDistance
+    2071,  // gl_RayFlagsNoneEXT
+    2072,  // gl_RayFlagsOpaqueEXT
+    2073,  // gl_RayFlagsNoOpaqueEXT
+    2074,  // gl_RayFlagsTerminateOnFirstHitEXT
+    2075,  // gl_RayFlagsSkipClosestHitShaderEXT
+    2076,  // gl_RayFlagsCullBackFacingTrianglesEXT
+    2077,  // gl_RayFlagsCullFrontFacingTrianglesEXT
+    2078,  // gl_RayFlagsCullOpaqueEXT
+    2079,  // gl_RayFlagsCullNoOpaqueEXT
+    2080,  // gl_RayFlagsSkipTrianglesEXT
+    2081,  // gl_RayFlagsSkipAABBEXT
+    2082,  // gl_RayQueryCommittedIntersectionNoneEXT
+    2083,  // gl_RayQueryCommittedIntersectionTriangleEXT
+    2084,  // gl_RayQueryCommittedIntersectionGeneratedEXT
+    2085,  // gl_RayQueryCandidateIntersectionTriangleEXT
+    2086,  // gl_RayQueryCandidateIntersectionAABBEXT
 }};
 
 using Ext = TExtension;
 
 // Flat array of all unmangled name identifiers.
-constexpr std::array<UnmangledEntry, 179> unmangled = {
+constexpr std::array<UnmangledEntry, 202> unmangled = {
     {{"radians", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
      {"degrees", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
      {"sin", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
@@ -22944,7 +23378,48 @@ constexpr std::array<UnmangledEntry, 179> unmangled = {
      {"loopForwardProgress", std::array<TExtension, 1>{{Ext::UNDEFINED}},
       kESSLInternalBackendBuiltIns, Shader::ALL},
      {"saturate", std::array<TExtension, 1>{{Ext::UNDEFINED}}, kESSLInternalBackendBuiltIns,
-      Shader::ALL}}};
+      Shader::ALL},
+     {"rayQueryInitializeEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryProceedEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryConfirmIntersectionEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryTerminateEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGenerateIntersectionEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetRayTMinEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGetRayFlagsEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGetWorldRayOriginEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetWorldRayDirectionEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetIntersectionTypeEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetIntersectionTEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetIntersectionInstanceCustomIndexEXT",
+      std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGetIntersectionInstanceIdEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT",
+      std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGetIntersectionGeometryIndexEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionPrimitiveIndexEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionBarycentricsEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionFrontFaceEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
+      Shader::ALL},
+     {"rayQueryGetIntersectionObjectRayOriginEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionObjectRayDirectionEXT",
+      std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
+     {"rayQueryGetIntersectionObjectToWorldEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionWorldToObjectEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}},
+      300, Shader::ALL},
+     {"rayQueryGetIntersectionCandidateAABBOpaqueEXT",
+      std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL}}};
 
 }  // namespace BuiltInArray
 
@@ -24262,13 +24737,175 @@ void TSymbolTable::initializeBuiltInVariables(sh::GLenum shaderType,
                       std::array<TExtension, 2u>{{TExtension::EXT_clip_cull_distance,
                                                   TExtension::ANGLE_clip_cull_distance}},
                       type_gl_CullDistance);
+    m_gl_RayFlagsNoneEXT =
+        new TVariable(BuiltInId::gl_RayFlagsNoneEXT, BuiltInName::gl_RayFlagsNoneEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(0);
+        static_cast<TVariable *>(m_gl_RayFlagsNoneEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsOpaqueEXT =
+        new TVariable(BuiltInId::gl_RayFlagsOpaqueEXT, BuiltInName::gl_RayFlagsOpaqueEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(1);
+        static_cast<TVariable *>(m_gl_RayFlagsOpaqueEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsNoOpaqueEXT =
+        new TVariable(BuiltInId::gl_RayFlagsNoOpaqueEXT, BuiltInName::gl_RayFlagsNoOpaqueEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(2);
+        static_cast<TVariable *>(m_gl_RayFlagsNoOpaqueEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsTerminateOnFirstHitEXT =
+        new TVariable(BuiltInId::gl_RayFlagsTerminateOnFirstHitEXT,
+                      BuiltInName::gl_RayFlagsTerminateOnFirstHitEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(4);
+        static_cast<TVariable *>(m_gl_RayFlagsTerminateOnFirstHitEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsSkipClosestHitShaderEXT =
+        new TVariable(BuiltInId::gl_RayFlagsSkipClosestHitShaderEXT,
+                      BuiltInName::gl_RayFlagsSkipClosestHitShaderEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(8);
+        static_cast<TVariable *>(m_gl_RayFlagsSkipClosestHitShaderEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsCullBackFacingTrianglesEXT =
+        new TVariable(BuiltInId::gl_RayFlagsCullBackFacingTrianglesEXT,
+                      BuiltInName::gl_RayFlagsCullBackFacingTrianglesEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(16);
+        static_cast<TVariable *>(m_gl_RayFlagsCullBackFacingTrianglesEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsCullFrontFacingTrianglesEXT =
+        new TVariable(BuiltInId::gl_RayFlagsCullFrontFacingTrianglesEXT,
+                      BuiltInName::gl_RayFlagsCullFrontFacingTrianglesEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(32);
+        static_cast<TVariable *>(m_gl_RayFlagsCullFrontFacingTrianglesEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsCullOpaqueEXT =
+        new TVariable(BuiltInId::gl_RayFlagsCullOpaqueEXT, BuiltInName::gl_RayFlagsCullOpaqueEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(64);
+        static_cast<TVariable *>(m_gl_RayFlagsCullOpaqueEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsCullNoOpaqueEXT = new TVariable(
+        BuiltInId::gl_RayFlagsCullNoOpaqueEXT, BuiltInName::gl_RayFlagsCullNoOpaqueEXT,
+        SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+        StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(128);
+        static_cast<TVariable *>(m_gl_RayFlagsCullNoOpaqueEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsSkipTrianglesEXT = new TVariable(
+        BuiltInId::gl_RayFlagsSkipTrianglesEXT, BuiltInName::gl_RayFlagsSkipTrianglesEXT,
+        SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+        StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(256);
+        static_cast<TVariable *>(m_gl_RayFlagsSkipTrianglesEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayFlagsSkipAABBEXT =
+        new TVariable(BuiltInId::gl_RayFlagsSkipAABBEXT, BuiltInName::gl_RayFlagsSkipAABBEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(512);
+        static_cast<TVariable *>(m_gl_RayFlagsSkipAABBEXT)->shareConstPointer(unionArray);
+    }
+    m_gl_RayQueryCommittedIntersectionNoneEXT =
+        new TVariable(BuiltInId::gl_RayQueryCommittedIntersectionNoneEXT,
+                      BuiltInName::gl_RayQueryCommittedIntersectionNoneEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(0);
+        static_cast<TVariable *>(m_gl_RayQueryCommittedIntersectionNoneEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayQueryCommittedIntersectionTriangleEXT =
+        new TVariable(BuiltInId::gl_RayQueryCommittedIntersectionTriangleEXT,
+                      BuiltInName::gl_RayQueryCommittedIntersectionTriangleEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(1);
+        static_cast<TVariable *>(m_gl_RayQueryCommittedIntersectionTriangleEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayQueryCommittedIntersectionGeneratedEXT =
+        new TVariable(BuiltInId::gl_RayQueryCommittedIntersectionGeneratedEXT,
+                      BuiltInName::gl_RayQueryCommittedIntersectionGeneratedEXT,
+                      SymbolType::BuiltIn, std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(2);
+        static_cast<TVariable *>(m_gl_RayQueryCommittedIntersectionGeneratedEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayQueryCandidateIntersectionTriangleEXT =
+        new TVariable(BuiltInId::gl_RayQueryCandidateIntersectionTriangleEXT,
+                      BuiltInName::gl_RayQueryCandidateIntersectionTriangleEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(0);
+        static_cast<TVariable *>(m_gl_RayQueryCandidateIntersectionTriangleEXT)
+            ->shareConstPointer(unionArray);
+    }
+    m_gl_RayQueryCandidateIntersectionAABBEXT =
+        new TVariable(BuiltInId::gl_RayQueryCandidateIntersectionAABBEXT,
+                      BuiltInName::gl_RayQueryCandidateIntersectionAABBEXT, SymbolType::BuiltIn,
+                      std::array<TExtension, 1u>{{TExtension::NGE_ray_query}},
+                      StaticType::Get<EbtUInt, EbpHigh, EvqConst, 1, 1>());
+    {
+        TConstantUnion *unionArray = new TConstantUnion[1];
+        unionArray->setUConst(1);
+        static_cast<TVariable *>(m_gl_RayQueryCandidateIntersectionAABBEXT)
+            ->shareConstPointer(unionArray);
+    }
 }
 
 namespace
 {
 uint16_t GetNextRuleIndex(uint32_t nameHash)
 {
-    if (nameHash == 1424 - 1)
+    if (nameHash == 1463 - 1)
     {
         return ArraySize(BuiltInArray::kRules);
     }
@@ -24278,13 +24915,13 @@ uint16_t GetNextRuleIndex(uint32_t nameHash)
 
 const TSymbol *TSymbolTable::findBuiltIn(const ImmutableString &name, int shaderVersion) const
 {
-    if (name.length() > 40)
+    if (name.length() > 71)
     {
         return nullptr;
     }
 
     uint32_t nameHash = name.mangledNameHash();
-    if (nameHash >= 1424)
+    if (nameHash >= 1463)
     {
         return nullptr;
     }
@@ -24306,13 +24943,13 @@ bool TSymbolTable::isUnmangledBuiltInName(const ImmutableString &name,
                                           int shaderVersion,
                                           const TExtensionBehavior &extensions) const
 {
-    if (name.length() > 32)
+    if (name.length() > 64)
     {
         return false;
     }
 
     uint32_t nameHash = name.unmangledNameHash();
-    if (nameHash >= 179)
+    if (nameHash >= 202)
     {
         return false;
     }

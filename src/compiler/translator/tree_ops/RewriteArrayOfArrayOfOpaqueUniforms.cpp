@@ -256,11 +256,15 @@ class RewriteArrayOfArrayOfOpaqueUniformsTraverser : public TIntermTraverser
 
         TIntermTyped *variable = sequence.front()->getAsTyped();
         const TType &type      = variable->getType();
-        bool isOpaqueUniform =
+        const bool isOpaqueUniform =
             type.getQualifier() == EvqUniform && IsOpaqueType(type.getBasicType());
+        // Local ray-query arrays have been hoisted to invocation-private globals and their
+        // function arguments specialized before this pass. Flatten them too: some Vulkan
+        // implementations cannot compile nested OpTypeArray of OpTypeRayQueryKHR.
+        const bool isPrivateRayQuery = type.getQualifier() == EvqGlobal &&
+                                       type.getBasicType() == EbtRayQueryNGE;
 
-        // Only interested in array of array of opaque uniforms.
-        if (!isOpaqueUniform || !type.isArrayOfArrays())
+        if (!(isOpaqueUniform || isPrivateRayQuery) || !type.isArrayOfArrays())
         {
             return false;
         }

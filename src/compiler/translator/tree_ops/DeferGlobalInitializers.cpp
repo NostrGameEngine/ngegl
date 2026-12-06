@@ -85,6 +85,13 @@ void GetDeferredInitializers(TIntermDeclaration *declaration,
         TIntermSymbol *symbolNode = declarator->getAsSymbolNode();
         ASSERT(symbolNode);
 
+        // Ray-query objects have no zero value; their state is established by
+        // rayQueryInitializeEXT and must not be assigned by robust init.
+        if (symbolNode->getBasicType() == EbtRayQueryNGE)
+        {
+            return;
+        }
+
         // Ignore ANGLE internal variables and nameless declarations.
         if (symbolNode->variable().symbolType() == SymbolType::AngleInternal ||
             symbolNode->variable().symbolType() == SymbolType::Empty)

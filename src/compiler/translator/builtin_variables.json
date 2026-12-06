@@ -1545,5 +1545,169 @@
                 }
             }
         }
+    },
+    "NGERayQuery": {
+        "variables": {
+            "gl_RayFlagsNoneEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 0
+            },
+            "gl_RayFlagsOpaqueEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 1
+            },
+            "gl_RayFlagsNoOpaqueEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 2
+            },
+            "gl_RayFlagsTerminateOnFirstHitEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 4
+            },
+            "gl_RayFlagsSkipClosestHitShaderEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 8
+            },
+            "gl_RayFlagsCullBackFacingTrianglesEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 16
+            },
+            "gl_RayFlagsCullFrontFacingTrianglesEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 32
+            },
+            "gl_RayFlagsCullOpaqueEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 64
+            },
+            "gl_RayFlagsCullNoOpaqueEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 128
+            },
+            "gl_RayFlagsSkipTrianglesEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 256
+            },
+            "gl_RayFlagsSkipAABBEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 512
+            },
+            "gl_RayQueryCommittedIntersectionNoneEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 0
+            },
+            "gl_RayQueryCommittedIntersectionTriangleEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 1
+            },
+            "gl_RayQueryCommittedIntersectionGeneratedEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 2
+            },
+            "gl_RayQueryCandidateIntersectionTriangleEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 0
+            },
+            "gl_RayQueryCandidateIntersectionAABBEXT": {
+                "essl_level": "ESSL3_BUILTINS",
+                "essl_extension": "NGE_ray_query",
+                "type": {
+                    "basic": "UInt",
+                    "precision": "High",
+                    "qualifier": "Const"
+                },
+                "value": 1
+            }
+        }
     }
 }

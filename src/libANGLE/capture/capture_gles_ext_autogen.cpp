@@ -7993,6 +7993,32 @@ CallCapture CaptureTexStorageAttribs3DEXT(const State &glState,
     return CallCapture(angle::EntryPoint::GLTexStorageAttribs3DEXT, std::move(paramBuffer));
 }
 
+CallCapture CaptureTextureViewEXT(const State &glState,
+                                  bool isCallValid,
+                                  TextureID texturePacked,
+                                  GLenum target,
+                                  GLuint origtexture,
+                                  GLenum internalformat,
+                                  GLuint minlevel,
+                                  GLuint numlevels,
+                                  GLuint minlayer,
+                                  GLuint numlayers)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("texturePacked", ParamType::TTextureID, texturePacked);
+    paramBuffer.addEnumParam("target", GLESEnum::TextureTarget, ParamType::TGLenum, target);
+    paramBuffer.addValueParam("origtexture", ParamType::TGLuint, origtexture);
+    paramBuffer.addEnumParam("internalformat", GLESEnum::SizedInternalFormat, ParamType::TGLenum,
+                             internalformat);
+    paramBuffer.addValueParam("minlevel", ParamType::TGLuint, minlevel);
+    paramBuffer.addValueParam("numlevels", ParamType::TGLuint, numlevels);
+    paramBuffer.addValueParam("minlayer", ParamType::TGLuint, minlayer);
+    paramBuffer.addValueParam("numlayers", ParamType::TGLuint, numlayers);
+
+    return CallCapture(angle::EntryPoint::GLTextureViewEXT, std::move(paramBuffer));
+}
+
 CallCapture CaptureBlendBarrierKHR(const State &glState, bool isCallValid)
 {
     ParamBuffer paramBuffer;
@@ -8617,6 +8643,205 @@ CallCapture CaptureGetFramebufferParameterivMESA(const State &glState,
     paramBuffer.addParam(std::move(paramsParam));
 
     return CallCapture(angle::EntryPoint::GLGetFramebufferParameterivMESA, std::move(paramBuffer));
+}
+
+CallCapture CaptureGenAccelerationStructures(const State &glState,
+                                             bool isCallValid,
+                                             GLsizei n,
+                                             AccelerationStructureID *structuresPacked)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("n", ParamType::TGLsizei, n);
+
+    ParamCapture structuresPackedParam("structuresPacked",
+                                       ParamType::TAccelerationStructureIDPointer);
+    if (isCallValid)
+    {
+        InitParamValue(ParamType::TAccelerationStructureIDPointer, structuresPacked,
+                       &structuresPackedParam.value);
+        CaptureGenAccelerationStructures_structuresPacked(glState, n, structuresPacked,
+                                                          &structuresPackedParam);
+    }
+    else
+    {
+        InitParamValue(ParamType::TAccelerationStructureIDPointer,
+                       static_cast<AccelerationStructureID *>(nullptr),
+                       &structuresPackedParam.value);
+    }
+    paramBuffer.addParam(std::move(structuresPackedParam));
+
+    return CallCapture(angle::EntryPoint::GLGenAccelerationStructures, std::move(paramBuffer));
+}
+
+CallCapture CaptureDeleteAccelerationStructures(const State &glState,
+                                                bool isCallValid,
+                                                GLsizei n,
+                                                const AccelerationStructureID *structuresPacked)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("n", ParamType::TGLsizei, n);
+
+    ParamCapture structuresPackedParam("structuresPacked",
+                                       ParamType::TAccelerationStructureIDConstPointer);
+    if (isCallValid)
+    {
+        InitParamValue(ParamType::TAccelerationStructureIDConstPointer, structuresPacked,
+                       &structuresPackedParam.value);
+        CaptureDeleteAccelerationStructures_structuresPacked(glState, n, structuresPacked,
+                                                             &structuresPackedParam);
+    }
+    else
+    {
+        InitParamValue(ParamType::TAccelerationStructureIDConstPointer,
+                       static_cast<const AccelerationStructureID *>(nullptr),
+                       &structuresPackedParam.value);
+    }
+    paramBuffer.addParam(std::move(structuresPackedParam));
+
+    return CallCapture(angle::EntryPoint::GLDeleteAccelerationStructures, std::move(paramBuffer));
+}
+
+CallCapture CaptureIsAccelerationStructure(const State &glState,
+                                           bool isCallValid,
+                                           AccelerationStructureID structurePacked,
+                                           GLboolean returnValue)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+
+    ParamCapture returnValueCapture("returnValue", ParamType::TGLboolean);
+    InitParamValue(ParamType::TGLboolean, returnValue, &returnValueCapture.value);
+    paramBuffer.addReturnValue(std::move(returnValueCapture));
+
+    return CallCapture(angle::EntryPoint::GLIsAccelerationStructure, std::move(paramBuffer));
+}
+
+CallCapture CaptureBuildTriangleAccelerationStructure(const State &glState,
+                                                      bool isCallValid,
+                                                      AccelerationStructureID structurePacked,
+                                                      BufferID vertexBufferPacked,
+                                                      GLintptr vertexOffset,
+                                                      GLsizei vertexStride,
+                                                      GLsizei vertexCount,
+                                                      BufferID indexBufferPacked,
+                                                      GLintptr indexOffset,
+                                                      GLenum indexType,
+                                                      GLsizei indexCount,
+                                                      GLbitfield flags)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+    paramBuffer.addValueParam("vertexBufferPacked", ParamType::TBufferID, vertexBufferPacked);
+    paramBuffer.addValueParam("vertexOffset", ParamType::TGLintptr, vertexOffset);
+    paramBuffer.addValueParam("vertexStride", ParamType::TGLsizei, vertexStride);
+    paramBuffer.addValueParam("vertexCount", ParamType::TGLsizei, vertexCount);
+    paramBuffer.addValueParam("indexBufferPacked", ParamType::TBufferID, indexBufferPacked);
+    paramBuffer.addValueParam("indexOffset", ParamType::TGLintptr, indexOffset);
+    paramBuffer.addEnumParam("indexType", GLESEnum::AllEnums, ParamType::TGLenum, indexType);
+    paramBuffer.addValueParam("indexCount", ParamType::TGLsizei, indexCount);
+    paramBuffer.addEnumParam("flags", GLESEnum::AllEnums, ParamType::TGLbitfield, flags);
+
+    return CallCapture(angle::EntryPoint::GLBuildTriangleAccelerationStructure,
+                       std::move(paramBuffer));
+}
+
+CallCapture CaptureBuildAabbAccelerationStructure(const State &glState,
+                                                  bool isCallValid,
+                                                  AccelerationStructureID structurePacked,
+                                                  BufferID bufferPacked,
+                                                  GLintptr offset,
+                                                  GLsizei stride,
+                                                  GLsizei count,
+                                                  GLbitfield flags)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+    paramBuffer.addValueParam("bufferPacked", ParamType::TBufferID, bufferPacked);
+    paramBuffer.addValueParam("offset", ParamType::TGLintptr, offset);
+    paramBuffer.addValueParam("stride", ParamType::TGLsizei, stride);
+    paramBuffer.addValueParam("count", ParamType::TGLsizei, count);
+    paramBuffer.addEnumParam("flags", GLESEnum::AllEnums, ParamType::TGLbitfield, flags);
+
+    return CallCapture(angle::EntryPoint::GLBuildAabbAccelerationStructure, std::move(paramBuffer));
+}
+
+CallCapture CaptureSetAccelerationStructureInstance(const State &glState,
+                                                    bool isCallValid,
+                                                    AccelerationStructureID structurePacked,
+                                                    GLuint instance,
+                                                    AccelerationStructureID blasPacked,
+                                                    const GLfloat *transform,
+                                                    GLuint customIndex,
+                                                    GLuint mask,
+                                                    GLbitfield flags)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+    paramBuffer.addValueParam("instance", ParamType::TGLuint, instance);
+    paramBuffer.addValueParam("blasPacked", ParamType::TAccelerationStructureID, blasPacked);
+
+    ParamCapture transformParam("transform", ParamType::TGLfloatConstPointer);
+    if (isCallValid)
+    {
+        InitParamValue(ParamType::TGLfloatConstPointer, transform, &transformParam.value);
+        CaptureSetAccelerationStructureInstance_transform(glState, structurePacked, instance,
+                                                          blasPacked, transform, customIndex, mask,
+                                                          flags, &transformParam);
+    }
+    else
+    {
+        InitParamValue(ParamType::TGLfloatConstPointer, static_cast<const GLfloat *>(nullptr),
+                       &transformParam.value);
+    }
+    paramBuffer.addParam(std::move(transformParam));
+
+    paramBuffer.addValueParam("customIndex", ParamType::TGLuint, customIndex);
+    paramBuffer.addValueParam("mask", ParamType::TGLuint, mask);
+    paramBuffer.addEnumParam("flags", GLESEnum::AllEnums, ParamType::TGLbitfield, flags);
+
+    return CallCapture(angle::EntryPoint::GLSetAccelerationStructureInstance,
+                       std::move(paramBuffer));
+}
+
+CallCapture CaptureBuildTopLevelAccelerationStructure(const State &glState,
+                                                      bool isCallValid,
+                                                      AccelerationStructureID structurePacked,
+                                                      GLsizei instanceCount,
+                                                      GLbitfield flags)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+    paramBuffer.addValueParam("instanceCount", ParamType::TGLsizei, instanceCount);
+    paramBuffer.addEnumParam("flags", GLESEnum::AllEnums, ParamType::TGLbitfield, flags);
+
+    return CallCapture(angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
+                       std::move(paramBuffer));
+}
+
+CallCapture CaptureBindAccelerationStructure(const State &glState,
+                                             bool isCallValid,
+                                             GLuint binding,
+                                             AccelerationStructureID structurePacked)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("binding", ParamType::TGLuint, binding);
+    paramBuffer.addValueParam("structurePacked", ParamType::TAccelerationStructureID,
+                              structurePacked);
+
+    return CallCapture(angle::EntryPoint::GLBindAccelerationStructure, std::move(paramBuffer));
 }
 
 CallCapture CaptureDeleteFencesNV(const State &glState,
@@ -10627,6 +10852,32 @@ CallCapture CaptureTexStorage3DMultisampleOES(const State &glState,
     paramBuffer.addValueParam("fixedsamplelocations", ParamType::TGLboolean, fixedsamplelocations);
 
     return CallCapture(angle::EntryPoint::GLTexStorage3DMultisampleOES, std::move(paramBuffer));
+}
+
+CallCapture CaptureTextureViewOES(const State &glState,
+                                  bool isCallValid,
+                                  TextureID texturePacked,
+                                  GLenum target,
+                                  GLuint origtexture,
+                                  GLenum internalformat,
+                                  GLuint minlevel,
+                                  GLuint numlevels,
+                                  GLuint minlayer,
+                                  GLuint numlayers)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addValueParam("texturePacked", ParamType::TTextureID, texturePacked);
+    paramBuffer.addEnumParam("target", GLESEnum::TextureTarget, ParamType::TGLenum, target);
+    paramBuffer.addValueParam("origtexture", ParamType::TGLuint, origtexture);
+    paramBuffer.addEnumParam("internalformat", GLESEnum::SizedInternalFormat, ParamType::TGLenum,
+                             internalformat);
+    paramBuffer.addValueParam("minlevel", ParamType::TGLuint, minlevel);
+    paramBuffer.addValueParam("numlevels", ParamType::TGLuint, numlevels);
+    paramBuffer.addValueParam("minlayer", ParamType::TGLuint, minlayer);
+    paramBuffer.addValueParam("numlayers", ParamType::TGLuint, numlayers);
+
+    return CallCapture(angle::EntryPoint::GLTextureViewOES, std::move(paramBuffer));
 }
 
 CallCapture CaptureBindVertexArrayOES(const State &glState,

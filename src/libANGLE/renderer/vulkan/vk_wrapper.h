@@ -32,6 +32,7 @@ namespace vk
 // DescriptorSet
 
 #define ANGLE_HANDLE_TYPES_X(FUNC) \
+    FUNC(AccelerationStructureKHR) \
     FUNC(Allocation)               \
     FUNC(Allocator)                \
     FUNC(Buffer)                   \
@@ -628,6 +629,26 @@ enum class StagingUsage
     Read,
     Write,
     Both,
+};
+
+class AccelerationStructureKHR final : public WrappedObject<AccelerationStructureKHR, VkAccelerationStructureKHR>
+{
+  public:
+    VkResult init(VkDevice device, const VkAccelerationStructureCreateInfoKHR &info,
+                  PFN_vkCreateAccelerationStructureKHR create)
+    {
+        ASSERT(!valid());
+        return create(device, &info, nullptr, &mHandle);
+    }
+    void destroy(VkDevice device)
+    {
+        if (!valid()) return;
+        auto destroy = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(
+            vkGetDeviceProcAddr(device, "vkDestroyAccelerationStructureKHR"));
+        ASSERT(destroy);
+        destroy(device, mHandle, nullptr);
+        mHandle = VK_NULL_HANDLE;
+    }
 };
 
 class Buffer final : public WrappedObject<Buffer, VkBuffer>

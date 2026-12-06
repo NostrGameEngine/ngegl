@@ -23,6 +23,17 @@ constexpr uint32_t kGraphicsStorageBindingCount =
     kGraphicsStorageEndBinding - kGraphicsStorageFirstBinding;
 // The driver uniform buffer uses a 16-byte-aligned array indexed by Metal slot.
 constexpr uint32_t kGraphicsStorageSizeSlots = (kBufferArgumentCount + 3) / 4 * 4;
+// Byte offset of storageBufferSizes in the graphics driver-uniform ABI.
+constexpr uint32_t kGraphicsStorageSizeOffsetBytes = 64;
+// Image slot reflection retains the GLSL access qualifiers in its high bits.
+constexpr uint32_t kReadOnlyImageBindingBit = uint32_t{1} << 31;
+constexpr uint32_t kReadWriteImageBindingBit = uint32_t{1} << 30;
+constexpr uint32_t kImageBindingFlags = kReadOnlyImageBindingBit | kReadWriteImageBindingBit;
+// The GLES 3.1 profile uses four image slots.  The additional arguments are
+// inside the 128-entry table guaranteed for its Apple GPU family gate.
+constexpr uint32_t kAliasImageSlot = 24;
+constexpr uint32_t kAliasVolumeSlot = 28;
+constexpr uint32_t kImageTextureArgumentCount = 32;
 }  // namespace metal
 }  // namespace angle
 

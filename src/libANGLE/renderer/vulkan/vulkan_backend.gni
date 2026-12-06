@@ -4,6 +4,8 @@
 import("../../../../gni/angle.gni")
 
 vulkan_backend_sources = [
+  "AccelerationStructureVk.cpp",
+  "AccelerationStructureVk.h",
   "AllocatorHelperPool.cpp",
   "AllocatorHelperPool.h",
   "BufferVk.cpp",

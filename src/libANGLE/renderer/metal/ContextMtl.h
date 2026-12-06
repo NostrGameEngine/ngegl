@@ -265,6 +265,7 @@ class ContextMtl : public ContextImpl, public mtl::Context
     ProgramPipelineImpl *createProgramPipeline(const gl::ProgramPipelineState &data) override;
 
     // Memory object creation.
+    AccelerationStructureImpl *createAccelerationStructure() override;
     MemoryObjectImpl *createMemoryObject() override;
 
     // Semaphore creation.
@@ -327,6 +328,9 @@ class ContextMtl : public ContextImpl, public mtl::Context
         gl::ShaderType stage,
         const std::array<mtl::StorageBufferSize, mtl::kGraphicsStorageSizeSlots> &sizes,
         mtl::RenderCommandEncoder *encoder);
+    void setGraphicsImageLayers(gl::ShaderType stage, const std::array<uint32_t, 4> &layers,
+                                const std::array<uint32_t, 4> &aliases,
+                                mtl::RenderCommandEncoder *encoder);
 
     const mtl::ClearColorValue &getClearColorValue() const;
     const mtl::WriteMaskArray &getWriteMaskArray() const;
@@ -348,6 +352,7 @@ class ContextMtl : public ContextImpl, public mtl::Context
                                        gl::Texture **textureOut);
 
     // Ends any active command encoder
+    mtl::CommandBuffer &getAccelerationStructureCommandBuffer();
     void endEncoding(bool forceSaveRenderPassContent);
 
     void flushCommandBuffer(mtl::CommandBufferFinishOperation operation);
@@ -609,6 +614,8 @@ class ContextMtl : public ContextImpl, public mtl::Context
     };
     static_assert(sizeof(DriverUniforms) % (sizeof(uint32_t) * 4) == 0,
                   "DriverUniforms should be 16 bytes aligned");
+    static_assert(offsetof(DriverUniforms, storageBufferSizes) ==
+                  angle::metal::kGraphicsStorageSizeOffsetBytes);
 
     struct DefaultAttribute
     {

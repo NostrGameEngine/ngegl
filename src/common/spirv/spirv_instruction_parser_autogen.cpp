@@ -4443,6 +4443,108 @@ void ParsePtrNotEqual(const uint32_t *_instruction,
     *operand1      = IdRef(_instruction[_o++]);
     *operand2      = IdRef(_instruction[_o++]);
 }
+void ParseTypeRayQueryKHR(const uint32_t *_instruction, IdResult *idResult1)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpTypeRayQueryKHR);
+    uint32_t _o = 1;
+    *idResult1  = IdResult(_instruction[_o++]);
+}
+void ParseRayQueryInitializeKHR(const uint32_t *_instruction,
+                                IdRef *rayQuery,
+                                IdRef *accel,
+                                IdRef *rayFlags,
+                                IdRef *cullMask,
+                                IdRef *rayOrigin,
+                                IdRef *rayTMin,
+                                IdRef *rayDirection,
+                                IdRef *rayTMax)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryInitializeKHR);
+    uint32_t _o   = 1;
+    *rayQuery     = IdRef(_instruction[_o++]);
+    *accel        = IdRef(_instruction[_o++]);
+    *rayFlags     = IdRef(_instruction[_o++]);
+    *cullMask     = IdRef(_instruction[_o++]);
+    *rayOrigin    = IdRef(_instruction[_o++]);
+    *rayTMin      = IdRef(_instruction[_o++]);
+    *rayDirection = IdRef(_instruction[_o++]);
+    *rayTMax      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryTerminateKHR(const uint32_t *_instruction, IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryTerminateKHR);
+    uint32_t _o = 1;
+    *rayQuery   = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGenerateIntersectionKHR(const uint32_t *_instruction,
+                                          IdRef *rayQuery,
+                                          IdRef *hitT)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGenerateIntersectionKHR);
+    uint32_t _o = 1;
+    *rayQuery   = IdRef(_instruction[_o++]);
+    *hitT       = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryConfirmIntersectionKHR(const uint32_t *_instruction, IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryConfirmIntersectionKHR);
+    uint32_t _o = 1;
+    *rayQuery   = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryProceedKHR(const uint32_t *_instruction,
+                             IdResultType *idResultType1,
+                             IdResult *idResult2,
+                             IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryProceedKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionTypeKHR(const uint32_t *_instruction,
+                                         IdResultType *idResultType1,
+                                         IdResult *idResult2,
+                                         IdRef *rayQuery,
+                                         IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionTypeKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseTypeAccelerationStructureKHR(const uint32_t *_instruction, IdResult *idResult1)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpTypeAccelerationStructureKHR);
+    uint32_t _o = 1;
+    *idResult1  = IdResult(_instruction[_o++]);
+}
 void ParseIsHelperInvocationEXT(const uint32_t *_instruction,
                                 IdResultType *idResultType1,
                                 IdResult *idResult2)
@@ -4454,6 +4556,269 @@ void ParseIsHelperInvocationEXT(const uint32_t *_instruction,
     uint32_t _o    = 1;
     *idResultType1 = IdResultType(_instruction[_o++]);
     *idResult2     = IdResult(_instruction[_o++]);
+}
+void ParseRayQueryGetRayTMinKHR(const uint32_t *_instruction,
+                                IdResultType *idResultType1,
+                                IdResult *idResult2,
+                                IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetRayTMinKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetRayFlagsKHR(const uint32_t *_instruction,
+                                 IdResultType *idResultType1,
+                                 IdResult *idResult2,
+                                 IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetRayFlagsKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionTKHR(const uint32_t *_instruction,
+                                      IdResultType *idResultType1,
+                                      IdResult *idResult2,
+                                      IdRef *rayQuery,
+                                      IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionTKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionInstanceCustomIndexKHR(const uint32_t *_instruction,
+                                                        IdResultType *idResultType1,
+                                                        IdResult *idResult2,
+                                                        IdRef *rayQuery,
+                                                        IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionInstanceCustomIndexKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionInstanceIdKHR(const uint32_t *_instruction,
+                                               IdResultType *idResultType1,
+                                               IdResult *idResult2,
+                                               IdRef *rayQuery,
+                                               IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionInstanceIdKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR(
+    const uint32_t *_instruction,
+    IdResultType *idResultType1,
+    IdResult *idResult2,
+    IdRef *rayQuery,
+    IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionGeometryIndexKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionGeometryIndexKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionPrimitiveIndexKHR(const uint32_t *_instruction,
+                                                   IdResultType *idResultType1,
+                                                   IdResult *idResult2,
+                                                   IdRef *rayQuery,
+                                                   IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionPrimitiveIndexKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionBarycentricsKHR(const uint32_t *_instruction,
+                                                 IdResultType *idResultType1,
+                                                 IdResult *idResult2,
+                                                 IdRef *rayQuery,
+                                                 IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionBarycentricsKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionFrontFaceKHR(const uint32_t *_instruction,
+                                              IdResultType *idResultType1,
+                                              IdResult *idResult2,
+                                              IdRef *rayQuery,
+                                              IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionFrontFaceKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionCandidateAABBOpaqueKHR(const uint32_t *_instruction,
+                                                        IdResultType *idResultType1,
+                                                        IdResult *idResult2,
+                                                        IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionCandidateAABBOpaqueKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionObjectRayDirectionKHR(const uint32_t *_instruction,
+                                                       IdResultType *idResultType1,
+                                                       IdResult *idResult2,
+                                                       IdRef *rayQuery,
+                                                       IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionObjectRayDirectionKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionObjectRayOriginKHR(const uint32_t *_instruction,
+                                                    IdResultType *idResultType1,
+                                                    IdResult *idResult2,
+                                                    IdRef *rayQuery,
+                                                    IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionObjectRayOriginKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetWorldRayDirectionKHR(const uint32_t *_instruction,
+                                          IdResultType *idResultType1,
+                                          IdResult *idResult2,
+                                          IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetWorldRayDirectionKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetWorldRayOriginKHR(const uint32_t *_instruction,
+                                       IdResultType *idResultType1,
+                                       IdResult *idResult2,
+                                       IdRef *rayQuery)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetWorldRayOriginKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionObjectToWorldKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionObjectToWorldKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
+}
+void ParseRayQueryGetIntersectionWorldToObjectKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection)
+{
+    spv::Op _op;
+    uint32_t _length;
+    GetInstructionOpAndLength(_instruction, &_op, &_length);
+    ASSERT(_op == spv::OpRayQueryGetIntersectionWorldToObjectKHR);
+    uint32_t _o    = 1;
+    *idResultType1 = IdResultType(_instruction[_o++]);
+    *idResult2     = IdResult(_instruction[_o++]);
+    *rayQuery      = IdRef(_instruction[_o++]);
+    *intersection  = IdRef(_instruction[_o++]);
 }
 
 }  // namespace spirv

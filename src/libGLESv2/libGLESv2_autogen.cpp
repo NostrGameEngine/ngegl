@@ -5004,6 +5004,20 @@ void GL_APIENTRY glTexStorageAttribs3DEXT(GLenum target,
 
 // GL_EXT_texture_type_2_10_10_10_REV
 
+// GL_EXT_texture_view
+void GL_APIENTRY glTextureViewEXT(GLuint texture,
+                                  GLenum target,
+                                  GLuint origtexture,
+                                  GLenum internalformat,
+                                  GLuint minlevel,
+                                  GLuint numlevels,
+                                  GLuint minlayer,
+                                  GLuint numlayers)
+{
+    return GL_TextureViewEXT(texture, target, origtexture, internalformat, minlevel, numlevels,
+                             minlayer, numlayers);
+}
+
 // GL_EXT_unpack_subimage
 
 // GL_IMG_texture_compression_pvrtc
@@ -5166,6 +5180,72 @@ void GL_APIENTRY glFramebufferParameteriMESA(GLenum target, GLenum pname, GLint 
 void GL_APIENTRY glGetFramebufferParameterivMESA(GLenum target, GLenum pname, GLint *params)
 {
     return GL_GetFramebufferParameterivMESA(target, pname, params);
+}
+
+// GL_NGE_ray_query
+void GL_APIENTRY glGenAccelerationStructures(GLsizei n, GLuint *structures)
+{
+    return GL_GenAccelerationStructures(n, structures);
+}
+
+void GL_APIENTRY glDeleteAccelerationStructures(GLsizei n, const GLuint *structures)
+{
+    return GL_DeleteAccelerationStructures(n, structures);
+}
+
+GLboolean GL_APIENTRY glIsAccelerationStructure(GLuint structure)
+{
+    return GL_IsAccelerationStructure(structure);
+}
+
+void GL_APIENTRY glBuildTriangleAccelerationStructure(GLuint structure,
+                                                      GLuint vertexBuffer,
+                                                      GLintptr vertexOffset,
+                                                      GLsizei vertexStride,
+                                                      GLsizei vertexCount,
+                                                      GLuint indexBuffer,
+                                                      GLintptr indexOffset,
+                                                      GLenum indexType,
+                                                      GLsizei indexCount,
+                                                      GLbitfield flags)
+{
+    return GL_BuildTriangleAccelerationStructure(structure, vertexBuffer, vertexOffset,
+                                                 vertexStride, vertexCount, indexBuffer,
+                                                 indexOffset, indexType, indexCount, flags);
+}
+
+void GL_APIENTRY glBuildAabbAccelerationStructure(GLuint structure,
+                                                  GLuint buffer,
+                                                  GLintptr offset,
+                                                  GLsizei stride,
+                                                  GLsizei count,
+                                                  GLbitfield flags)
+{
+    return GL_BuildAabbAccelerationStructure(structure, buffer, offset, stride, count, flags);
+}
+
+void GL_APIENTRY glSetAccelerationStructureInstance(GLuint structure,
+                                                    GLuint instance,
+                                                    GLuint blas,
+                                                    const GLfloat *transform,
+                                                    GLuint customIndex,
+                                                    GLuint mask,
+                                                    GLbitfield flags)
+{
+    return GL_SetAccelerationStructureInstance(structure, instance, blas, transform, customIndex,
+                                               mask, flags);
+}
+
+void GL_APIENTRY glBuildTopLevelAccelerationStructure(GLuint structure,
+                                                      GLsizei instanceCount,
+                                                      GLbitfield flags)
+{
+    return GL_BuildTopLevelAccelerationStructure(structure, instanceCount, flags);
+}
+
+void GL_APIENTRY glBindAccelerationStructure(GLuint binding, GLuint structure)
+{
+    return GL_BindAccelerationStructure(binding, structure);
 }
 
 // GL_NV_fence
@@ -5845,6 +5925,20 @@ void GL_APIENTRY glTexStorage3DMultisampleOES(GLenum target,
 {
     return GL_TexStorage3DMultisampleOES(target, samples, internalformat, width, height, depth,
                                          fixedsamplelocations);
+}
+
+// GL_OES_texture_view
+void GL_APIENTRY glTextureViewOES(GLuint texture,
+                                  GLenum target,
+                                  GLuint origtexture,
+                                  GLenum internalformat,
+                                  GLuint minlevel,
+                                  GLuint numlevels,
+                                  GLuint minlayer,
+                                  GLuint numlayers)
+{
+    return GL_TextureViewOES(texture, target, origtexture, internalformat, minlevel, numlevels,
+                             minlayer, numlayers);
 }
 
 // GL_OES_vertex_array_object

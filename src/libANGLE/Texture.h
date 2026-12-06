@@ -25,6 +25,7 @@
 #include "libANGLE/Observer.h"
 #include "libANGLE/RefCountObject.h"
 #include "libANGLE/Stream.h"
+#include "libANGLE/TextureViewState.h"
 #include "libANGLE/angletypes.h"
 #include "libANGLE/formatutils.h"
 
@@ -198,6 +199,7 @@ class TextureState final : private angle::NonCopyable
 
     bool getImmutableFormat() const { return mImmutableFormat; }
     GLuint getImmutableLevels() const { return mImmutableLevels; }
+    const TextureViewState &getViewState() const { return mViewState; }
     bool anyLevelsDefinedAtOrAbove(GLuint level, GLuint maxLevel) const;
     bool isCompatibleWithLevelZero(GLint level,
                                    GLsizei width,
@@ -226,21 +228,22 @@ class TextureState final : private angle::NonCopyable
         return mEGLImageSourceAttributes;
     }
 
-    OwnerImageIndex toOwnerIndex(const ImageIndex &index) const
-    {
-        return mEGLImageSourceAttributes.toOwnerIndex(index);
-    }
+    bool isTextureView() const { return mViewOwnerType != TextureType::InvalidEnum; }
+    OwnerImageIndex toOwnerIndex(const ImageIndex &index) const;
     OwnerLevel toOwnerLevel(LevelIndex level) const
     {
-        return mEGLImageSourceAttributes.toOwnerLevel(level);
+        return isTextureView() ? OwnerLevel(mViewOwnerLevel + level.get())
+                               : mEGLImageSourceAttributes.toOwnerLevel(level);
     }
     OwnerLayer toOwnerLayer(LayerIndex layer) const
     {
-        return mEGLImageSourceAttributes.toOwnerLayer(layer);
+        return isTextureView() ? OwnerLayer(mViewOwnerLayer + layer.get())
+                               : mEGLImageSourceAttributes.toOwnerLayer(layer);
     }
     OwnerLayer toOwnerDepth(const Offset &offset) const
     {
-        return mEGLImageSourceAttributes.toOwnerDepth(offset);
+        return isTextureView() ? OwnerLayer(mViewOwnerLayer + offset.z)
+                               : mEGLImageSourceAttributes.toOwnerDepth(offset);
     }
 
   private:
@@ -302,6 +305,12 @@ class TextureState final : private angle::NonCopyable
 
     bool mImmutableFormat;
     GLuint mImmutableLevels;
+    TextureViewState mViewState;
+    // Owner coordinates may differ from the public view parameters when the
+    // source itself refers to an EGL image or another view.
+    TextureType mViewOwnerType = TextureType::InvalidEnum;
+    GLuint mViewOwnerLevel = 0;
+    GLuint mViewOwnerLayer = 0;
 
     // From GL_ANGLE_texture_usage
     GLenum mUsage;
@@ -612,6 +621,14 @@ class Texture final : public RefCountObject<TextureID>,
                                  Texture *source);
     angle::Result copyCompressedTexture(Context *context, const Texture *source);
 
+    angle::Result setTextureView(Context *context,
+                                 Texture *source,
+                                 GLenum internalFormat,
+                                 GLuint minLevel,
+                                 GLuint numLevels,
+                                 GLuint minLayer,
+                                 GLuint numLayers);
+
     angle::Result setStorage(Context *context,
                              TextureType type,
                              GLsizei levels,
@@ -903,6 +920,8 @@ inline bool operator==(const TextureState &a, const TextureState &b)
     return a.mSwizzleState == b.mSwizzleState && a.mSamplerState == b.mSamplerState &&
            a.mBaseLevel == b.mBaseLevel && a.mMaxLevel == b.mMaxLevel &&
            a.mImmutableFormat == b.mImmutableFormat && a.mImmutableLevels == b.mImmutableLevels &&
+           a.mViewState == b.mViewState && a.mViewOwnerType == b.mViewOwnerType &&
+           a.mViewOwnerLevel == b.mViewOwnerLevel && a.mViewOwnerLayer == b.mViewOwnerLayer &&
            a.mUsage == b.mUsage;
 }
 

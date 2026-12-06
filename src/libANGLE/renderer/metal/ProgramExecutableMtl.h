@@ -96,6 +96,7 @@ struct ProgramShaderObjVariantMtl
     // UBO's argument buffer encoder. Used when number of UBOs used exceeds number of allowed
     // discrete slots, and thus needs to encode all into one argument buffer.
     ProgramArgumentBufferEncoderMtl uboArgBufferEncoder;
+    ProgramArgumentBufferEncoderMtl accelerationStructureEncoder;
 
     // Store reference to the TranslatedShaderInfo to easy querying mapped textures/UBO/XFB
     // bindings.
@@ -270,6 +271,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result encodeGraphicsStorageBuffers(const gl::Context *glContext,
                                                gl::ShaderType stage,
                                                mtl::RenderCommandEncoder *encoder);
+    angle::Result encodeAccelerationStructures(ContextMtl *context, gl::ShaderType stage,
+        mtl::RenderCommandEncoder *render, mtl::ComputeCommandEncoder *compute);
     angle::Result updateUniformBuffers(ContextMtl *context,
                                        mtl::RenderCommandEncoder *cmdEncoder,
                                        const mtl::RenderPipelineDesc &pipelineDesc,
@@ -299,6 +302,7 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
 
     // Translated metal shaders:
     gl::ShaderMap<mtl::TranslatedShaderInfo> mMslShaderTranslateInfo;
+    ProgramArgumentBufferEncoderMtl mComputeAccelerationStructureEncoder;
     angle::ObjCPtr<id<MTLFunction>> mComputeFunction;
     angle::ObjCPtr<id<MTLComputePipelineState>> mComputePipeline;
 

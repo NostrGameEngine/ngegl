@@ -227,6 +227,8 @@ void InitBuiltInResources(ShBuiltInResources *resources)
     resources->OES_texture_3D                                 = 0;
     resources->ANGLE_shader_pixel_local_storage               = 0;
     resources->ANGLE_texture_multisample                      = 0;
+    resources->NGE_ray_query = 0;
+    resources->MaxAccelerationStructureBindingsNGE = 4;
     resources->ANGLE_multi_draw                               = 0;
     resources->ANGLE_base_vertex_base_instance                = 0;
     resources->ANGLE_base_vertex_base_instance_shader_builtin = 0;

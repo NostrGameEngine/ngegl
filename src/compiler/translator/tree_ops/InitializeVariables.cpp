@@ -313,6 +313,13 @@ class InitializeLocalsTraverser final : public TIntermTraverser
                     continue;
                 }
 
+                // Native traversal state has no zero value and cannot be copied. Its
+                // contents are established by rayQueryInitializeEXT in the shader.
+                if (symbol->getBasicType() == EbtRayQueryNGE)
+                {
+                    continue;
+                }
+
                 // Arrays may need to be initialized one element at a time, since ESSL 1.00 does not
                 // support array constructors or assigning arrays.
                 bool arrayConstructorUnavailable =

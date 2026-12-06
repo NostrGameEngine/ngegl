@@ -69,6 +69,8 @@ const char *GetCommandString(CommandID id)
             return "ClearColorImage";
         case CommandID::ClearDepthStencilImage:
             return "ClearDepthStencilImage";
+        case CommandID::BuildAccelerationStructure:
+            return "BuildAccelerationStructure";
         case CommandID::CopyBuffer:
             return "CopyBuffer";
         case CommandID::CopyBufferToImage:
@@ -475,6 +477,15 @@ void SecondaryCommandBuffer::executeCommands(PrimaryCommandBuffer *primary)
                         getParamPtr<ClearDepthStencilImageParams>(currentCommand);
                     vkCmdClearDepthStencilImage(cmdBuffer, params->image, params->imageLayout,
                                                 &params->depthStencil, 1, &params->range);
+                    break;
+                }
+                case CommandID::BuildAccelerationStructure:
+                {
+                    const auto *params = getParamPtr<BuildAccelerationStructureParams>(currentCommand);
+                    auto info = params->info;
+                    info.pGeometries = &params->geometry;
+                    const VkAccelerationStructureBuildRangeInfoKHR *range = &params->range;
+                    params->build(cmdBuffer, 1, &info, &range);
                     break;
                 }
                 case CommandID::CopyBuffer:

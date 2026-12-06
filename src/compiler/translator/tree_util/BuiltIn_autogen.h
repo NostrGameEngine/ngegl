@@ -2845,255 +2845,330 @@ class BuiltInId
     static constexpr const TSymbolUniqueId saturate_Float2                  = TSymbolUniqueId(1807);
     static constexpr const TSymbolUniqueId saturate_Float3                  = TSymbolUniqueId(1808);
     static constexpr const TSymbolUniqueId saturate_Float4                  = TSymbolUniqueId(1809);
-    static constexpr const TSymbolUniqueId gl_DepthRangeParameters          = TSymbolUniqueId(1810);
-    static constexpr const TSymbolUniqueId gl_DepthRange                    = TSymbolUniqueId(1811);
-    static constexpr const TSymbolUniqueId gl_NumSamples                    = TSymbolUniqueId(1812);
-    static constexpr const TSymbolUniqueId gl_NumSamplesES3_2               = TSymbolUniqueId(1813);
-    static constexpr const TSymbolUniqueId gl_MaxVertexAttribs              = TSymbolUniqueId(1814);
-    static constexpr const TSymbolUniqueId gl_MaxVertexUniformVectors       = TSymbolUniqueId(1815);
-    static constexpr const TSymbolUniqueId gl_MaxVertexTextureImageUnits    = TSymbolUniqueId(1816);
-    static constexpr const TSymbolUniqueId gl_MaxCombinedTextureImageUnits  = TSymbolUniqueId(1817);
-    static constexpr const TSymbolUniqueId gl_MaxTextureImageUnits          = TSymbolUniqueId(1818);
-    static constexpr const TSymbolUniqueId gl_MaxFragmentUniformVectors     = TSymbolUniqueId(1819);
-    static constexpr const TSymbolUniqueId gl_MaxVaryingVectors             = TSymbolUniqueId(1820);
-    static constexpr const TSymbolUniqueId gl_MaxDrawBuffers                = TSymbolUniqueId(1821);
-    static constexpr const TSymbolUniqueId gl_MaxDualSourceDrawBuffersEXT   = TSymbolUniqueId(1822);
-    static constexpr const TSymbolUniqueId gl_MaxVertexOutputVectors        = TSymbolUniqueId(1823);
-    static constexpr const TSymbolUniqueId gl_MaxFragmentInputVectors       = TSymbolUniqueId(1824);
-    static constexpr const TSymbolUniqueId gl_MinProgramTexelOffset         = TSymbolUniqueId(1825);
-    static constexpr const TSymbolUniqueId gl_MaxProgramTexelOffset         = TSymbolUniqueId(1826);
-    static constexpr const TSymbolUniqueId gl_MaxImageUnits                 = TSymbolUniqueId(1827);
-    static constexpr const TSymbolUniqueId gl_MaxVertexImageUniforms        = TSymbolUniqueId(1828);
-    static constexpr const TSymbolUniqueId gl_MaxFragmentImageUniforms      = TSymbolUniqueId(1829);
-    static constexpr const TSymbolUniqueId gl_MaxComputeImageUniforms       = TSymbolUniqueId(1830);
-    static constexpr const TSymbolUniqueId gl_MaxCombinedImageUniforms      = TSymbolUniqueId(1831);
+    static constexpr const TSymbolUniqueId
+        rayQueryInitializeEXT_RayQueryNGE1_AccelerationStructureNGE1_UInt1_UInt1_Float3_Float1_Float3_Float1 =
+            TSymbolUniqueId(1810);
+    static constexpr const TSymbolUniqueId pt_io_01N                       = TSymbolUniqueId(1811);
+    static constexpr const TSymbolUniqueId pt01M                           = TSymbolUniqueId(1812);
+    static constexpr const TSymbolUniqueId rayQueryProceedEXT_RayQueryNGE1 = TSymbolUniqueId(1813);
+    static constexpr const TSymbolUniqueId rayQueryConfirmIntersectionEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1814);
+    static constexpr const TSymbolUniqueId rayQueryTerminateEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1815);
+    static constexpr const TSymbolUniqueId rayQueryGenerateIntersectionEXT_RayQueryNGE1_Float1 =
+        TSymbolUniqueId(1816);
+    static constexpr const TSymbolUniqueId rayQueryGetRayTMinEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1817);
+    static constexpr const TSymbolUniqueId pt01N = TSymbolUniqueId(1818);
+    static constexpr const TSymbolUniqueId rayQueryGetRayFlagsEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1819);
+    static constexpr const TSymbolUniqueId rayQueryGetWorldRayOriginEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1820);
+    static constexpr const TSymbolUniqueId rayQueryGetWorldRayDirectionEXT_RayQueryNGE1 =
+        TSymbolUniqueId(1821);
+    static constexpr const TSymbolUniqueId rayQueryGetIntersectionTypeEXT_RayQueryNGE1_Bool1 =
+        TSymbolUniqueId(1822);
+    static constexpr const TSymbolUniqueId rayQueryGetIntersectionTEXT_RayQueryNGE1_Bool1 =
+        TSymbolUniqueId(1823);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionInstanceCustomIndexEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1824);
+    static constexpr const TSymbolUniqueId rayQueryGetIntersectionInstanceIdEXT_RayQueryNGE1_Bool1 =
+        TSymbolUniqueId(1825);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_RayQueryNGE1_Bool1 =
+            TSymbolUniqueId(1826);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionGeometryIndexEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1827);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionPrimitiveIndexEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1828);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionBarycentricsEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1829);
+    static constexpr const TSymbolUniqueId rayQueryGetIntersectionFrontFaceEXT_RayQueryNGE1_Bool1 =
+        TSymbolUniqueId(1830);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionObjectRayOriginEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1831);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionObjectRayDirectionEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1832);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionObjectToWorldEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1833);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionWorldToObjectEXT_RayQueryNGE1_Bool1 = TSymbolUniqueId(1834);
+    static constexpr const TSymbolUniqueId
+        rayQueryGetIntersectionCandidateAABBOpaqueEXT_RayQueryNGE1         = TSymbolUniqueId(1835);
+    static constexpr const TSymbolUniqueId gl_DepthRangeParameters         = TSymbolUniqueId(1836);
+    static constexpr const TSymbolUniqueId gl_DepthRange                   = TSymbolUniqueId(1837);
+    static constexpr const TSymbolUniqueId gl_NumSamples                   = TSymbolUniqueId(1838);
+    static constexpr const TSymbolUniqueId gl_NumSamplesES3_2              = TSymbolUniqueId(1839);
+    static constexpr const TSymbolUniqueId gl_MaxVertexAttribs             = TSymbolUniqueId(1840);
+    static constexpr const TSymbolUniqueId gl_MaxVertexUniformVectors      = TSymbolUniqueId(1841);
+    static constexpr const TSymbolUniqueId gl_MaxVertexTextureImageUnits   = TSymbolUniqueId(1842);
+    static constexpr const TSymbolUniqueId gl_MaxCombinedTextureImageUnits = TSymbolUniqueId(1843);
+    static constexpr const TSymbolUniqueId gl_MaxTextureImageUnits         = TSymbolUniqueId(1844);
+    static constexpr const TSymbolUniqueId gl_MaxFragmentUniformVectors    = TSymbolUniqueId(1845);
+    static constexpr const TSymbolUniqueId gl_MaxVaryingVectors            = TSymbolUniqueId(1846);
+    static constexpr const TSymbolUniqueId gl_MaxDrawBuffers               = TSymbolUniqueId(1847);
+    static constexpr const TSymbolUniqueId gl_MaxDualSourceDrawBuffersEXT  = TSymbolUniqueId(1848);
+    static constexpr const TSymbolUniqueId gl_MaxVertexOutputVectors       = TSymbolUniqueId(1849);
+    static constexpr const TSymbolUniqueId gl_MaxFragmentInputVectors      = TSymbolUniqueId(1850);
+    static constexpr const TSymbolUniqueId gl_MinProgramTexelOffset        = TSymbolUniqueId(1851);
+    static constexpr const TSymbolUniqueId gl_MaxProgramTexelOffset        = TSymbolUniqueId(1852);
+    static constexpr const TSymbolUniqueId gl_MaxImageUnits                = TSymbolUniqueId(1853);
+    static constexpr const TSymbolUniqueId gl_MaxVertexImageUniforms       = TSymbolUniqueId(1854);
+    static constexpr const TSymbolUniqueId gl_MaxFragmentImageUniforms     = TSymbolUniqueId(1855);
+    static constexpr const TSymbolUniqueId gl_MaxComputeImageUniforms      = TSymbolUniqueId(1856);
+    static constexpr const TSymbolUniqueId gl_MaxCombinedImageUniforms     = TSymbolUniqueId(1857);
     static constexpr const TSymbolUniqueId gl_MaxCombinedShaderOutputResources =
-        TSymbolUniqueId(1832);
-    static constexpr const TSymbolUniqueId gl_MaxComputeWorkGroupCount    = TSymbolUniqueId(1833);
-    static constexpr const TSymbolUniqueId gl_MaxComputeWorkGroupSize     = TSymbolUniqueId(1834);
-    static constexpr const TSymbolUniqueId gl_MaxComputeUniformComponents = TSymbolUniqueId(1835);
-    static constexpr const TSymbolUniqueId gl_MaxComputeTextureImageUnits = TSymbolUniqueId(1836);
-    static constexpr const TSymbolUniqueId gl_MaxComputeAtomicCounters    = TSymbolUniqueId(1837);
-    static constexpr const TSymbolUniqueId gl_MaxComputeAtomicCounterBuffers =
-        TSymbolUniqueId(1838);
-    static constexpr const TSymbolUniqueId gl_MaxVertexAtomicCounters       = TSymbolUniqueId(1839);
-    static constexpr const TSymbolUniqueId gl_MaxFragmentAtomicCounters     = TSymbolUniqueId(1840);
-    static constexpr const TSymbolUniqueId gl_MaxCombinedAtomicCounters     = TSymbolUniqueId(1841);
-    static constexpr const TSymbolUniqueId gl_MaxAtomicCounterBindings      = TSymbolUniqueId(1842);
-    static constexpr const TSymbolUniqueId gl_MaxVertexAtomicCounterBuffers = TSymbolUniqueId(1843);
-    static constexpr const TSymbolUniqueId gl_MaxFragmentAtomicCounterBuffers =
-        TSymbolUniqueId(1844);
-    static constexpr const TSymbolUniqueId gl_MaxCombinedAtomicCounterBuffers =
-        TSymbolUniqueId(1845);
-    static constexpr const TSymbolUniqueId gl_MaxAtomicCounterBufferSize = TSymbolUniqueId(1846);
-    static constexpr const TSymbolUniqueId gl_ShadingRateFlag2VerticalPixelsEXT =
-        TSymbolUniqueId(1847);
-    static constexpr const TSymbolUniqueId gl_ShadingRateFlag4VerticalPixelsEXT =
-        TSymbolUniqueId(1848);
-    static constexpr const TSymbolUniqueId gl_ShadingRateFlag2HorizontalPixelsEXT =
-        TSymbolUniqueId(1849);
-    static constexpr const TSymbolUniqueId gl_ShadingRateFlag4HorizontalPixelsEXT =
-        TSymbolUniqueId(1850);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryInputComponents = TSymbolUniqueId(1851);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryInputComponentsES3_2 =
-        TSymbolUniqueId(1852);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputComponents = TSymbolUniqueId(1853);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputComponentsES3_2 =
-        TSymbolUniqueId(1854);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryImageUniforms      = TSymbolUniqueId(1855);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryImageUniformsES3_2 = TSymbolUniqueId(1856);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryTextureImageUnits  = TSymbolUniqueId(1857);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryTextureImageUnitsES3_2 =
         TSymbolUniqueId(1858);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputVertices = TSymbolUniqueId(1859);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputVerticesES3_2 =
-        TSymbolUniqueId(1860);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryTotalOutputComponents =
-        TSymbolUniqueId(1861);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryTotalOutputComponentsES3_2 =
-        TSymbolUniqueId(1862);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryUniformComponents = TSymbolUniqueId(1863);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryUniformComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxComputeWorkGroupCount    = TSymbolUniqueId(1859);
+    static constexpr const TSymbolUniqueId gl_MaxComputeWorkGroupSize     = TSymbolUniqueId(1860);
+    static constexpr const TSymbolUniqueId gl_MaxComputeUniformComponents = TSymbolUniqueId(1861);
+    static constexpr const TSymbolUniqueId gl_MaxComputeTextureImageUnits = TSymbolUniqueId(1862);
+    static constexpr const TSymbolUniqueId gl_MaxComputeAtomicCounters    = TSymbolUniqueId(1863);
+    static constexpr const TSymbolUniqueId gl_MaxComputeAtomicCounterBuffers =
         TSymbolUniqueId(1864);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounters = TSymbolUniqueId(1865);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCountersES3_2 =
-        TSymbolUniqueId(1866);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounterBuffers =
-        TSymbolUniqueId(1867);
-    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounterBuffersES3_2 =
-        TSymbolUniqueId(1868);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlInputComponents = TSymbolUniqueId(1869);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlInputComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxVertexAtomicCounters       = TSymbolUniqueId(1865);
+    static constexpr const TSymbolUniqueId gl_MaxFragmentAtomicCounters     = TSymbolUniqueId(1866);
+    static constexpr const TSymbolUniqueId gl_MaxCombinedAtomicCounters     = TSymbolUniqueId(1867);
+    static constexpr const TSymbolUniqueId gl_MaxAtomicCounterBindings      = TSymbolUniqueId(1868);
+    static constexpr const TSymbolUniqueId gl_MaxVertexAtomicCounterBuffers = TSymbolUniqueId(1869);
+    static constexpr const TSymbolUniqueId gl_MaxFragmentAtomicCounterBuffers =
         TSymbolUniqueId(1870);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlOutputComponents =
+    static constexpr const TSymbolUniqueId gl_MaxCombinedAtomicCounterBuffers =
         TSymbolUniqueId(1871);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlOutputComponentsES3_2 =
-        TSymbolUniqueId(1872);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlTextureImageUnits =
+    static constexpr const TSymbolUniqueId gl_MaxAtomicCounterBufferSize = TSymbolUniqueId(1872);
+    static constexpr const TSymbolUniqueId gl_ShadingRateFlag2VerticalPixelsEXT =
         TSymbolUniqueId(1873);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlTextureImageUnitsES3_2 =
+    static constexpr const TSymbolUniqueId gl_ShadingRateFlag4VerticalPixelsEXT =
         TSymbolUniqueId(1874);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlUniformComponents =
+    static constexpr const TSymbolUniqueId gl_ShadingRateFlag2HorizontalPixelsEXT =
         TSymbolUniqueId(1875);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlUniformComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_ShadingRateFlag4HorizontalPixelsEXT =
         TSymbolUniqueId(1876);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlTotalOutputComponents =
-        TSymbolUniqueId(1877);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlTotalOutputComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryInputComponents = TSymbolUniqueId(1877);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryInputComponentsES3_2 =
         TSymbolUniqueId(1878);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlImageUniforms = TSymbolUniqueId(1879);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlImageUniformsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputComponents = TSymbolUniqueId(1879);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputComponentsES3_2 =
         TSymbolUniqueId(1880);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounters = TSymbolUniqueId(1881);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCountersES3_2 =
-        TSymbolUniqueId(1882);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounterBuffers =
-        TSymbolUniqueId(1883);
-    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounterBuffersES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryImageUniforms      = TSymbolUniqueId(1881);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryImageUniformsES3_2 = TSymbolUniqueId(1882);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryTextureImageUnits  = TSymbolUniqueId(1883);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryTextureImageUnitsES3_2 =
         TSymbolUniqueId(1884);
-    static constexpr const TSymbolUniqueId gl_MaxTessPatchComponents      = TSymbolUniqueId(1885);
-    static constexpr const TSymbolUniqueId gl_MaxTessPatchComponentsES3_2 = TSymbolUniqueId(1886);
-    static constexpr const TSymbolUniqueId gl_MaxPatchVertices            = TSymbolUniqueId(1887);
-    static constexpr const TSymbolUniqueId gl_MaxPatchVerticesES3_2       = TSymbolUniqueId(1888);
-    static constexpr const TSymbolUniqueId gl_MaxTessGenLevel             = TSymbolUniqueId(1889);
-    static constexpr const TSymbolUniqueId gl_MaxTessGenLevelES3_2        = TSymbolUniqueId(1890);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationInputComponents =
-        TSymbolUniqueId(1891);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationInputComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputVertices = TSymbolUniqueId(1885);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryOutputVerticesES3_2 =
+        TSymbolUniqueId(1886);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryTotalOutputComponents =
+        TSymbolUniqueId(1887);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryTotalOutputComponentsES3_2 =
+        TSymbolUniqueId(1888);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryUniformComponents = TSymbolUniqueId(1889);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryUniformComponentsES3_2 =
+        TSymbolUniqueId(1890);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounters = TSymbolUniqueId(1891);
+    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCountersES3_2 =
         TSymbolUniqueId(1892);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationOutputComponents =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounterBuffers =
         TSymbolUniqueId(1893);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationOutputComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxGeometryAtomicCounterBuffersES3_2 =
         TSymbolUniqueId(1894);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationTextureImageUnits =
-        TSymbolUniqueId(1895);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationTextureImageUnitsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlInputComponents = TSymbolUniqueId(1895);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlInputComponentsES3_2 =
         TSymbolUniqueId(1896);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationUniformComponents =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlOutputComponents =
         TSymbolUniqueId(1897);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationUniformComponentsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlOutputComponentsES3_2 =
         TSymbolUniqueId(1898);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationImageUniforms =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlTextureImageUnits =
         TSymbolUniqueId(1899);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationImageUniformsES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlTextureImageUnitsES3_2 =
         TSymbolUniqueId(1900);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounters =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlUniformComponents =
         TSymbolUniqueId(1901);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCountersES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlUniformComponentsES3_2 =
         TSymbolUniqueId(1902);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounterBuffers =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlTotalOutputComponents =
         TSymbolUniqueId(1903);
-    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounterBuffersES3_2 =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlTotalOutputComponentsES3_2 =
         TSymbolUniqueId(1904);
-    static constexpr const TSymbolUniqueId gl_MaxSamples            = TSymbolUniqueId(1905);
-    static constexpr const TSymbolUniqueId gl_MaxSamplesES3_2       = TSymbolUniqueId(1906);
-    static constexpr const TSymbolUniqueId gl_MaxClipDistancesAPPLE = TSymbolUniqueId(1907);
-    static constexpr const TSymbolUniqueId gl_MaxClipDistances      = TSymbolUniqueId(1908);
-    static constexpr const TSymbolUniqueId gl_MaxCullDistances      = TSymbolUniqueId(1909);
-    static constexpr const TSymbolUniqueId gl_MaxCombinedClipAndCullDistances =
+    static constexpr const TSymbolUniqueId gl_MaxTessControlImageUniforms = TSymbolUniqueId(1905);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlImageUniformsES3_2 =
+        TSymbolUniqueId(1906);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounters = TSymbolUniqueId(1907);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCountersES3_2 =
+        TSymbolUniqueId(1908);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounterBuffers =
+        TSymbolUniqueId(1909);
+    static constexpr const TSymbolUniqueId gl_MaxTessControlAtomicCounterBuffersES3_2 =
         TSymbolUniqueId(1910);
-    static constexpr const TSymbolUniqueId gl_FragCoord                 = TSymbolUniqueId(1911);
-    static constexpr const TSymbolUniqueId gl_FrontFacing               = TSymbolUniqueId(1912);
-    static constexpr const TSymbolUniqueId gl_PointCoord                = TSymbolUniqueId(1913);
-    static constexpr const TSymbolUniqueId gl_FragColor                 = TSymbolUniqueId(1914);
-    static constexpr const TSymbolUniqueId gl_FragData                  = TSymbolUniqueId(1915);
-    static constexpr const TSymbolUniqueId gl_FragDepth                 = TSymbolUniqueId(1916);
-    static constexpr const TSymbolUniqueId gl_HelperInvocation          = TSymbolUniqueId(1917);
-    static constexpr const TSymbolUniqueId gl_FragCoord300              = TSymbolUniqueId(1918);
-    static constexpr const TSymbolUniqueId gl_SecondaryFragColorEXT     = TSymbolUniqueId(1919);
-    static constexpr const TSymbolUniqueId gl_SecondaryFragDataEXT      = TSymbolUniqueId(1920);
-    static constexpr const TSymbolUniqueId gl_FragDepthEXT              = TSymbolUniqueId(1921);
-    static constexpr const TSymbolUniqueId gl_LastFragData              = TSymbolUniqueId(1922);
-    static constexpr const TSymbolUniqueId gl_LastFragColorARM          = TSymbolUniqueId(1923);
-    static constexpr const TSymbolUniqueId gl_LastFragDepthARM          = TSymbolUniqueId(1924);
-    static constexpr const TSymbolUniqueId gl_LastFragStencilARM        = TSymbolUniqueId(1925);
-    static constexpr const TSymbolUniqueId gl_PrimitiveID               = TSymbolUniqueId(1926);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDES3_2          = TSymbolUniqueId(1927);
-    static constexpr const TSymbolUniqueId gl_Layer                     = TSymbolUniqueId(1928);
-    static constexpr const TSymbolUniqueId gl_LayerES3_2                = TSymbolUniqueId(1929);
-    static constexpr const TSymbolUniqueId gl_ShadingRateEXT            = TSymbolUniqueId(1930);
-    static constexpr const TSymbolUniqueId gl_SampleID                  = TSymbolUniqueId(1931);
-    static constexpr const TSymbolUniqueId gl_SampleIDES3_2             = TSymbolUniqueId(1932);
-    static constexpr const TSymbolUniqueId gl_SamplePosition            = TSymbolUniqueId(1933);
-    static constexpr const TSymbolUniqueId gl_SamplePositionES3_2       = TSymbolUniqueId(1934);
-    static constexpr const TSymbolUniqueId gl_SampleMaskIn              = TSymbolUniqueId(1935);
-    static constexpr const TSymbolUniqueId gl_SampleMaskInES3_2         = TSymbolUniqueId(1936);
-    static constexpr const TSymbolUniqueId gl_SampleMask                = TSymbolUniqueId(1937);
-    static constexpr const TSymbolUniqueId gl_SampleMaskES3_2           = TSymbolUniqueId(1938);
-    static constexpr const TSymbolUniqueId gl_Position                  = TSymbolUniqueId(1939);
-    static constexpr const TSymbolUniqueId gl_PointSize                 = TSymbolUniqueId(1940);
-    static constexpr const TSymbolUniqueId gl_InstanceID                = TSymbolUniqueId(1941);
-    static constexpr const TSymbolUniqueId gl_InstanceIndex             = TSymbolUniqueId(1942);
-    static constexpr const TSymbolUniqueId gl_VertexID                  = TSymbolUniqueId(1943);
-    static constexpr const TSymbolUniqueId gl_VertexIndex               = TSymbolUniqueId(1944);
-    static constexpr const TSymbolUniqueId gl_LayerVS                   = TSymbolUniqueId(1945);
-    static constexpr const TSymbolUniqueId gl_PointSize300              = TSymbolUniqueId(1946);
-    static constexpr const TSymbolUniqueId gl_DrawID                    = TSymbolUniqueId(1947);
-    static constexpr const TSymbolUniqueId gl_BaseVertex                = TSymbolUniqueId(1948);
-    static constexpr const TSymbolUniqueId gl_BaseInstance              = TSymbolUniqueId(1949);
-    static constexpr const TSymbolUniqueId gl_ClipDistanceAPPLE         = TSymbolUniqueId(1950);
-    static constexpr const TSymbolUniqueId gl_PrimitiveShadingRateEXT   = TSymbolUniqueId(1951);
-    static constexpr const TSymbolUniqueId gl_NumWorkGroups             = TSymbolUniqueId(1952);
-    static constexpr const TSymbolUniqueId gl_WorkGroupSize             = TSymbolUniqueId(1953);
-    static constexpr const TSymbolUniqueId gl_WorkGroupID               = TSymbolUniqueId(1954);
-    static constexpr const TSymbolUniqueId gl_LocalInvocationID         = TSymbolUniqueId(1955);
-    static constexpr const TSymbolUniqueId gl_GlobalInvocationID        = TSymbolUniqueId(1956);
-    static constexpr const TSymbolUniqueId gl_LocalInvocationIndex      = TSymbolUniqueId(1957);
-    static constexpr const TSymbolUniqueId gl_PositionGS                = TSymbolUniqueId(1958);
-    static constexpr const TSymbolUniqueId gl_PositionGSES3_2           = TSymbolUniqueId(1959);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDIn             = TSymbolUniqueId(1960);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDInES3_2        = TSymbolUniqueId(1961);
-    static constexpr const TSymbolUniqueId gl_InvocationID              = TSymbolUniqueId(1962);
-    static constexpr const TSymbolUniqueId gl_InvocationIDES3_2         = TSymbolUniqueId(1963);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDGS             = TSymbolUniqueId(1964);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDGSES3_2        = TSymbolUniqueId(1965);
-    static constexpr const TSymbolUniqueId gl_LayerGS                   = TSymbolUniqueId(1966);
-    static constexpr const TSymbolUniqueId gl_LayerGSES3_2              = TSymbolUniqueId(1967);
-    static constexpr const TSymbolUniqueId gl_PerVertex                 = TSymbolUniqueId(1968);
-    static constexpr const TSymbolUniqueId gl_PerVertexES3_2            = TSymbolUniqueId(1969);
-    static constexpr const TSymbolUniqueId gl_in                        = TSymbolUniqueId(1970);
-    static constexpr const TSymbolUniqueId gl_inES3_2                   = TSymbolUniqueId(1971);
-    static constexpr const TSymbolUniqueId gl_PrimitiveShadingRateEXTGS = TSymbolUniqueId(1972);
-    static constexpr const TSymbolUniqueId gl_PatchVerticesInTCS        = TSymbolUniqueId(1973);
-    static constexpr const TSymbolUniqueId gl_PatchVerticesInTCSES3_2   = TSymbolUniqueId(1974);
-    static constexpr const TSymbolUniqueId gl_InvocationIDTCS           = TSymbolUniqueId(1975);
-    static constexpr const TSymbolUniqueId gl_InvocationIDTCSES3_2      = TSymbolUniqueId(1976);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDTCS            = TSymbolUniqueId(1977);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDTCSES3_2       = TSymbolUniqueId(1978);
-    static constexpr const TSymbolUniqueId gl_TessLevelOuterTCS         = TSymbolUniqueId(1979);
-    static constexpr const TSymbolUniqueId gl_TessLevelOuterTCSES3_2    = TSymbolUniqueId(1980);
-    static constexpr const TSymbolUniqueId gl_TessLevelInnerTCS         = TSymbolUniqueId(1981);
-    static constexpr const TSymbolUniqueId gl_TessLevelInnerTCSES3_2    = TSymbolUniqueId(1982);
-    static constexpr const TSymbolUniqueId gl_PerVertexTCS              = TSymbolUniqueId(1983);
-    static constexpr const TSymbolUniqueId gl_PerVertexTCSES3_2         = TSymbolUniqueId(1984);
-    static constexpr const TSymbolUniqueId gl_inTCS                     = TSymbolUniqueId(1985);
-    static constexpr const TSymbolUniqueId gl_inTCSES3_2                = TSymbolUniqueId(1986);
-    static constexpr const TSymbolUniqueId gl_outTCS                    = TSymbolUniqueId(1987);
-    static constexpr const TSymbolUniqueId gl_outTCSES3_2               = TSymbolUniqueId(1988);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxTCS            = TSymbolUniqueId(1989);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxTCSES3_2       = TSymbolUniqueId(1990);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxEXTTCS         = TSymbolUniqueId(1991);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxEXTTCSES3_2    = TSymbolUniqueId(1992);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxOESTCS         = TSymbolUniqueId(1993);
-    static constexpr const TSymbolUniqueId gl_BoundingBoxOESTCSES3_2    = TSymbolUniqueId(1994);
-    static constexpr const TSymbolUniqueId gl_PositionTES               = TSymbolUniqueId(1995);
-    static constexpr const TSymbolUniqueId gl_PositionTESES3_2          = TSymbolUniqueId(1996);
-    static constexpr const TSymbolUniqueId gl_PatchVerticesInTES        = TSymbolUniqueId(1997);
-    static constexpr const TSymbolUniqueId gl_PatchVerticesInTESES3_2   = TSymbolUniqueId(1998);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDTES            = TSymbolUniqueId(1999);
-    static constexpr const TSymbolUniqueId gl_PrimitiveIDTESES3_2       = TSymbolUniqueId(2000);
-    static constexpr const TSymbolUniqueId gl_TessCoord                 = TSymbolUniqueId(2001);
-    static constexpr const TSymbolUniqueId gl_TessLevelOuterTES         = TSymbolUniqueId(2002);
-    static constexpr const TSymbolUniqueId gl_TessLevelOuterTESES3_2    = TSymbolUniqueId(2003);
-    static constexpr const TSymbolUniqueId gl_TessLevelInnerTES         = TSymbolUniqueId(2004);
-    static constexpr const TSymbolUniqueId gl_TessLevelInnerTESES3_2    = TSymbolUniqueId(2005);
-    static constexpr const TSymbolUniqueId gl_PerVertexTES              = TSymbolUniqueId(2006);
-    static constexpr const TSymbolUniqueId gl_PerVertexTESES3_2         = TSymbolUniqueId(2007);
-    static constexpr const TSymbolUniqueId gl_inTES                     = TSymbolUniqueId(2008);
-    static constexpr const TSymbolUniqueId gl_inTESES3_2                = TSymbolUniqueId(2009);
-    static constexpr const TSymbolUniqueId gl_ViewID_OVR                = TSymbolUniqueId(2010);
-    static constexpr const TSymbolUniqueId gl_ClipDistance              = TSymbolUniqueId(2011);
-    static constexpr const TSymbolUniqueId gl_CullDistance              = TSymbolUniqueId(2012);
+    static constexpr const TSymbolUniqueId gl_MaxTessPatchComponents      = TSymbolUniqueId(1911);
+    static constexpr const TSymbolUniqueId gl_MaxTessPatchComponentsES3_2 = TSymbolUniqueId(1912);
+    static constexpr const TSymbolUniqueId gl_MaxPatchVertices            = TSymbolUniqueId(1913);
+    static constexpr const TSymbolUniqueId gl_MaxPatchVerticesES3_2       = TSymbolUniqueId(1914);
+    static constexpr const TSymbolUniqueId gl_MaxTessGenLevel             = TSymbolUniqueId(1915);
+    static constexpr const TSymbolUniqueId gl_MaxTessGenLevelES3_2        = TSymbolUniqueId(1916);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationInputComponents =
+        TSymbolUniqueId(1917);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationInputComponentsES3_2 =
+        TSymbolUniqueId(1918);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationOutputComponents =
+        TSymbolUniqueId(1919);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationOutputComponentsES3_2 =
+        TSymbolUniqueId(1920);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationTextureImageUnits =
+        TSymbolUniqueId(1921);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationTextureImageUnitsES3_2 =
+        TSymbolUniqueId(1922);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationUniformComponents =
+        TSymbolUniqueId(1923);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationUniformComponentsES3_2 =
+        TSymbolUniqueId(1924);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationImageUniforms =
+        TSymbolUniqueId(1925);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationImageUniformsES3_2 =
+        TSymbolUniqueId(1926);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounters =
+        TSymbolUniqueId(1927);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCountersES3_2 =
+        TSymbolUniqueId(1928);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounterBuffers =
+        TSymbolUniqueId(1929);
+    static constexpr const TSymbolUniqueId gl_MaxTessEvaluationAtomicCounterBuffersES3_2 =
+        TSymbolUniqueId(1930);
+    static constexpr const TSymbolUniqueId gl_MaxSamples            = TSymbolUniqueId(1931);
+    static constexpr const TSymbolUniqueId gl_MaxSamplesES3_2       = TSymbolUniqueId(1932);
+    static constexpr const TSymbolUniqueId gl_MaxClipDistancesAPPLE = TSymbolUniqueId(1933);
+    static constexpr const TSymbolUniqueId gl_MaxClipDistances      = TSymbolUniqueId(1934);
+    static constexpr const TSymbolUniqueId gl_MaxCullDistances      = TSymbolUniqueId(1935);
+    static constexpr const TSymbolUniqueId gl_MaxCombinedClipAndCullDistances =
+        TSymbolUniqueId(1936);
+    static constexpr const TSymbolUniqueId gl_FragCoord                 = TSymbolUniqueId(1937);
+    static constexpr const TSymbolUniqueId gl_FrontFacing               = TSymbolUniqueId(1938);
+    static constexpr const TSymbolUniqueId gl_PointCoord                = TSymbolUniqueId(1939);
+    static constexpr const TSymbolUniqueId gl_FragColor                 = TSymbolUniqueId(1940);
+    static constexpr const TSymbolUniqueId gl_FragData                  = TSymbolUniqueId(1941);
+    static constexpr const TSymbolUniqueId gl_FragDepth                 = TSymbolUniqueId(1942);
+    static constexpr const TSymbolUniqueId gl_HelperInvocation          = TSymbolUniqueId(1943);
+    static constexpr const TSymbolUniqueId gl_FragCoord300              = TSymbolUniqueId(1944);
+    static constexpr const TSymbolUniqueId gl_SecondaryFragColorEXT     = TSymbolUniqueId(1945);
+    static constexpr const TSymbolUniqueId gl_SecondaryFragDataEXT      = TSymbolUniqueId(1946);
+    static constexpr const TSymbolUniqueId gl_FragDepthEXT              = TSymbolUniqueId(1947);
+    static constexpr const TSymbolUniqueId gl_LastFragData              = TSymbolUniqueId(1948);
+    static constexpr const TSymbolUniqueId gl_LastFragColorARM          = TSymbolUniqueId(1949);
+    static constexpr const TSymbolUniqueId gl_LastFragDepthARM          = TSymbolUniqueId(1950);
+    static constexpr const TSymbolUniqueId gl_LastFragStencilARM        = TSymbolUniqueId(1951);
+    static constexpr const TSymbolUniqueId gl_PrimitiveID               = TSymbolUniqueId(1952);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDES3_2          = TSymbolUniqueId(1953);
+    static constexpr const TSymbolUniqueId gl_Layer                     = TSymbolUniqueId(1954);
+    static constexpr const TSymbolUniqueId gl_LayerES3_2                = TSymbolUniqueId(1955);
+    static constexpr const TSymbolUniqueId gl_ShadingRateEXT            = TSymbolUniqueId(1956);
+    static constexpr const TSymbolUniqueId gl_SampleID                  = TSymbolUniqueId(1957);
+    static constexpr const TSymbolUniqueId gl_SampleIDES3_2             = TSymbolUniqueId(1958);
+    static constexpr const TSymbolUniqueId gl_SamplePosition            = TSymbolUniqueId(1959);
+    static constexpr const TSymbolUniqueId gl_SamplePositionES3_2       = TSymbolUniqueId(1960);
+    static constexpr const TSymbolUniqueId gl_SampleMaskIn              = TSymbolUniqueId(1961);
+    static constexpr const TSymbolUniqueId gl_SampleMaskInES3_2         = TSymbolUniqueId(1962);
+    static constexpr const TSymbolUniqueId gl_SampleMask                = TSymbolUniqueId(1963);
+    static constexpr const TSymbolUniqueId gl_SampleMaskES3_2           = TSymbolUniqueId(1964);
+    static constexpr const TSymbolUniqueId gl_Position                  = TSymbolUniqueId(1965);
+    static constexpr const TSymbolUniqueId gl_PointSize                 = TSymbolUniqueId(1966);
+    static constexpr const TSymbolUniqueId gl_InstanceID                = TSymbolUniqueId(1967);
+    static constexpr const TSymbolUniqueId gl_InstanceIndex             = TSymbolUniqueId(1968);
+    static constexpr const TSymbolUniqueId gl_VertexID                  = TSymbolUniqueId(1969);
+    static constexpr const TSymbolUniqueId gl_VertexIndex               = TSymbolUniqueId(1970);
+    static constexpr const TSymbolUniqueId gl_LayerVS                   = TSymbolUniqueId(1971);
+    static constexpr const TSymbolUniqueId gl_PointSize300              = TSymbolUniqueId(1972);
+    static constexpr const TSymbolUniqueId gl_DrawID                    = TSymbolUniqueId(1973);
+    static constexpr const TSymbolUniqueId gl_BaseVertex                = TSymbolUniqueId(1974);
+    static constexpr const TSymbolUniqueId gl_BaseInstance              = TSymbolUniqueId(1975);
+    static constexpr const TSymbolUniqueId gl_ClipDistanceAPPLE         = TSymbolUniqueId(1976);
+    static constexpr const TSymbolUniqueId gl_PrimitiveShadingRateEXT   = TSymbolUniqueId(1977);
+    static constexpr const TSymbolUniqueId gl_NumWorkGroups             = TSymbolUniqueId(1978);
+    static constexpr const TSymbolUniqueId gl_WorkGroupSize             = TSymbolUniqueId(1979);
+    static constexpr const TSymbolUniqueId gl_WorkGroupID               = TSymbolUniqueId(1980);
+    static constexpr const TSymbolUniqueId gl_LocalInvocationID         = TSymbolUniqueId(1981);
+    static constexpr const TSymbolUniqueId gl_GlobalInvocationID        = TSymbolUniqueId(1982);
+    static constexpr const TSymbolUniqueId gl_LocalInvocationIndex      = TSymbolUniqueId(1983);
+    static constexpr const TSymbolUniqueId gl_PositionGS                = TSymbolUniqueId(1984);
+    static constexpr const TSymbolUniqueId gl_PositionGSES3_2           = TSymbolUniqueId(1985);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDIn             = TSymbolUniqueId(1986);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDInES3_2        = TSymbolUniqueId(1987);
+    static constexpr const TSymbolUniqueId gl_InvocationID              = TSymbolUniqueId(1988);
+    static constexpr const TSymbolUniqueId gl_InvocationIDES3_2         = TSymbolUniqueId(1989);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDGS             = TSymbolUniqueId(1990);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDGSES3_2        = TSymbolUniqueId(1991);
+    static constexpr const TSymbolUniqueId gl_LayerGS                   = TSymbolUniqueId(1992);
+    static constexpr const TSymbolUniqueId gl_LayerGSES3_2              = TSymbolUniqueId(1993);
+    static constexpr const TSymbolUniqueId gl_PerVertex                 = TSymbolUniqueId(1994);
+    static constexpr const TSymbolUniqueId gl_PerVertexES3_2            = TSymbolUniqueId(1995);
+    static constexpr const TSymbolUniqueId gl_in                        = TSymbolUniqueId(1996);
+    static constexpr const TSymbolUniqueId gl_inES3_2                   = TSymbolUniqueId(1997);
+    static constexpr const TSymbolUniqueId gl_PrimitiveShadingRateEXTGS = TSymbolUniqueId(1998);
+    static constexpr const TSymbolUniqueId gl_PatchVerticesInTCS        = TSymbolUniqueId(1999);
+    static constexpr const TSymbolUniqueId gl_PatchVerticesInTCSES3_2   = TSymbolUniqueId(2000);
+    static constexpr const TSymbolUniqueId gl_InvocationIDTCS           = TSymbolUniqueId(2001);
+    static constexpr const TSymbolUniqueId gl_InvocationIDTCSES3_2      = TSymbolUniqueId(2002);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDTCS            = TSymbolUniqueId(2003);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDTCSES3_2       = TSymbolUniqueId(2004);
+    static constexpr const TSymbolUniqueId gl_TessLevelOuterTCS         = TSymbolUniqueId(2005);
+    static constexpr const TSymbolUniqueId gl_TessLevelOuterTCSES3_2    = TSymbolUniqueId(2006);
+    static constexpr const TSymbolUniqueId gl_TessLevelInnerTCS         = TSymbolUniqueId(2007);
+    static constexpr const TSymbolUniqueId gl_TessLevelInnerTCSES3_2    = TSymbolUniqueId(2008);
+    static constexpr const TSymbolUniqueId gl_PerVertexTCS              = TSymbolUniqueId(2009);
+    static constexpr const TSymbolUniqueId gl_PerVertexTCSES3_2         = TSymbolUniqueId(2010);
+    static constexpr const TSymbolUniqueId gl_inTCS                     = TSymbolUniqueId(2011);
+    static constexpr const TSymbolUniqueId gl_inTCSES3_2                = TSymbolUniqueId(2012);
+    static constexpr const TSymbolUniqueId gl_outTCS                    = TSymbolUniqueId(2013);
+    static constexpr const TSymbolUniqueId gl_outTCSES3_2               = TSymbolUniqueId(2014);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxTCS            = TSymbolUniqueId(2015);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxTCSES3_2       = TSymbolUniqueId(2016);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxEXTTCS         = TSymbolUniqueId(2017);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxEXTTCSES3_2    = TSymbolUniqueId(2018);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxOESTCS         = TSymbolUniqueId(2019);
+    static constexpr const TSymbolUniqueId gl_BoundingBoxOESTCSES3_2    = TSymbolUniqueId(2020);
+    static constexpr const TSymbolUniqueId gl_PositionTES               = TSymbolUniqueId(2021);
+    static constexpr const TSymbolUniqueId gl_PositionTESES3_2          = TSymbolUniqueId(2022);
+    static constexpr const TSymbolUniqueId gl_PatchVerticesInTES        = TSymbolUniqueId(2023);
+    static constexpr const TSymbolUniqueId gl_PatchVerticesInTESES3_2   = TSymbolUniqueId(2024);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDTES            = TSymbolUniqueId(2025);
+    static constexpr const TSymbolUniqueId gl_PrimitiveIDTESES3_2       = TSymbolUniqueId(2026);
+    static constexpr const TSymbolUniqueId gl_TessCoord                 = TSymbolUniqueId(2027);
+    static constexpr const TSymbolUniqueId gl_TessLevelOuterTES         = TSymbolUniqueId(2028);
+    static constexpr const TSymbolUniqueId gl_TessLevelOuterTESES3_2    = TSymbolUniqueId(2029);
+    static constexpr const TSymbolUniqueId gl_TessLevelInnerTES         = TSymbolUniqueId(2030);
+    static constexpr const TSymbolUniqueId gl_TessLevelInnerTESES3_2    = TSymbolUniqueId(2031);
+    static constexpr const TSymbolUniqueId gl_PerVertexTES              = TSymbolUniqueId(2032);
+    static constexpr const TSymbolUniqueId gl_PerVertexTESES3_2         = TSymbolUniqueId(2033);
+    static constexpr const TSymbolUniqueId gl_inTES                     = TSymbolUniqueId(2034);
+    static constexpr const TSymbolUniqueId gl_inTESES3_2                = TSymbolUniqueId(2035);
+    static constexpr const TSymbolUniqueId gl_ViewID_OVR                = TSymbolUniqueId(2036);
+    static constexpr const TSymbolUniqueId gl_ClipDistance              = TSymbolUniqueId(2037);
+    static constexpr const TSymbolUniqueId gl_CullDistance              = TSymbolUniqueId(2038);
+    static constexpr const TSymbolUniqueId gl_RayFlagsNoneEXT           = TSymbolUniqueId(2039);
+    static constexpr const TSymbolUniqueId gl_RayFlagsOpaqueEXT         = TSymbolUniqueId(2040);
+    static constexpr const TSymbolUniqueId gl_RayFlagsNoOpaqueEXT       = TSymbolUniqueId(2041);
+    static constexpr const TSymbolUniqueId gl_RayFlagsTerminateOnFirstHitEXT =
+        TSymbolUniqueId(2042);
+    static constexpr const TSymbolUniqueId gl_RayFlagsSkipClosestHitShaderEXT =
+        TSymbolUniqueId(2043);
+    static constexpr const TSymbolUniqueId gl_RayFlagsCullBackFacingTrianglesEXT =
+        TSymbolUniqueId(2044);
+    static constexpr const TSymbolUniqueId gl_RayFlagsCullFrontFacingTrianglesEXT =
+        TSymbolUniqueId(2045);
+    static constexpr const TSymbolUniqueId gl_RayFlagsCullOpaqueEXT    = TSymbolUniqueId(2046);
+    static constexpr const TSymbolUniqueId gl_RayFlagsCullNoOpaqueEXT  = TSymbolUniqueId(2047);
+    static constexpr const TSymbolUniqueId gl_RayFlagsSkipTrianglesEXT = TSymbolUniqueId(2048);
+    static constexpr const TSymbolUniqueId gl_RayFlagsSkipAABBEXT      = TSymbolUniqueId(2049);
+    static constexpr const TSymbolUniqueId gl_RayQueryCommittedIntersectionNoneEXT =
+        TSymbolUniqueId(2050);
+    static constexpr const TSymbolUniqueId gl_RayQueryCommittedIntersectionTriangleEXT =
+        TSymbolUniqueId(2051);
+    static constexpr const TSymbolUniqueId gl_RayQueryCommittedIntersectionGeneratedEXT =
+        TSymbolUniqueId(2052);
+    static constexpr const TSymbolUniqueId gl_RayQueryCandidateIntersectionTriangleEXT =
+        TSymbolUniqueId(2053);
+    static constexpr const TSymbolUniqueId gl_RayQueryCandidateIntersectionAABBEXT =
+        TSymbolUniqueId(2054);
 
 };  // class BuiltInId
 

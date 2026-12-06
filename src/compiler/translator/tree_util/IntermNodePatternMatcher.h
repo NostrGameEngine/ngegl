@@ -48,6 +48,9 @@ class IntermNodePatternMatcher
 
         // Matches array length() method.
         kArrayLengthMethod = 1u << 5u,
+
+        // Matches function calls taking a ray query, for SPIR-V array specialization.
+        kRayQueryFunctionCall = 1u << 6u,
     };
     IntermNodePatternMatcher(const unsigned int mask);
 

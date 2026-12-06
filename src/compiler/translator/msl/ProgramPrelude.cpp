@@ -104,6 +104,7 @@ class ProgramPrelude : public TIntermTraverser
     void visitSymbol(TIntermSymbol *node) override;
 
   private:
+    void rayQuery();
     void ALWAYS_INLINE();
 
     void transform_feedback_guard();
@@ -341,6 +342,83 @@ PROGRAM_PRELUDE_DECLARE(transform_feedback_guard, R"(
 
 PROGRAM_PRELUDE_DECLARE(ALWAYS_INLINE, R"(
 #define ANGLE_ALWAYS_INLINE __attribute__((always_inline))
+)")
+
+PROGRAM_PRELUDE_DECLARE(rayQuery, R"(
+#include <metal_raytracing>
+using ANGLE_ray_query_native = metal::raytracing::intersection_query<metal::raytracing::instancing,
+                                                                     metal::raytracing::triangle_data>;
+struct ANGLE_ray_query {
+    thread ANGLE_ray_query_native *native;
+    thread uint *flags;
+};
+ANGLE_ALWAYS_INLINE void rayQueryInitializeEXT(ANGLE_ray_query q,
+    metal::raytracing::instance_acceleration_structure scene, uint flags, uint mask,
+    float3 origin, float tMin, float3 direction, float tMax)
+{
+    using namespace metal::raytracing;
+    *q.flags = flags;
+    intersection_params params;
+    params.set_triangle_front_facing_winding(metal::winding::clockwise);
+    params.set_triangle_cull_mode((flags & 16u) ? triangle_cull_mode::back :
+                                 (flags & 32u) ? triangle_cull_mode::front : triangle_cull_mode::none);
+    params.set_opacity_cull_mode((flags & 64u) ? opacity_cull_mode::opaque :
+                                (flags & 128u) ? opacity_cull_mode::non_opaque : opacity_cull_mode::none);
+    params.force_opacity((flags & 1u) ? forced_opacity::opaque :
+                         (flags & 2u) ? forced_opacity::non_opaque : forced_opacity::none);
+    params.set_geometry_cull_mode((flags & 256u) ? geometry_cull_mode::triangle :
+                                 (flags & 512u) ? geometry_cull_mode::bounding_box :
+                                 geometry_cull_mode::none);
+    params.accept_any_intersection((flags & 4u) != 0);
+    q.native->reset(ray(origin, direction, tMin, tMax), scene, mask & 255u, params);
+}
+ANGLE_ALWAYS_INLINE bool rayQueryProceedEXT(ANGLE_ray_query q) { return q.native->next(); }
+ANGLE_ALWAYS_INLINE void rayQueryTerminateEXT(ANGLE_ray_query q) { q.native->abort(); }
+ANGLE_ALWAYS_INLINE void rayQueryConfirmIntersectionEXT(ANGLE_ray_query q)
+{ q.native->commit_triangle_intersection(); }
+ANGLE_ALWAYS_INLINE void rayQueryGenerateIntersectionEXT(ANGLE_ray_query q, float t)
+{ q.native->commit_bounding_box_intersection(t); }
+ANGLE_ALWAYS_INLINE uint rayQueryGetRayFlagsEXT(ANGLE_ray_query q)
+{ return *q.flags; }
+ANGLE_ALWAYS_INLINE float rayQueryGetRayTMinEXT(ANGLE_ray_query q)
+{ return q.native->get_ray_min_distance(); }
+ANGLE_ALWAYS_INLINE float3 rayQueryGetWorldRayOriginEXT(ANGLE_ray_query q)
+{ return q.native->get_world_space_ray_origin(); }
+ANGLE_ALWAYS_INLINE float3 rayQueryGetWorldRayDirectionEXT(ANGLE_ray_query q)
+{ return q.native->get_world_space_ray_direction(); }
+ANGLE_ALWAYS_INLINE uint rayQueryGetIntersectionTypeEXT(ANGLE_ray_query q, bool committed)
+{
+    return committed ? uint(q.native->get_committed_intersection_type()) :
+        (q.native->get_candidate_intersection_type() == metal::raytracing::intersection_type::triangle ? 0u : 1u);
+}
+ANGLE_ALWAYS_INLINE float rayQueryGetIntersectionTEXT(ANGLE_ray_query q, bool committed)
+{ return committed ? q.native->get_committed_distance() : q.native->get_candidate_triangle_distance(); }
+ANGLE_ALWAYS_INLINE bool rayQueryGetIntersectionCandidateAABBOpaqueEXT(ANGLE_ray_query q)
+{ return !q.native->is_candidate_non_opaque_bounding_box(); }
+ANGLE_ALWAYS_INLINE int rayQueryGetIntersectionInstanceCustomIndexEXT(ANGLE_ray_query q, bool committed)
+{ return int(committed ? q.native->get_committed_user_instance_id() : q.native->get_candidate_user_instance_id()); }
+ANGLE_ALWAYS_INLINE int rayQueryGetIntersectionInstanceIdEXT(ANGLE_ray_query q, bool committed)
+{ return int(committed ? q.native->get_committed_instance_id() : q.native->get_candidate_instance_id()); }
+// The current GLES instance API always builds a zero shader-binding-table offset.
+ANGLE_ALWAYS_INLINE uint rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(
+    ANGLE_ray_query q, bool committed)
+{ return 0u; }
+ANGLE_ALWAYS_INLINE int rayQueryGetIntersectionGeometryIndexEXT(ANGLE_ray_query q, bool committed)
+{ return int(committed ? q.native->get_committed_geometry_id() : q.native->get_candidate_geometry_id()); }
+ANGLE_ALWAYS_INLINE int rayQueryGetIntersectionPrimitiveIndexEXT(ANGLE_ray_query q, bool committed)
+{ return int(committed ? q.native->get_committed_primitive_id() : q.native->get_candidate_primitive_id()); }
+ANGLE_ALWAYS_INLINE float2 rayQueryGetIntersectionBarycentricsEXT(ANGLE_ray_query q, bool committed)
+{ return float2(committed ? q.native->get_committed_triangle_barycentric_coord() : q.native->get_candidate_triangle_barycentric_coord()); }
+ANGLE_ALWAYS_INLINE float3 rayQueryGetIntersectionObjectRayOriginEXT(ANGLE_ray_query q, bool committed)
+{ return float3(committed ? q.native->get_committed_ray_origin() : q.native->get_candidate_ray_origin()); }
+ANGLE_ALWAYS_INLINE float3 rayQueryGetIntersectionObjectRayDirectionEXT(ANGLE_ray_query q, bool committed)
+{ return float3(committed ? q.native->get_committed_ray_direction() : q.native->get_candidate_ray_direction()); }
+ANGLE_ALWAYS_INLINE metal::float4x3 rayQueryGetIntersectionObjectToWorldEXT(ANGLE_ray_query q, bool committed)
+{ return metal::float4x3(committed ? q.native->get_committed_object_to_world_transform() : q.native->get_candidate_object_to_world_transform()); }
+ANGLE_ALWAYS_INLINE metal::float4x3 rayQueryGetIntersectionWorldToObjectEXT(ANGLE_ray_query q, bool committed)
+{ return metal::float4x3(committed ? q.native->get_committed_world_to_object_transform() : q.native->get_candidate_world_to_object_transform()); }
+ANGLE_ALWAYS_INLINE bool rayQueryGetIntersectionFrontFaceEXT(ANGLE_ray_query q, bool committed)
+{ return committed ? q.native->is_committed_triangle_front_facing() : q.native->is_candidate_triangle_front_facing(); }
 )")
 
 PROGRAM_PRELUDE_DECLARE(enable_if, R"(
@@ -3267,13 +3345,101 @@ ANGLE_ALWAYS_INLINE void ANGLE_imulExtended(T x, T y,
 )")
 
 PROGRAM_PRELUDE_DECLARE(image2dType, R"(
+#if defined(ANGLE_IMAGE_DEVICE_COHERENCE) && __METAL_VERSION__ >= 320
+#define ANGLE_IMAGE_COHERENCE , metal::memory_coherence_device
+#else
+#define ANGLE_IMAGE_COHERENCE
+#endif
+
 template <typename T, metal::access Access>
 struct ANGLE_image2d
 {
-    metal::texture2d<T, Access> planar;
-    metal::texture3d<T, Access> volume;
+    metal::texture2d<T, Access ANGLE_IMAGE_COHERENCE> planar;
+    metal::texture3d<T, Access ANGLE_IMAGE_COHERENCE> volume;
     uint layer;
 };
+
+// The original access-qualified handle is used when the image is independent.
+// Aliased images instead share one separately bound read/write handle.
+template <typename T, metal::access Access>
+struct ANGLE_aliasImage2d
+{
+    metal::texture2d<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> planar;
+    metal::texture3d<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> volume;
+    uint layer;
+    uint format;
+    metal::texture2d_array<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasArray;
+    metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
+};
+template <typename T, metal::access Access>
+struct ANGLE_aliasImage3d
+{
+    metal::texture3d<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> texture;
+    uint format;
+    metal::texture2d_array<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasArray;
+    metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
+};
+template <typename T, metal::access Access>
+struct ANGLE_aliasImage2dArray
+{
+    metal::texture2d_array<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> texture;
+    uint format;
+    metal::texture2d_array<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasArray;
+    metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
+};
+template <typename T, metal::access Access>
+struct ANGLE_aliasImageCube
+{
+    metal::texturecube<T, (Access == metal::access::read_write ? metal::access::read : Access) ANGLE_IMAGE_COHERENCE> texture;
+    uint format;
+    metal::texture2d_array<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasArray;
+    metal::texture3d<uint, metal::access::read_write ANGLE_IMAGE_COHERENCE> aliasVolume;
+};
+
+// GL image formats of equal size share an unsigned integer view. Convert at
+// each access, since two aliases can interpret the same bits differently.
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_decodeImageAlias(metal::uint4 raw, uint format)
+{
+    switch (format)
+    {
+        case 0x822e: return metal::vec<T, 4>(T(as_type<float>(raw.x)), T(0), T(0), T(1)); // R32F
+        case 0x8235: return metal::vec<T, 4>(T(as_type<int>(raw.x)), T(0), T(0), T(1)); // R32I
+        case 0x8236: return metal::vec<T, 4>(T(raw.x), T(0), T(0), T(1)); // R32UI
+        case 0x8058: return metal::vec<T, 4>(metal::unpack_unorm4x8_to_float(raw.x));
+        case 0x8f97: return metal::vec<T, 4>(metal::unpack_snorm4x8_to_float(raw.x));
+        case 0x8d7c: return metal::vec<T, 4>(as_type<metal::uchar4>(raw.x));
+        case 0x8d8e: return metal::vec<T, 4>(as_type<metal::char4>(raw.x));
+        case 0x881a: return metal::vec<T, 4>(metal::float4(as_type<metal::half4>(metal::ushort4(raw))));
+        case 0x8d76: return metal::vec<T, 4>(raw);
+        case 0x8d88: return metal::vec<T, 4>(as_type<metal::short4>(metal::ushort4(raw)));
+        case 0x8814: return metal::vec<T, 4>(as_type<metal::float4>(raw));
+        case 0x8d70: return metal::vec<T, 4>(raw);
+        case 0x8d82: return metal::vec<T, 4>(as_type<metal::int4>(raw));
+        default: return metal::vec<T, 4>(0);
+    }
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::uint4 ANGLE_encodeImageAlias(metal::vec<T, 4> value, uint format)
+{
+    switch (format)
+    {
+        case 0x822e: return metal::uint4(as_type<uint>(float(value.x)), 0, 0, 0);
+        case 0x8235: return metal::uint4(as_type<uint>(int(value.x)), 0, 0, 0);
+        case 0x8236: return metal::uint4(uint(value.x), 0, 0, 0);
+        case 0x8058: return metal::uint4(metal::pack_float_to_unorm4x8(metal::float4(value)), 0, 0, 0);
+        case 0x8f97: return metal::uint4(metal::pack_float_to_snorm4x8(metal::float4(value)), 0, 0, 0);
+        case 0x8d7c: return metal::uint4(as_type<uint>(metal::uchar4(metal::min(metal::uint4(value), 255u))), 0, 0, 0);
+        case 0x8d8e: return metal::uint4(as_type<uint>(metal::char4(metal::clamp(metal::int4(value), -128, 127))), 0, 0, 0);
+        case 0x881a: return metal::uint4(as_type<metal::ushort4>(metal::half4(metal::float4(value))));
+        case 0x8d76: return metal::min(metal::uint4(value), 65535u);
+        case 0x8d88: return metal::uint4(as_type<metal::ushort4>(metal::short4(metal::clamp(metal::int4(value), -32768, 32767))));
+        case 0x8814: return as_type<metal::uint4>(metal::float4(value));
+        case 0x8d70: return metal::uint4(value);
+        case 0x8d82: return as_type<metal::uint4>(metal::int4(value));
+        default: return metal::uint4(0);
+    }
+}
 )")
 
 PROGRAM_PRELUDE_DECLARE(imageSize,
@@ -3291,31 +3457,69 @@ ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_image2d<T, Access> &
     return metal::int2(image.planar.get_width(), image.planar.get_height());
 }
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d<T, Access> &texture)
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d<T, Access ANGLE_IMAGE_COHERENCE> &texture)
 {
     if (metal::is_null_texture(texture)) return metal::int2(0);
     return metal::int2(texture.get_width(), texture.get_height());
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture3d<T, Access> &texture)
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture3d<T, Access ANGLE_IMAGE_COHERENCE> &texture)
 {
     if (metal::is_null_texture(texture)) return metal::int3(0);
     return metal::int3(texture.get_width(), texture.get_height(), texture.get_depth());
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d_array<T, Access> &texture)
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d_array<T, Access ANGLE_IMAGE_COHERENCE> &texture)
 {
     if (metal::is_null_texture(texture)) return metal::int3(0);
     return metal::int3(texture.get_width(), texture.get_height(), texture.get_array_size());
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube<T, Access> &texture)
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube<T, Access ANGLE_IMAGE_COHERENCE> &texture)
 {
     if (metal::is_null_texture(texture)) return metal::int2(0);
     return metal::int2(texture.get_width(), texture.get_height());
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImage2d<T, Access> &image)
+{
+    if (!metal::is_null_texture(image.aliasVolume))
+        return image.layer < image.aliasVolume.get_depth()
+                   ? metal::int2(image.aliasVolume.get_width(), image.aliasVolume.get_height())
+                   : metal::int2(0);
+    if (!metal::is_null_texture(image.aliasArray))
+        return image.layer < image.aliasArray.get_array_size()
+                   ? metal::int2(image.aliasArray.get_width(), image.aliasArray.get_height())
+                   : metal::int2(0);
+    if (!metal::is_null_texture(image.volume))
+        return image.layer < image.volume.get_depth()
+                   ? metal::int2(image.volume.get_width(), image.volume.get_height())
+                   : metal::int2(0);
+    if (metal::is_null_texture(image.planar)) return metal::int2(0);
+    return metal::int2(image.planar.get_width(), image.planar.get_height());
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImage3d<T, Access> &image)
+{
+    return metal::is_null_texture(image.aliasVolume) ? ANGLE_imageSize(image.texture)
+                                                    : ANGLE_imageSize(image.aliasVolume);
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImage2dArray<T, Access> &image)
+{
+    return metal::is_null_texture(image.aliasArray) ? ANGLE_imageSize(image.texture)
+                                                   : ANGLE_imageSize(image.aliasArray);
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_aliasImageCube<T, Access> &image)
+{
+    return metal::is_null_texture(image.aliasArray)
+               ? ANGLE_imageSize(image.texture)
+               : metal::int2(image.aliasArray.get_width(), image.aliasArray.get_height());
 }
 )",
                         image2dType())
@@ -3332,7 +3536,7 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_image2d<
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d<T, Access> &texture, metal::int2 coord)
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int2 coord)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3343,7 +3547,7 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture3d<T, Access> &texture, metal::int3 coord)
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture3d<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3354,7 +3558,7 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d_array<T, Access> &texture, metal::int3 coord)
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d_array<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3365,7 +3569,7 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texturecube<T, Access> &texture, metal::int3 coord)
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texturecube<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord)
 {
     const auto size = metal::int3(ANGLE_imageSize(texture), 6);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3373,6 +3577,42 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
         return metal::vec<T, 4>(0);
     }
     return texture.read(uint2(coord.xy), uint(coord.z));
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImage2d<T, Access> &image, metal::int2 coord)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    if (!metal::is_null_texture(image.aliasVolume))
+        return ANGLE_decodeImageAlias<T>(image.aliasVolume.read(uint3(uint2(coord), image.layer)), image.format);
+    if (!metal::is_null_texture(image.aliasArray))
+        return ANGLE_decodeImageAlias<T>(image.aliasArray.read(uint2(coord), image.layer), image.format);
+    return metal::is_null_texture(image.volume) ? image.planar.read(uint2(coord))
+                                              : image.volume.read(uint3(uint2(coord), image.layer));
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImage3d<T, Access> &image, metal::int3 coord)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    return metal::is_null_texture(image.aliasVolume) ? ANGLE_imageLoad(image.texture, coord)
+               : ANGLE_decodeImageAlias<T>(ANGLE_imageLoad(image.aliasVolume, coord), image.format);
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImage2dArray<T, Access> &image, metal::int3 coord)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    return metal::is_null_texture(image.aliasArray) ? ANGLE_imageLoad(image.texture, coord)
+               : ANGLE_decodeImageAlias<T>(ANGLE_imageLoad(image.aliasArray, coord), image.format);
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_aliasImageCube<T, Access> &image, metal::int3 coord)
+{
+    const auto size = metal::int3(ANGLE_imageSize(image), 6);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    return metal::is_null_texture(image.aliasArray) ? ANGLE_imageLoad(image.texture, coord)
+               : ANGLE_decodeImageAlias<T>(ANGLE_imageLoad(image.aliasArray, coord), image.format);
 }
 )",
                         imageSize())
@@ -3389,7 +3629,7 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const ANGLE_image2d<T, Access> 
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, Access> &texture, metal::int2 coord, metal::vec<T, 4> value)
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int2 coord, metal::vec<T, 4> value)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3400,7 +3640,7 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, Acces
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture3d<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture3d<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord, metal::vec<T, 4> value)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3411,7 +3651,7 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture3d<T, Acces
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord, metal::vec<T, 4> value)
 {
     const auto size = ANGLE_imageSize(texture);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3422,7 +3662,7 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T,
 }
 
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Access ANGLE_IMAGE_COHERENCE> &texture, metal::int3 coord, metal::vec<T, 4> value)
 {
     const auto size = metal::int3(ANGLE_imageSize(texture), 6);
     if (metal::any(coord < 0) || metal::any(coord >= size))
@@ -3430,6 +3670,65 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Acc
         return;
     }
     texture.write(value, uint2(coord.xy), uint(coord.z));
+}
+// Unqualified GLSL images use the shared read/write view even when they are
+// the only binding. Their unused native fallback is read-only, preserving the
+// Metal per-function read/write texture limit.
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int2, metal::vec<T, 4>) {}
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture3d<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, metal::access::read ANGLE_IMAGE_COHERENCE> &, metal::int3, metal::vec<T, 4>) {}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImage2d<T, Access> &image, metal::int2 coord, metal::vec<T, 4> value)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return;
+    if (!metal::is_null_texture(image.aliasVolume))
+    {
+        image.aliasVolume.write(ANGLE_encodeImageAlias(value, image.format), uint3(uint2(coord), image.layer));
+        image.aliasVolume.fence();
+    }
+    else if (!metal::is_null_texture(image.aliasArray))
+    {
+        image.aliasArray.write(ANGLE_encodeImageAlias(value, image.format), uint2(coord), image.layer);
+        image.aliasArray.fence();
+    }
+    else if (metal::is_null_texture(image.volume)) ANGLE_imageStore(image.planar, coord, value);
+    else ANGLE_imageStore(image.volume, metal::int3(coord, int(image.layer)), value);
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImage3d<T, Access> &image, metal::int3 coord, metal::vec<T, 4> value)
+{
+    if (metal::is_null_texture(image.aliasVolume)) ANGLE_imageStore(image.texture, coord, value);
+    else
+    {
+        ANGLE_imageStore(image.aliasVolume, coord, ANGLE_encodeImageAlias(value, image.format));
+        image.aliasVolume.fence();
+    }
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImage2dArray<T, Access> &image, metal::int3 coord, metal::vec<T, 4> value)
+{
+    if (metal::is_null_texture(image.aliasArray)) ANGLE_imageStore(image.texture, coord, value);
+    else
+    {
+        ANGLE_imageStore(image.aliasArray, coord, ANGLE_encodeImageAlias(value, image.format));
+        image.aliasArray.fence();
+    }
+}
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread ANGLE_aliasImageCube<T, Access> &image, metal::int3 coord, metal::vec<T, 4> value)
+{
+    if (metal::is_null_texture(image.aliasArray)) ANGLE_imageStore(image.texture, coord, value);
+    else
+    {
+        ANGLE_imageStore(image.aliasArray, coord, ANGLE_encodeImageAlias(value, image.format));
+        image.aliasArray.fence();
+    }
 }
 )",
                         imageSize())
@@ -4574,11 +4873,15 @@ void ProgramPrelude::visitOperator(TOperator op,
 
 void ProgramPrelude::visitVariable(const Name &name, const TType &type)
 {
+    if (type.getBasicType() == EbtRayQueryNGE || type.getBasicType() == EbtAccelerationStructureNGE)
+    {
+        rayQuery();
+    }
     if (name.rawName() == "vertexIDMetal")
     {
         arrayVertexID();
     }
-    if (IsImage2D(type.getBasicType()))
+    if (IsImage(type.getBasicType()))
     {
         image2dType();
     }

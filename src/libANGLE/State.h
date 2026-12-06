@@ -44,6 +44,8 @@ struct Caps;
 class Context;
 class FramebufferManager;
 class MemoryObjectManager;
+class AccelerationStructureManager;
+class AccelerationStructure;
 class ProgramPipelineManager;
 class Query;
 class RenderbufferManager;
@@ -1536,6 +1538,12 @@ class State : angle::NonCopyable
     // Used by the capture/replay tool to create state.
     PrivateState *getMutablePrivateStateForCapture() { return &mPrivateState; }
 
+    AccelerationStructure *getAccelerationStructureBinding(GLuint binding) const
+    {
+        ASSERT(binding < mAccelerationStructureBindings.size());
+        return mAccelerationStructureBindings[binding].get();
+    }
+
   private:
     friend class Context;
 
@@ -1653,6 +1661,8 @@ class State : angle::NonCopyable
     SyncManager *mSyncManager;
     FramebufferManager *mFramebufferManager;
     ProgramPipelineManager *mProgramPipelineManager;
+    AccelerationStructureManager *mAccelerationStructureManager;
+    std::array<BindingPointer<AccelerationStructure>, 4> mAccelerationStructureBindings;
     MemoryObjectManager *mMemoryObjectManager;
     SemaphoreManager *mSemaphoreManager;
 

@@ -908,6 +908,9 @@ void GarbageObject::destroy(Renderer *renderer)
         case HandleType::DeviceMemory:
             VK_CALL(vkFreeMemory, device, (VkDeviceMemory)mHandle, nullptr);
             break;
+        case HandleType::AccelerationStructureKHR:
+            renderer->getRayQueryFunctions().destroy(device, (VkAccelerationStructureKHR)mHandle, nullptr);
+            break;
         case HandleType::Buffer:
             VK_CALL(vkDestroyBuffer, device, (VkBuffer)mHandle, nullptr);
             break;
@@ -1502,7 +1505,12 @@ void InitExternalMemoryHostFunctions(VkDevice device)
 
 void InitBufferDeviceAddressFunctions(VkDevice device)
 {
-    GET_DEVICE_FUNC(vkGetBufferDeviceAddressKHR);
+    vkGetBufferDeviceAddressKHR = reinterpret_cast<PFN_vkGetBufferDeviceAddressKHR>(
+        vkGetDeviceProcAddr(device, "vkGetBufferDeviceAddressKHR"));
+    if (!vkGetBufferDeviceAddressKHR)
+        vkGetBufferDeviceAddressKHR = reinterpret_cast<PFN_vkGetBufferDeviceAddressKHR>(
+            vkGetDeviceProcAddr(device, "vkGetBufferDeviceAddress"));
+    ASSERT(vkGetBufferDeviceAddressKHR);
 }
 
 void InitPipelineBinaryKHRFunctions(VkDevice device)

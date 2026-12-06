@@ -1966,6 +1966,18 @@ angle::CallCapture CaptureTexStorageAttribs3DEXT(const State &glState,
 
 // GL_EXT_texture_type_2_10_10_10_REV
 
+// GL_EXT_texture_view
+angle::CallCapture CaptureTextureViewEXT(const State &glState,
+                                         bool isCallValid,
+                                         TextureID texturePacked,
+                                         GLenum target,
+                                         GLuint origtexture,
+                                         GLenum internalformat,
+                                         GLuint minlevel,
+                                         GLuint numlevels,
+                                         GLuint minlayer,
+                                         GLuint numlayers);
+
 // GL_EXT_unpack_subimage
 
 // GL_IMG_texture_compression_pvrtc
@@ -2104,6 +2116,61 @@ angle::CallCapture CaptureGetFramebufferParameterivMESA(const State &glState,
                                                         GLenum target,
                                                         FramebufferParameter pnamePacked,
                                                         GLint *params);
+
+// GL_NGE_ray_query
+angle::CallCapture CaptureGenAccelerationStructures(const State &glState,
+                                                    bool isCallValid,
+                                                    GLsizei n,
+                                                    AccelerationStructureID *structuresPacked);
+angle::CallCapture CaptureDeleteAccelerationStructures(
+    const State &glState,
+    bool isCallValid,
+    GLsizei n,
+    const AccelerationStructureID *structuresPacked);
+angle::CallCapture CaptureIsAccelerationStructure(const State &glState,
+                                                  bool isCallValid,
+                                                  AccelerationStructureID structurePacked,
+                                                  GLboolean returnValue);
+angle::CallCapture CaptureBuildTriangleAccelerationStructure(
+    const State &glState,
+    bool isCallValid,
+    AccelerationStructureID structurePacked,
+    BufferID vertexBufferPacked,
+    GLintptr vertexOffset,
+    GLsizei vertexStride,
+    GLsizei vertexCount,
+    BufferID indexBufferPacked,
+    GLintptr indexOffset,
+    GLenum indexType,
+    GLsizei indexCount,
+    GLbitfield flags);
+angle::CallCapture CaptureBuildAabbAccelerationStructure(const State &glState,
+                                                         bool isCallValid,
+                                                         AccelerationStructureID structurePacked,
+                                                         BufferID bufferPacked,
+                                                         GLintptr offset,
+                                                         GLsizei stride,
+                                                         GLsizei count,
+                                                         GLbitfield flags);
+angle::CallCapture CaptureSetAccelerationStructureInstance(const State &glState,
+                                                           bool isCallValid,
+                                                           AccelerationStructureID structurePacked,
+                                                           GLuint instance,
+                                                           AccelerationStructureID blasPacked,
+                                                           const GLfloat *transform,
+                                                           GLuint customIndex,
+                                                           GLuint mask,
+                                                           GLbitfield flags);
+angle::CallCapture CaptureBuildTopLevelAccelerationStructure(
+    const State &glState,
+    bool isCallValid,
+    AccelerationStructureID structurePacked,
+    GLsizei instanceCount,
+    GLbitfield flags);
+angle::CallCapture CaptureBindAccelerationStructure(const State &glState,
+                                                    bool isCallValid,
+                                                    GLuint binding,
+                                                    AccelerationStructureID structurePacked);
 
 // GL_NV_fence
 angle::CallCapture CaptureDeleteFencesNV(const State &glState,
@@ -2718,6 +2785,18 @@ angle::CallCapture CaptureTexStorage3DMultisampleOES(const State &glState,
                                                      GLsizei height,
                                                      GLsizei depth,
                                                      GLboolean fixedsamplelocations);
+
+// GL_OES_texture_view
+angle::CallCapture CaptureTextureViewOES(const State &glState,
+                                         bool isCallValid,
+                                         TextureID texturePacked,
+                                         GLenum target,
+                                         GLuint origtexture,
+                                         GLenum internalformat,
+                                         GLuint minlevel,
+                                         GLuint numlevels,
+                                         GLuint minlayer,
+                                         GLuint numlayers);
 
 // GL_OES_vertex_array_object
 angle::CallCapture CaptureBindVertexArrayOES(const State &glState,
@@ -4688,6 +4767,24 @@ void CaptureGetFramebufferParameterivMESA_params(const State &glState,
                                                  FramebufferParameter pnamePacked,
                                                  GLint *params,
                                                  angle::ParamCapture *paramCapture);
+void CaptureGenAccelerationStructures_structuresPacked(const State &glState,
+                                                       GLsizei n,
+                                                       AccelerationStructureID *structuresPacked,
+                                                       angle::ParamCapture *paramCapture);
+void CaptureDeleteAccelerationStructures_structuresPacked(
+    const State &glState,
+    GLsizei n,
+    const AccelerationStructureID *structuresPacked,
+    angle::ParamCapture *paramCapture);
+void CaptureSetAccelerationStructureInstance_transform(const State &glState,
+                                                       AccelerationStructureID structurePacked,
+                                                       GLuint instance,
+                                                       AccelerationStructureID blasPacked,
+                                                       const GLfloat *transform,
+                                                       GLuint customIndex,
+                                                       GLuint mask,
+                                                       GLbitfield flags,
+                                                       angle::ParamCapture *paramCapture);
 void CaptureDeleteFencesNV_fencesPacked(const State &glState,
                                         GLsizei n,
                                         const FenceNVID *fencesPacked,

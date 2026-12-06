@@ -368,6 +368,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     RenderbufferImpl *createRenderbuffer(const gl::RenderbufferState &state) override;
 
     // Buffer creation
+    AccelerationStructureImpl *createAccelerationStructure() override;
     BufferImpl *createBuffer(const gl::BufferState &state) override;
 
     // Vertex Array creation

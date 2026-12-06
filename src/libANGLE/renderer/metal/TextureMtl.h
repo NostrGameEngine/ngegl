@@ -108,6 +108,14 @@ class TextureMtl : public TextureImpl
     angle::Result copyCompressedTexture(const gl::Context *context,
                                         const gl::Texture *source) override;
 
+    angle::Result setTextureView(const gl::Context *context,
+                                 const gl::Texture *source,
+                                 GLenum internalFormat,
+                                 GLuint minLevel,
+                                 GLuint numLevels,
+                                 GLuint minLayer,
+                                 GLuint numLayers) override;
+
     angle::Result setStorage(const gl::Context *context,
                              gl::TextureType type,
                              size_t levels,
@@ -188,6 +196,20 @@ class TextureMtl : public TextureImpl
                                     int level,
                                     int layer,
                                     GLenum format);
+    angle::Result bindToGraphicsImage(const gl::Context *context,
+                                      mtl::RenderCommandEncoder *encoder,
+                                      gl::ShaderType shaderType,
+                                      int textureSlotIndex,
+                                      int level,
+                                      bool layered,
+                                      int layer,
+                                      GLenum format);
+    angle::Result bindToGraphicsAliasedImage(const gl::Context *context,
+                                             mtl::RenderCommandEncoder *encoder,
+                                             gl::ShaderType shaderType,
+                                             int textureSlotIndex,
+                                             int level,
+                                             GLenum format);
 
     angle::Result bindToComputeShader(const gl::Context *context,
                                       mtl::ComputeCommandEncoder *encoder,
@@ -201,8 +223,20 @@ class TextureMtl : public TextureImpl
                                      bool layered,
                                      int layer,
                                      GLenum format);
+    angle::Result bindToComputeAliasedImage(const gl::Context *context,
+                                            mtl::ComputeCommandEncoder *encoder,
+                                            int textureSlotIndex,
+                                            int level,
+                                            GLenum format);
 
   private:
+    template <typename Encoder>
+    angle::Result bindToAliasedImageImpl(const gl::Context *context,
+                                         Encoder *encoder,
+                                         gl::ShaderType shaderType,
+                                         int textureSlotIndex,
+                                         int level,
+                                         GLenum format);
     template <typename Encoder>
     angle::Result bindToShaderImpl(const gl::Context *context,
                                    Encoder *encoder,
@@ -218,6 +252,15 @@ class TextureMtl : public TextureImpl
                                         int level,
                                         int layer,
                                         GLenum format);
+    template <typename Encoder>
+    angle::Result bindToLayeredImageImpl(const gl::Context *context,
+                                         Encoder *encoder,
+                                         gl::ShaderType shaderType,
+                                         int textureSlotIndex,
+                                         int level,
+                                         bool layered,
+                                         int layer,
+                                         GLenum format);
     void deallocateNativeStorage(bool keepImages, bool keepSamplerStateAndFormat = false);
     angle::Result createNativeStorage(const gl::Context *context,
                                       gl::TextureType type,
@@ -405,6 +448,7 @@ class TextureMtl : public TextureImpl
     // Indexed by format, then layer, then level.
     std::map<MTLPixelFormat, LayerLevelTextureViewVector> mShaderImageViews;
     std::map<MTLPixelFormat, TextureViewVector> mLayeredShaderImageViews;
+    std::map<MTLPixelFormat, TextureViewVector> mAliasedShaderImageViews;
 
     // Mipmap views are indexed from (base GL level -> max GL level):
     mtl::NativeTexLevelArray mLevelViewsWithinBaseMax;

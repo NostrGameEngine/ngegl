@@ -54,6 +54,7 @@ class Pipeline
         VertexOut,
         FragmentIn,
         FragmentOut,
+        AccelerationStructures,
         UserUniforms,
         AngleUniforms,
         NonConstantGlobals,
@@ -117,6 +118,7 @@ struct PipelineStructs : angle::NonCopyable
     PipelineScoped<TStructure> fragmentOut;
     PipelineScoped<TStructure> vertexIn;
     PipelineScoped<TStructure> vertexOut;
+    PipelineScoped<TStructure> accelerationStructures;
     PipelineScoped<TStructure> userUniforms;
     PipelineScoped<TStructure> angleUniforms;
     PipelineScoped<TStructure> nonConstantGlobals;

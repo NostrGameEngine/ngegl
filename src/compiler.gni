@@ -197,6 +197,8 @@ angle_translator_sources = [
   "src/compiler/translator/tree_ops/SimplifyLoopConditions.h",
   "src/compiler/translator/tree_ops/SplitSequenceOperator.cpp",
   "src/compiler/translator/tree_ops/SplitSequenceOperator.h",
+  "src/compiler/translator/tree_ops/hlsl/UnfoldShortCircuitToIf.cpp",
+  "src/compiler/translator/tree_ops/hlsl/UnfoldShortCircuitToIf.h",
   "src/compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.cpp",
   "src/compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.h",
   "src/compiler/translator/tree_ops/glsl/RewriteRepeatedAssignToSwizzled.h",
@@ -312,8 +314,6 @@ angle_translator_hlsl_sources = [
   "src/compiler/translator/tree_ops/hlsl/SeparateArrayInitialization.h",
   "src/compiler/translator/tree_ops/hlsl/SeparateExpressionsReturningArrays.cpp",
   "src/compiler/translator/tree_ops/hlsl/SeparateExpressionsReturningArrays.h",
-  "src/compiler/translator/tree_ops/hlsl/UnfoldShortCircuitToIf.cpp",
-  "src/compiler/translator/tree_ops/hlsl/UnfoldShortCircuitToIf.h",
   "src/compiler/translator/tree_ops/hlsl/WrapSwitchStatementsInBlocks.cpp",
   "src/compiler/translator/tree_ops/hlsl/WrapSwitchStatementsInBlocks.h",
 ]

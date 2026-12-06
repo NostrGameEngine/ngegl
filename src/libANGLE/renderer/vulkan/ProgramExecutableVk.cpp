@@ -12,6 +12,7 @@
 
 #include "common/string_utils.h"
 #include "libANGLE/renderer/vulkan/BufferVk.h"
+#include "libANGLE/renderer/vulkan/AccelerationStructureVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/ProgramPipelineVk.h"
@@ -1859,6 +1860,27 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
                                             &mShaderResourceSetDesc);
     addImageDescriptorSetDesc(&mShaderResourceSetDesc);
     addInputAttachmentDescriptorSetDesc(context, &mShaderResourceSetDesc);
+    mAccelerationStructureUniformIndices.clear();
+    for (uint32_t index = 0; index < mExecutable->getUniforms().size(); ++index)
+    {
+        const auto &uniform = mExecutable->getUniforms()[index];
+        if (!uniform.isAccelerationStructure() || uniform.activeShaders().none())
+        {
+            continue;
+        }
+        gl::ShaderType stage = uniform.getFirstActiveShaderType();
+        const auto &info = mVariableInfoMap.getVariableById(stage, uniform.getId(stage));
+        if (uniform.getOuterArrayOffset() == 0)
+        {
+            // ANGLE exposes each outer array element as a linked 1D uniform, while SPIR-V
+            // flattens the original multidimensional resource to one descriptor array.
+            mShaderResourceSetDesc.addBinding(info.binding,
+                VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+                uniform.getBasicTypeElementCount() * uniform.getOuterArraySizeProduct(),
+                gl_vk::GetShaderStageFlags(info.activeStages), nullptr);
+        }
+        mAccelerationStructureUniformIndices.push_back(index);
+    }
 
     ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
         context, mShaderResourceSetDesc,
@@ -2279,7 +2301,8 @@ angle::Result ProgramExecutableVk::updateShaderResourcesDescInfo(
                                      executable->usesDepthFramebufferFetch() ||
                                      executable->usesStencilFramebufferFetch();
 
-    if (!hasStorageBuffers && !hasAtomicCounterBuffers && !hasImages && !hasFramebufferFetch)
+    if (!hasStorageBuffers && !hasAtomicCounterBuffers && !hasImages && !hasFramebufferFetch &&
+        !hasAccelerationStructures())
     {
         return angle::Result::Continue;
     }
@@ -2322,6 +2345,54 @@ angle::Result ProgramExecutableVk::updateShaderResourcesDescInfo(
     if (hasImages || hasStorageBuffers || hasAtomicCounterBuffers)
     {
         commandBufferHelper->setHasShaderStorageOutput();
+    }
+
+    if (hasAccelerationStructures())
+    {
+        constexpr auto setIndex = DescriptorSetIndex::ShaderResource;
+        // A fresh descriptor set preserves previous queued generations even when
+        // a shared GL name is rebuilt between two draws using the same program.
+        ANGLE_TRY(mDynamicDescriptorPools[setIndex]->allocateDescriptorSet(
+            contextVk, *mDescriptorSetLayouts[setIndex], &mDescriptorSets[setIndex]));
+        VkDescriptorSet set = mDescriptorSets[setIndex]->getDescriptorSet();
+        updateBuilder->updateWriteDescriptorSet(contextVk->getRenderer(),
+            mShaderResourceDescriptorDescBuilder, mShaderResourceWriteDescriptorDescs, set);
+        for (uint32_t index : mAccelerationStructureUniformIndices)
+        {
+            const auto &uniform = executable->getUniforms()[index];
+            for (uint32_t element = 0; element < uniform.getBasicTypeElementCount(); ++element)
+            {
+                auto *structure = contextVk->getState().getAccelerationStructureBinding(
+                    uniform.getBinding() + uniform.getOuterArrayOffset() + element);
+                ASSERT(structure && structure->isBuilt());
+                const auto &generation = static_cast<AccelerationStructureVk *>(
+                    structure->getImplementation())->getGeneration();
+                ASSERT(generation);
+                for (gl::ShaderType stage : uniform.activeShaders())
+                    generation->useForRead(contextVk, commandBufferHelper,
+                        VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR, vk::GetPipelineStage(stage));
+                gl::ShaderType stage = uniform.getFirstActiveShaderType();
+                const auto &info = mVariableInfoMap.getVariableById(stage, uniform.getId(stage));
+                VkAccelerationStructureKHR handle = generation->structure.getHandle();
+                VkWriteDescriptorSetAccelerationStructureKHR acceleration = {};
+                acceleration.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+                acceleration.accelerationStructureCount = 1;
+                acceleration.pAccelerationStructures = &handle;
+                VkWriteDescriptorSet write = {};
+                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                write.pNext = &acceleration;
+                write.dstSet = set;
+                write.dstBinding = info.binding;
+                write.dstArrayElement = uniform.getOuterArrayOffset() + element;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+                write.descriptorCount = 1;
+                // Regular bindings are queued by updateBuilder above. These disjoint
+                // AS bindings can be written immediately without borrowing pointers.
+                vkUpdateDescriptorSets(contextVk->getDevice(), 1, &write, 0, nullptr);
+            }
+        }
+        mValidDescriptorSetIndices.set(setIndex);
+        return angle::Result::Continue;
     }
 
     vk::SharedDescriptorSetCacheKey newSharedCacheKey;

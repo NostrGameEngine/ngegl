@@ -5048,8 +5048,11 @@ void DescriptorSetLayoutDesc::addBinding(uint32_t bindingIndex,
                                          VkShaderStageFlags stages,
                                          const Sampler *immutableSampler)
 {
-    ASSERT(static_cast<uint8_t>(descriptorType) != PackedDescriptorSetBinding::kInvalidType);
-    ASSERT(static_cast<size_t>(descriptorType) < std::numeric_limits<uint8_t>::max());
+    // Extension descriptor values do not fit in the compact core enum field.
+    constexpr uint8_t kAccelerationStructureType = 254;
+    uint32_t packedType = descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+                              ? kAccelerationStructureType : static_cast<uint32_t>(descriptorType);
+    ASSERT(packedType < PackedDescriptorSetBinding::kInvalidType);
     ASSERT(count < std::numeric_limits<uint16_t>::max());
     ASSERT(bindingIndex < std::numeric_limits<uint16_t>::max());
 
@@ -5062,7 +5065,7 @@ void DescriptorSetLayoutDesc::addBinding(uint32_t bindingIndex,
 
     PackedDescriptorSetBinding &packedBinding = mDescriptorSetLayoutBindings[bindingIndex];
     ASSERT(packedBinding.type == PackedDescriptorSetBinding::kInvalidType);
-    SetBitField(packedBinding.type, descriptorType);
+    SetBitField(packedBinding.type, packedType);
     SetBitField(packedBinding.count, count);
     SetBitField(packedBinding.stages, stages);
     SetBitField(packedBinding.hasImmutableSampler, 0);
@@ -5098,7 +5101,9 @@ void DescriptorSetLayoutDesc::unpackBindings(DescriptorSetLayoutBindingVector *b
         VkDescriptorSetLayoutBinding binding = {};
         binding.binding                      = static_cast<uint32_t>(bindingIndex);
         binding.descriptorCount              = packedBinding.count;
-        binding.descriptorType               = static_cast<VkDescriptorType>(packedBinding.type);
+        binding.descriptorType               = packedBinding.type == 254
+                                                   ? VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR
+                                                   : static_cast<VkDescriptorType>(packedBinding.type);
         binding.stageFlags = static_cast<VkShaderStageFlags>(packedBinding.stages);
 
         if (packedBinding.hasImmutableSampler)

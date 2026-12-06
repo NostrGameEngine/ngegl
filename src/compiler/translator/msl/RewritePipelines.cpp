@@ -149,6 +149,7 @@ class GeneratePipelineStruct : private TIntermRebuild
         const bool modified =
             mPipeline.type != Pipeline::Type::SharedGlobals &&
             mPipeline.type != Pipeline::Type::StorageBuffers &&
+            mPipeline.type != Pipeline::Type::AccelerationStructures &&
             TryCreateModifiedStruct(mCompiler, mSymbolEnv, mIdGen,
                                     mPipeline.externalStructModifyConfig(), pipelineStruct,
                                     mPipeline.getStructTypeName(Pipeline::Variant::Modified),
@@ -1175,6 +1176,7 @@ bool sh::RewritePipelines(TCompiler &compiler,
         {Pipeline::Type::StorageBuffers, outStructs.storageBuffers, nullptr, nullptr},
         {Pipeline::Type::AngleUniforms, outStructs.angleUniforms,
          angleUniformsGlobalInstanceVar.getDriverUniformsVariable(), nullptr},
+        {Pipeline::Type::AccelerationStructures, outStructs.accelerationStructures, nullptr, nullptr},
         {Pipeline::Type::UserUniforms, outStructs.userUniforms, nullptr, nullptr},
         {Pipeline::Type::VertexIn, outStructs.vertexIn, nullptr, &inputVaryings},
         {Pipeline::Type::VertexOut, outStructs.vertexOut, nullptr, &outputVaryings},

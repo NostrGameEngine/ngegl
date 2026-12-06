@@ -704,9 +704,7 @@ TextureRef Texture::createCubeFaceView(uint32_t face)
         switch (textureType())
         {
             case MTLTextureTypeCube:
-                return TextureRef(new Texture(this, pixelFormat(), MTLTextureType2D,
-                                              NSMakeRange(0, mipmapLevels()),
-                                              NSMakeRange(face, 1)));
+                return createSliceView(face, kZeroNativeMipLevel, mipmapLevels(), pixelFormat());
             default:
                 UNREACHABLE();
                 return nullptr;
@@ -723,13 +721,40 @@ TextureRef Texture::createSliceMipView(uint32_t slice, const MipmapNativeLevel &
             case MTLTextureTypeCube:
             case MTLTextureType2D:
             case MTLTextureType2DArray:
-                return TextureRef(new Texture(this, pixelFormat(), MTLTextureType2D,
-                                              NSMakeRange(level.get(), 1), NSMakeRange(slice, 1)));
+                return createSliceView(slice, level, 1, pixelFormat());
             default:
                 UNREACHABLE();
                 return nullptr;
         }
     }
+}
+
+TextureRef Texture::createSubresourceView(MTLTextureType type,
+                                          const MipmapNativeLevel &baseLevel,
+                                          uint32_t levels,
+                                          uint32_t firstSlice,
+                                          uint32_t slices,
+                                          MTLPixelFormat format)
+{
+    const uint32_t sliceCount = cubeFacesOrArrayLength();
+    if (baseLevel.get() >= mipmapLevels() || levels == 0 ||
+        levels > mipmapLevels() - baseLevel.get() || firstSlice >= sliceCount || slices == 0 ||
+        slices > sliceCount - firstSlice || (format != pixelFormat() && !supportFormatView()))
+    {
+        return nullptr;
+    }
+    return TextureRef(new Texture(this, format, type, NSMakeRange(baseLevel.get(), levels),
+                                  NSMakeRange(firstSlice, slices)));
+}
+
+TextureRef Texture::createSliceView(uint32_t slice,
+                                    const MipmapNativeLevel &baseLevel,
+                                    uint32_t levels,
+                                    MTLPixelFormat format)
+{
+    ASSERT(textureType() == MTLTextureType2D || textureType() == MTLTextureType2DArray ||
+           textureType() == MTLTextureTypeCube);
+    return createSubresourceView(MTLTextureType2D, baseLevel, levels, slice, 1, format);
 }
 
 TextureRef Texture::createMipView(const MipmapNativeLevel &level)
@@ -769,6 +794,18 @@ TextureRef Texture::createLayeredShaderImageView(const MipmapNativeLevel &level,
                                   NSMakeRange(0, cubeFacesOrArrayLength())));
 }
 
+TextureRef Texture::createAliasedShaderImageView(const MipmapNativeLevel &level,
+                                                 MTLPixelFormat format)
+{
+    ASSERT(isShaderReadable());
+    ASSERT(isShaderWritable());
+    ASSERT(format == pixelFormat() || supportFormatView());
+    const MTLTextureType aliasType = textureType() == MTLTextureType3D
+                                         ? MTLTextureType3D : MTLTextureType2DArray;
+    return TextureRef(new Texture(this, format, aliasType, NSMakeRange(level.get(), 1),
+                                  NSMakeRange(0, cubeFacesOrArrayLength())));
+}
+
 TextureRef Texture::createShaderImageView2D(const MipmapNativeLevel &level,
                                             int layer,
                                             MTLPixelFormat format)
@@ -777,8 +814,7 @@ TextureRef Texture::createShaderImageView2D(const MipmapNativeLevel &level,
     ASSERT(isShaderWritable());
     ASSERT(format == pixelFormat() || supportFormatView());
     ASSERT(textureType() != MTLTextureType3D);
-    return TextureRef(new Texture(this, format, MTLTextureType2D, NSMakeRange(level.get(), 1),
-                                  NSMakeRange(layer, 1)));
+    return createSliceView(static_cast<uint32_t>(layer), level, 1, format);
 }
 
 TextureRef Texture::createViewWithCompatibleFormat(MTLPixelFormat format)
@@ -829,6 +865,10 @@ uint32_t Texture::cubeFacesOrArrayLength() const
     if (textureType() == MTLTextureTypeCube)
     {
         return 6;
+    }
+    if (textureType() == MTLTextureTypeCubeArray)
+    {
+        return 6 * arrayLength();
     }
     return arrayLength();
 }

@@ -264,6 +264,10 @@
                              GLsizei width, GLsizei height, GLsizei depth,                         \
                              const GLint *attrib_list);                                            \
     /* GL_EXT_texture_type_2_10_10_10_REV */                                                       \
+    /* GL_EXT_texture_view */                                                                      \
+    void textureView(TextureID texturePacked, GLenum target, GLuint origtexture,                   \
+                     GLenum internalformat, GLuint minlevel, GLuint numlevels, GLuint minlayer,    \
+                     GLuint numlayers);                                                            \
     /* GL_EXT_unpack_subimage */                                                                   \
     /* GL_IMG_texture_compression_pvrtc */                                                         \
     /* GL_IMG_texture_compression_pvrtc2 */                                                        \
@@ -345,6 +349,7 @@
     /* GL_OES_texture_npot */                                                                      \
     /* GL_OES_texture_stencil8 */                                                                  \
     /* GL_OES_texture_storage_multisample_2d_array */                                              \
+    /* GL_OES_texture_view */                                                                      \
     /* GL_OES_vertex_array_object */                                                               \
     /* GL_OES_vertex_half_float */                                                                 \
     /* GL_OES_vertex_type_10_10_10_2 */                                                            \
@@ -626,6 +631,25 @@
                         GLboolean unpackFlipY, GLboolean unpackPremultiplyAlpha,                   \
                         GLboolean unpackUnmultiplyAlpha);                                          \
     /* GL_CHROMIUM_lose_context */                                                                 \
-    void loseContext(GraphicsResetStatus currentPacked, GraphicsResetStatus otherPacked);
+    void loseContext(GraphicsResetStatus currentPacked, GraphicsResetStatus otherPacked);          \
+    /* GL_NGE_ray_query */                                                                         \
+    void genAccelerationStructures(GLsizei n, AccelerationStructureID *structuresPacked);          \
+    void deleteAccelerationStructures(GLsizei n, const AccelerationStructureID *structuresPacked); \
+    GLboolean isAccelerationStructure(AccelerationStructureID structurePacked) const;              \
+    void buildTriangleAccelerationStructure(                                                       \
+        AccelerationStructureID structurePacked, BufferID vertexBufferPacked,                      \
+        GLintptr vertexOffset, GLsizei vertexStride, GLsizei vertexCount,                          \
+        BufferID indexBufferPacked, GLintptr indexOffset, GLenum indexType, GLsizei indexCount,    \
+        GLbitfield flags);                                                                         \
+    void buildAabbAccelerationStructure(AccelerationStructureID structurePacked,                   \
+                                        BufferID bufferPacked, GLintptr offset, GLsizei stride,    \
+                                        GLsizei count, GLbitfield flags);                          \
+    void setAccelerationStructureInstance(AccelerationStructureID structurePacked,                 \
+                                          GLuint instance, AccelerationStructureID blasPacked,     \
+                                          const GLfloat *transform, GLuint customIndex,            \
+                                          GLuint mask, GLbitfield flags);                          \
+    void buildTopLevelAccelerationStructure(AccelerationStructureID structurePacked,               \
+                                            GLsizei instanceCount, GLbitfield flags);              \
+    void bindAccelerationStructure(GLuint binding, AccelerationStructureID structurePacked);
 
 #endif  // ANGLE_CONTEXT_API_EXT_AUTOGEN_H_

@@ -1251,6 +1251,9 @@ ShCompileOptions TCompiler::adjustOptions(const ShCompileOptions &compileOptions
         compileOptions.expandFragmentOutputsToVec4   = false;
     }
 
+    // Native ray queries currently use the AST translator on both backends.
+    if (mResources.NGE_ray_query) compileOptions.useIR = false;
+
 #if !defined(ANGLE_IR)
     compileOptions.useIR = false;
 #endif
@@ -1416,6 +1419,7 @@ void TCompiler::setResourceString()
         << ":MaxDualSourceDrawBuffers:" << mResources.MaxDualSourceDrawBuffers
         << ":MaxViewsOVR:" << mResources.MaxViewsOVR
         << ":NV_draw_buffers:" << mResources.NV_draw_buffers
+        << ":NGE_ray_query:" << mResources.NGE_ray_query
         << ":ANGLE_multi_draw:" << mResources.ANGLE_multi_draw
         << ":ANGLE_base_vertex_base_instance_shader_builtin:" << mResources.ANGLE_base_vertex_base_instance_shader_builtin
         << ":APPLE_clip_distance:" << mResources.APPLE_clip_distance

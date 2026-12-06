@@ -197,7 +197,8 @@ class Writer:
         # * SPV_EXT_demote_to_helper_invocation is exposed by
         #   VK_EXT_shader_demote_to_helper_invocation.
         cherry_picked_extensions = {
-            'SPV_EXT_fragment_shader_interlock', 'SPV_EXT_demote_to_helper_invocation'
+            'SPV_EXT_fragment_shader_interlock', 'SPV_EXT_demote_to_helper_invocation',
+            'SPV_KHR_ray_query'
         }
 
         # If an instruction has a parameter of these types, the instruction is ignored
@@ -274,6 +275,10 @@ class Writer:
         return all([dep in self.unsupported_capabilities for dep in depends])
 
     def requires_unsupported_extension(self, item):
+        # This common type is also provided by SPV_KHR_ray_query. Its grammar lists
+        # the other providers, which do not require enabling full ray-tracing pipelines.
+        if item.get('opname') == 'OpTypeAccelerationStructureKHR':
+            return False
         extensions = item.get('extensions', [])
         return any([ext not in self.supported_extensions for ext in extensions])
 

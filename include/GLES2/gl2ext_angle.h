@@ -614,6 +614,37 @@ GL_APICALL void GL_APIENTRY glGetFramebufferPixelLocalStorageParameteruivANGLE (
 #endif
 #endif /* GL_ANGLE_shader_pixel_local_storage */
 
+
+#ifndef GL_NGE_ray_query
+#define GL_NGE_ray_query 1
+#define GL_MAX_ACCELERATION_STRUCTURE_BINDINGS 0x6000
+#define GL_ACCELERATION_STRUCTURE 0x6001
+#define GL_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT 0x1
+#define GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT 0x2
+#define GL_ACCELERATION_STRUCTURE_INSTANCE_TRIANGLE_CULL_DISABLE_BIT 0x1
+#define GL_ACCELERATION_STRUCTURE_INSTANCE_TRIANGLE_FLIP_FACING_BIT 0x2
+#define GL_ACCELERATION_STRUCTURE_INSTANCE_FORCE_OPAQUE_BIT 0x4
+#define GL_ACCELERATION_STRUCTURE_INSTANCE_FORCE_NON_OPAQUE_BIT 0x8
+typedef void (GL_APIENTRYP PFNGLGENACCELERATIONSTRUCTURESPROC)(GLsizei n, GLuint * structures);
+typedef void (GL_APIENTRYP PFNGLDELETEACCELERATIONSTRUCTURESPROC)(GLsizei n, const GLuint * structures);
+typedef GLboolean (GL_APIENTRYP PFNGLISACCELERATIONSTRUCTUREPROC)(GLuint structure);
+typedef void (GL_APIENTRYP PFNGLBUILDTRIANGLEACCELERATIONSTRUCTUREPROC)(GLuint structure, GLuint vertexBuffer, GLintptr vertexOffset, GLsizei vertexStride, GLsizei vertexCount, GLuint indexBuffer, GLintptr indexOffset, GLenum indexType, GLsizei indexCount, GLbitfield flags);
+typedef void (GL_APIENTRYP PFNGLBUILDAABBACCELERATIONSTRUCTUREPROC)(GLuint structure, GLuint buffer, GLintptr offset, GLsizei stride, GLsizei count, GLbitfield flags);
+typedef void (GL_APIENTRYP PFNGLSETACCELERATIONSTRUCTUREINSTANCEPROC)(GLuint structure, GLuint instance, GLuint blas, const GLfloat * transform, GLuint customIndex, GLuint mask, GLbitfield flags);
+typedef void (GL_APIENTRYP PFNGLBUILDTOPLEVELACCELERATIONSTRUCTUREPROC)(GLuint structure, GLsizei instanceCount, GLbitfield flags);
+typedef void (GL_APIENTRYP PFNGLBINDACCELERATIONSTRUCTUREPROC)(GLuint binding, GLuint structure);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL void GL_APIENTRY glGenAccelerationStructures(GLsizei n, GLuint * structures);
+GL_APICALL void GL_APIENTRY glDeleteAccelerationStructures(GLsizei n, const GLuint * structures);
+GL_APICALL GLboolean GL_APIENTRY glIsAccelerationStructure(GLuint structure);
+GL_APICALL void GL_APIENTRY glBuildTriangleAccelerationStructure(GLuint structure, GLuint vertexBuffer, GLintptr vertexOffset, GLsizei vertexStride, GLsizei vertexCount, GLuint indexBuffer, GLintptr indexOffset, GLenum indexType, GLsizei indexCount, GLbitfield flags);
+GL_APICALL void GL_APIENTRY glBuildAabbAccelerationStructure(GLuint structure, GLuint buffer, GLintptr offset, GLsizei stride, GLsizei count, GLbitfield flags);
+GL_APICALL void GL_APIENTRY glSetAccelerationStructureInstance(GLuint structure, GLuint instance, GLuint blas, const GLfloat * transform, GLuint customIndex, GLuint mask, GLbitfield flags);
+GL_APICALL void GL_APIENTRY glBuildTopLevelAccelerationStructure(GLuint structure, GLsizei instanceCount, GLbitfield flags);
+GL_APICALL void GL_APIENTRY glBindAccelerationStructure(GLuint binding, GLuint structure);
+#endif
+#endif
+
 // clang-format on
 
 #ifndef GL_ANGLE_yuv_internal_format

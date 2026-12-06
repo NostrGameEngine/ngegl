@@ -40,6 +40,30 @@ namespace rx
 namespace
 {
 
+// Metal permits reinterpreting native, uncompressed color formats with equal
+// texel sizes. Emulated and swizzled formats can have a different byte layout
+// than their GLES format and therefore need a separate implementation.
+bool IsNativeTextureViewColorFormat(const mtl::Format &format)
+{
+    if (!format.valid() || format.actualFormatId != format.intendedFormatId || format.swizzled ||
+        format.hasDepthOrStencilBits() || format.actualAngleFormat().isBlock ||
+        format.actualAngleFormat().isYUV)
+    {
+        return false;
+    }
+    switch (format.actualAngleFormat().pixelBytes)
+    {
+        case 1:
+        case 2:
+        case 4:
+        case 8:
+        case 16:
+            return true;
+        default:
+            return false;
+    }
+}
+
 gl::ImageIndex GetZeroLevelIndex(const mtl::TextureRef &image)
 {
     switch (image->textureType())
@@ -860,6 +884,11 @@ class TextureMtl::NativeTextureWrapperWithViewSupport : public NativeTextureWrap
         return mNativeTexture->createLayeredShaderImageView(getNativeLevel(glLevel), format);
     }
 
+    mtl::TextureRef createAliasedShaderImageView(GLuint glLevel, MTLPixelFormat format)
+    {
+        return mNativeTexture->createAliasedShaderImageView(getNativeLevel(glLevel), format);
+    }
+
     mtl::TextureRef createShaderImageView2D(GLuint glLevel, int layer, MTLPixelFormat format)
     {
         return mNativeTexture->createShaderImageView2D(getNativeLevel(glLevel), layer, format);
@@ -893,14 +922,17 @@ void TextureMtl::deallocateNativeStorage(bool keepImages, bool keepSamplerStateA
     if (!keepImages)
     {
         mTexImageDefs.clear();
-        mShaderImageViews.clear();
-        mLayeredShaderImageViews.clear();
     }
     else if (mNativeTextureStorage)
     {
         // Release native texture but keep its image definitions.
         retainImageDefinitions();
     }
+
+    // Views refer to this native storage, even when image definitions survive.
+    mShaderImageViews.clear();
+    mLayeredShaderImageViews.clear();
+    mAliasedShaderImageViews.clear();
 
     mNativeTextureStorage       = nullptr;
     mViewFromBaseToMaxLevel     = nullptr;
@@ -1071,7 +1103,8 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
     // Metal requires PixelFormatView usage at allocation time for those aliases.
     bool allowFormatView =
         (mState.getImmutableFormat() &&
-         contextMtl->getNativeFormatCaps(format.metalFormat).writable) ||
+         (contextMtl->getNativeFormatCaps(format.metalFormat).writable ||
+          IsNativeTextureViewColorFormat(format))) ||
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
             contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
@@ -1648,6 +1681,78 @@ angle::Result TextureMtl::copyCompressedTexture(const gl::Context *context,
     return angle::Result::Stop;
 }
 
+angle::Result TextureMtl::setTextureView(const gl::Context *context,
+                                         const gl::Texture *source,
+                                         GLenum internalFormat,
+                                         GLuint minLevel,
+                                         GLuint numLevels,
+                                         GLuint minLayer,
+                                         GLuint numLayers)
+{
+    ContextMtl *contextMtl = mtl::GetImpl(context);
+    auto *sourceMtl = mtl::GetImpl(source);
+    MTLTextureType nativeType;
+    switch (mState.getType())
+    {
+        case gl::TextureType::_2D:
+            nativeType = MTLTextureType2D;
+            break;
+        case gl::TextureType::_2DArray:
+            nativeType = MTLTextureType2DArray;
+            break;
+        case gl::TextureType::CubeMap:
+            nativeType = MTLTextureTypeCube;
+            break;
+        case gl::TextureType::CubeMapArray:
+            nativeType = MTLTextureTypeCubeArray;
+            break;
+        case gl::TextureType::_3D:
+            nativeType = MTLTextureType3D;
+            break;
+        default:
+            ANGLE_CHECK(contextMtl, false, "Metal texture view target is not implemented",
+                        GL_INVALID_OPERATION);
+            return angle::Result::Stop;
+    }
+    ANGLE_CHECK(contextMtl,
+                source->getType() == gl::TextureType::_2D ||
+                    source->getType() == gl::TextureType::_2DArray ||
+                    source->getType() == gl::TextureType::CubeMap ||
+                    source->getType() == gl::TextureType::CubeMapArray ||
+                    source->getType() == gl::TextureType::_3D,
+                "Metal texture view source is not implemented", GL_INVALID_OPERATION);
+    ANGLE_TRY(sourceMtl->ensureNativeStorageCreated(context, true, ImageMipLevels::EnabledLevels));
+    auto *storage = sourceMtl->mNativeTextureStorage.get();
+    const mtl::Format &format = contextMtl->getPixelFormat(
+        angle::Format::InternalFormatToID(internalFormat));
+    ANGLE_CHECK(contextMtl, storage && format.valid(), "Invalid Metal texture view format",
+                GL_INVALID_OPERATION);
+    const auto &sourceFormat = storage->getFormat();
+    const gl::TextureTarget sourceTarget = gl::TextureTypeToTarget(source->getType(), 0);
+    const GLenum sourceInternalFormat =
+        source->getFormat(sourceTarget, 0).info->sizedInternalFormat;
+    const bool sameFormat = sourceInternalFormat == internalFormat;
+    const bool nativeColorReinterpret = IsNativeTextureViewColorFormat(sourceFormat) &&
+                                        IsNativeTextureViewColorFormat(format) &&
+                                        sourceFormat.actualAngleFormat().pixelBytes ==
+                                            format.actualAngleFormat().pixelBytes;
+    ANGLE_CHECK(contextMtl, sameFormat || nativeColorReinterpret,
+                "Metal texture view format requires emulation", GL_INVALID_OPERATION);
+    mtl::TextureRef nativeView = storage->getNativeTexture()->createSubresourceView(
+        nativeType, storage->getNativeLevel(minLevel), numLevels, minLayer, numLayers,
+        format.metalFormat);
+    ANGLE_CHECK(contextMtl, nativeView && nativeView->valid(), "Cannot create Metal texture view",
+                GL_INVALID_OPERATION);
+    deallocateNativeStorage(false);
+    mSlices = numLayers;
+    mNativeTextureStorage = std::make_unique<NativeTextureWrapperWithViewSupport>(
+        std::move(nativeView), 0, format);
+    ANGLE_TRY(createViewFromBaseToMaxLevel());
+    ANGLE_TRY(ensureSamplerStateCreated(context));
+    contextMtl->invalidateCurrentTextures();
+    return angle::Result::Continue;
+}
+
 angle::Result TextureMtl::setStorage(const gl::Context *context,
                                      gl::TextureType type,
                                      size_t mipmaps,
@@ -2117,9 +2222,83 @@ angle::Result TextureMtl::bindToComputeImage(const gl::Context *context,
                                              int layer,
                                              GLenum format)
 {
+    return bindToLayeredImageImpl(context, encoder, gl::ShaderType::Compute, textureSlotIndex,
+                                  level, layered, layer, format);
+}
+
+angle::Result TextureMtl::bindToGraphicsImage(const gl::Context *context,
+                                              mtl::RenderCommandEncoder *encoder,
+                                              gl::ShaderType shaderType,
+                                              int textureSlotIndex,
+                                              int level,
+                                              bool layered,
+                                              int layer,
+                                              GLenum format)
+{
+    return bindToLayeredImageImpl(context, encoder, shaderType, textureSlotIndex, level, layered,
+                                  layer, format);
+}
+
+angle::Result TextureMtl::bindToGraphicsAliasedImage(const gl::Context *context,
+                                                     mtl::RenderCommandEncoder *encoder,
+                                                     gl::ShaderType shaderType,
+                                                     int textureSlotIndex,
+                                                     int level,
+                                                     GLenum format)
+{
+    return bindToAliasedImageImpl(context, encoder, shaderType, textureSlotIndex, level, format);
+}
+
+angle::Result TextureMtl::bindToComputeAliasedImage(const gl::Context *context,
+                                                    mtl::ComputeCommandEncoder *encoder,
+                                                    int textureSlotIndex,
+                                                    int level,
+                                                    GLenum format)
+{
+    return bindToAliasedImageImpl(context, encoder, gl::ShaderType::Compute, textureSlotIndex,
+                                  level, format);
+}
+
+template <typename Encoder>
+angle::Result TextureMtl::bindToAliasedImageImpl(const gl::Context *context,
+                                                 Encoder *encoder,
+                                                 gl::ShaderType shaderType,
+                                                 int textureSlotIndex,
+                                                 int level,
+                                                 GLenum format)
+{
+    ASSERT(mNativeTextureStorage);
+    ASSERT(mState.getImmutableFormat());
+    ASSERT(0 <= level && static_cast<uint32_t>(level) < mState.getImmutableLevels());
+    ContextMtl *contextMtl = mtl::GetImpl(context);
+    const auto imageFormat =
+        contextMtl->getPixelFormat(angle::Format::InternalFormatToID(format));
+    auto &views = mAliasedShaderImageViews[imageFormat.metalFormat];
+    views.resize(mState.getImmutableLevels());
+    auto &view = views[level];
+    if (!view)
+    {
+        view = mNativeTextureStorage->createAliasedShaderImageView(level, imageFormat.metalFormat);
+    }
+    ANGLE_CHECK(contextMtl, view && view->valid(), "Cannot create Metal image alias view",
+                GL_INVALID_OPERATION);
+    encoder->setRWTexture(shaderType, view, textureSlotIndex);
+    return angle::Result::Continue;
+}
+
+template <typename Encoder>
+angle::Result TextureMtl::bindToLayeredImageImpl(const gl::Context *context,
+                                                 Encoder *encoder,
+                                                 gl::ShaderType shaderType,
+                                                 int textureSlotIndex,
+                                                 int level,
+                                                 bool layered,
+                                                 int layer,
+                                                 GLenum format)
+{
     if (!layered || mState.getType() == gl::TextureType::_2D)
     {
-        return bindToShaderImageImpl(context, encoder, gl::ShaderType::Compute, textureSlotIndex,
+        return bindToShaderImageImpl(context, encoder, shaderType, textureSlotIndex,
                                      level, mState.getType() == gl::TextureType::_2D ? 0 : layer,
                                      format);
     }
@@ -2136,7 +2315,7 @@ angle::Result TextureMtl::bindToComputeImage(const gl::Context *context,
         view = mNativeTextureStorage->createLayeredShaderImageView(level,
                                                                    imageAccessFormat.metalFormat);
     }
-    encoder->setRWTexture(gl::ShaderType::Compute, view, textureSlotIndex);
+    encoder->setRWTexture(shaderType, view, textureSlotIndex);
     return angle::Result::Continue;
 }
 

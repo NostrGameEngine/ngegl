@@ -73,6 +73,7 @@ class GLES1Renderer;
 class MemoryProgramCache;
 class MemoryShaderCache;
 class MemoryObject;
+class AccelerationStructure;
 class PixelLocalStoragePlane;
 class Program;
 class ProgramPipeline;
@@ -664,6 +665,8 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     TransformFeedback *getTransformFeedback(TransformFeedbackID handle) const;
     ProgramPipeline *getProgramPipeline(ProgramPipelineID handle) const;
     MemoryObject *getMemoryObject(MemoryObjectID handle) const;
+    AccelerationStructure *getAccelerationStructure(AccelerationStructureID id) const;
+    AccelerationStructure *getAccelerationStructureBinding(GLuint binding) const;
     Semaphore *getSemaphore(SemaphoreID handle) const;
 
     Texture *getTextureByType(TextureType type) const;

@@ -103,10 +103,10 @@ const TVariable *GetBaseUniform(TIntermTyped *node, bool *isSamplerInStructOut)
         node = op == EOpComma ? asBinary->getRight() : asBinary->getLeft();
     }
 
-    // Only interested in uniform opaque types.  If a function call within another function uses
-    // opaque uniforms in an unsupported way, it will be replaced in a follow up pass after the
-    // calling function is monomorphized.
-    if (node->getType().getQualifier() != EvqUniform)
+    // Uniform opaque resources and invocation-private ray-query arrays can be specialized.
+    // Function parameters are handled in a later pass after their caller is specialized.
+    if (node->getType().getQualifier() != EvqUniform &&
+        !(node->getBasicType() == EbtRayQueryNGE && node->getQualifier() == EvqGlobal))
     {
         return nullptr;
     }
@@ -122,12 +122,17 @@ const TVariable *GetBaseUniform(TIntermTyped *node, bool *isSamplerInStructOut)
 
 TIntermTyped *ExtractSideEffects(TSymbolTable *symbolTable,
                                  TIntermTyped *node,
-                                 TIntermSequence *replacementIndices)
+                                 TIntermSequence *replacementIndices,
+                                 bool preserveCommaSideEffects)
 {
-    // If this is a comma expression, throw away the left hand side.  THIS IS INCORRECT, but it's
-    // overly complicated to try and support it.  The IR already handles this correctly.
+    // Preserve comma side effects for ray-query specialization. Existing transformations for
+    // other opaque resources retain their previous behavior.
     while (node->getAsBinaryNode() != nullptr && node->getAsBinaryNode()->getOp() == EOpComma)
     {
+        if (preserveCommaSideEffects)
+        {
+            replacementIndices->push_back(node->getAsBinaryNode()->getLeft()->deepCopy());
+        }
         node = node->getAsBinaryNode()->getRight();
     }
 
@@ -328,6 +333,16 @@ class MonomorphizeTraverser final : public TIntermTraverser
 
         const TType &type = uniform->getType();
 
+        // SPIR-V Private-storage access chains cannot be passed to functions. Specialize calls
+        // that pass a ray query array or one of its elements, retaining dynamic indices as scalar
+        // parameters. The array's backing storage has been hoisted to invocation-private globals.
+        if (mUnsupportedFunctionArgs[UnsupportedFunctionArgs::RayQueryArray] &&
+            type.getBasicType() == EbtRayQueryNGE &&
+            (callArgument->getAsBinaryNode() != nullptr || funcArgument->getType().isArray()))
+        {
+            return true;
+        }
+
         if (mUnsupportedFunctionArgs[UnsupportedFunctionArgs::StructContainingSamplers])
         {
             // Monomorphize if the parameter is a structure that contains samplers (so in
@@ -408,7 +423,8 @@ class MonomorphizeTraverser final : public TIntermTraverser
             {
                 // Copy the argument and extract the side effects.
                 TIntermTyped *argument =
-                    ExtractSideEffects(mSymbolTable, callArgument, &replacementIndices);
+                    ExtractSideEffects(mSymbolTable, callArgument, &replacementIndices,
+                                       funcArgument->getType().getBasicType() == EbtRayQueryNGE);
 
                 replacedArguments.push_back({argIndex, argument});
             }

@@ -34,6 +34,7 @@ class Context;
 class Framebuffer;
 struct Limitations;
 class MemoryObject;
+class AccelerationStructure;
 class Path;
 class Program;
 class ProgramPipeline;
@@ -231,6 +232,14 @@ class TextureManager : public TypedResourceManager<Texture, TextureManager, Text
         return checkObjectAllocation(factory, handle, type);
     }
 
+    // Publish only after a texture view has been created successfully. On a
+    // failed creation the generated name remains reserved and without a target.
+    void setGeneratedTexture(TextureID handle, Texture *texture)
+    {
+        ASSERT(mObjectMap.contains(handle) && !mObjectMap.query(handle));
+        mObjectMap.assign(handle, texture);
+    }
+
     static Texture *AllocateNewObject(rx::GLImplFactory *factory,
                                       TextureID handle,
                                       TextureType type);
@@ -340,6 +349,24 @@ class ProgramPipelineManager
 
   protected:
     ~ProgramPipelineManager() override;
+};
+
+class AccelerationStructureManager : public ResourceManagerBase
+{
+  public:
+    AccelerationStructureManager();
+
+    bool createAccelerationStructure(rx::GLImplFactory *factory, AccelerationStructureID *outAccelerationStructure);
+    void deleteAccelerationStructure(const Context *context, AccelerationStructureID handle);
+    AccelerationStructure *getAccelerationStructure(AccelerationStructureID handle) const;
+
+  protected:
+    ~AccelerationStructureManager() override;
+
+  private:
+    void reset(const Context *context) override;
+
+    ResourceMap<AccelerationStructure, AccelerationStructureID> mAccelerationStructures;
 };
 
 class MemoryObjectManager : public ResourceManagerBase

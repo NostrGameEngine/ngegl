@@ -1303,6 +1303,10 @@ bool ValidateDispatchCompute(const Context *context,
         return false;
     }
 
+    if (context->getExtensions().rayQueryNGE &&
+        !ValidateAccelerationStructureBindings(context, entryPoint))
+        return false;
+
     const Caps &caps = context->getCaps();
     if (numGroupsX > static_cast<GLuint>(caps.maxComputeWorkGroupCount[0]))
     {
@@ -1335,6 +1339,10 @@ bool ValidateDispatchComputeIndirect(const Context *context,
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kNoActiveProgramWithComputeShader);
         return false;
     }
+
+    if (context->getExtensions().rayQueryNGE &&
+        !ValidateAccelerationStructureBindings(context, entryPoint))
+        return false;
 
     if (indirect < 0)
     {

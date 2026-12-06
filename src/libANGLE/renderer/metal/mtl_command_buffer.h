@@ -573,7 +573,7 @@ class RenderCommandEncoder final : public CommandEncoder
     RenderCommandEncoder &setVisibilityResultMode(MTLVisibilityResultMode mode, size_t offset);
     MTLVisibilityResultMode getVisibilityResultMode() const;
 
-    RenderCommandEncoder &useResource(const BufferRef &resource,
+    RenderCommandEncoder &useResource(const ResourceRef &resource,
                                       MTLResourceUsage usage,
                                       MTLRenderStages stages);
 
@@ -738,6 +738,7 @@ class ComputeCommandEncoder final : public CommandEncoder
 
     ComputeCommandEncoder &setComputePipelineState(id<MTLComputePipelineState> state);
 
+    ComputeCommandEncoder &useResource(const ResourceRef &resource, MTLResourceUsage usage);
     ComputeCommandEncoder &setBuffer(const BufferRef &buffer, size_t offset, uint32_t index);
     ComputeCommandEncoder &setBufferForWrite(const BufferRef &buffer,
                                              size_t offset,

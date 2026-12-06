@@ -21,6 +21,7 @@
 #include "libANGLE/Query.h"
 #include "libANGLE/TransformFeedback.h"
 #include "libANGLE/renderer/ProgramPipelineImpl.h"
+#include "libANGLE/renderer/metal/AccelerationStructureMtl.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/CompilerMtl.h"
 #include "libANGLE/renderer/metal/DisplayMtl.h"
@@ -2055,6 +2056,18 @@ ProgramPipelineImpl *ContextMtl::createProgramPipeline(const gl::ProgramPipeline
     return new ProgramPipelineMtl(data);
 }
 
+AccelerationStructureImpl *ContextMtl::createAccelerationStructure()
+{
+    return new AccelerationStructureMtl();
+}
+
+mtl::CommandBuffer &ContextMtl::getAccelerationStructureCommandBuffer()
+{
+    endEncoding(true);
+    ensureCommandBufferReady();
+    return mCmdBuffer;
+}
+
 // Memory object creation.
 MemoryObjectImpl *ContextMtl::createMemoryObject()
 {
@@ -3015,7 +3028,8 @@ angle::Result ContextMtl::setupDrawImpl(const gl::Context *context,
 
     // This must be called before render command encoder is started.
     bool textureChanged = false;
-    if (mDirtyBits.test(DIRTY_BIT_TEXTURES))
+    if (mDirtyBits.test(DIRTY_BIT_TEXTURES) ||
+        mState.getProgramExecutable()->getActiveImagesMask().any())
     {
         textureChanged = true;
         ANGLE_TRY(handleDirtyActiveTextures(context));
@@ -3278,6 +3292,19 @@ void ContextMtl::setGraphicsStorageBufferSizes(
     mtl::RenderCommandEncoder *encoder)
 {
     mDriverUniforms.storageBufferSizes = sizes;
+    encoder->setData(stage, mDriverUniforms, mtl::kDriverUniformsBindingIndex);
+}
+
+void ContextMtl::setGraphicsImageLayers(gl::ShaderType stage,
+                                        const std::array<uint32_t, 4> &layers,
+                                        const std::array<uint32_t, 4> &aliases,
+                                        mtl::RenderCommandEncoder *encoder)
+{
+    for (size_t index = 0; index < layers.size(); ++index)
+    {
+        mDriverUniforms.storageBufferSizes[index][0] = layers[index];
+        mDriverUniforms.storageBufferSizes[index][1] = aliases[index];
+    }
     encoder->setData(stage, mDriverUniforms, mtl::kDriverUniformsBindingIndex);
 }
 

@@ -18,6 +18,7 @@
 #include "libANGLE/Image.h"
 #include "libANGLE/State.h"
 #include "libANGLE/Surface.h"
+#include "libANGLE/TextureViewOwner.h"
 #include "libANGLE/formatutils.h"
 #include "libANGLE/renderer/ContextImpl.h"
 #include "libANGLE/renderer/GLImplFactory.h"
@@ -155,6 +156,16 @@ TextureState::TextureState(TextureType type)
 
 TextureState::~TextureState() {}
 
+OwnerImageIndex TextureState::toOwnerIndex(const ImageIndex &index) const
+{
+    if (!isTextureView())
+    {
+        return mEGLImageSourceAttributes.toOwnerIndex(index);
+    }
+    return GetTextureViewOwnerIndex(mViewOwnerType, mType, mViewOwnerLevel, mViewOwnerLayer,
+                                    mViewState.numLayers, index);
+}
+
 bool TextureState::swizzleRequired() const
 {
     return mSwizzleState.swizzleRequired();
@@ -165,7 +176,7 @@ GLuint TextureState::getEffectiveBaseLevel() const
     if (mImmutableFormat)
     {
         // GLES 3.0.4 section 3.8.10
-        return std::min(mBaseLevel, mImmutableLevels - 1);
+        return std::min(mBaseLevel, (mViewState.numLevels ? mViewState.numLevels : mImmutableLevels) - 1);
     }
     // Some classes use the effective base level to index arrays with level data. By clamping the
     // effective base level to max levels these arrays need just one extra item to store properties
@@ -180,7 +191,8 @@ GLuint TextureState::getEffectiveMaxLevel() const
     {
         // GLES 3.0.4 section 3.8.10
         GLuint clampedMaxLevel = std::max(mMaxLevel, getEffectiveBaseLevel());
-        clampedMaxLevel        = std::min(clampedMaxLevel, mImmutableLevels - 1);
+        clampedMaxLevel = std::min(
+            clampedMaxLevel, (mViewState.numLevels ? mViewState.numLevels : mImmutableLevels) - 1);
         return clampedMaxLevel;
     }
     if (mEGLImageSourceAttributes.type != gl::TextureType::InvalidEnum)
@@ -1905,6 +1917,82 @@ angle::Result Texture::copyCompressedTexture(Context *context, const Texture *so
     return angle::Result::Continue;
 }
 
+namespace
+{
+GLuint TextureStorageLayerCount(TextureType type, const Extents &size)
+{
+    switch (type)
+    {
+        case TextureType::_2DArray:
+        case TextureType::CubeMapArray:
+        case TextureType::_2DMultisampleArray:
+            return static_cast<GLuint>(size.depth);
+        case TextureType::CubeMap:
+            return 6;
+        default:
+            return 1;
+    }
+}
+}  // namespace
+
+angle::Result Texture::setTextureView(Context *context,
+                                      Texture *source,
+                                      GLenum internalFormat,
+                                      GLuint minLevel,
+                                      GLuint numLevels,
+                                      GLuint minLayer,
+                                      GLuint numLayers)
+{
+    TextureViewState view;
+    if (!source->mState.mViewState.makeView(minLevel, numLevels, minLayer, numLayers, &view))
+    {
+        return angle::Result::Stop;
+    }
+    ANGLE_TRY(source->ensureInitialized(context, EnsureInitializedLevels::AllEnabledLevels));
+    const TextureTarget sourceTarget = TextureTypeToTarget(source->getType(), 0);
+    const ImageDesc &sourceDesc = source->mState.getImageDesc(sourceTarget, minLevel);
+    Extents size = sourceDesc.size;
+    if (mState.mType == TextureType::_2DArray || mState.mType == TextureType::CubeMapArray ||
+        mState.mType == TextureType::_2DMultisampleArray)
+    {
+        size.depth = static_cast<GLsizei>(view.numLayers);
+    }
+    else if (mState.mType != TextureType::_3D)
+    {
+        size.depth = 1;
+    }
+    mState.mImmutableFormat = true;
+    mState.mImmutableLevels = source->mState.mImmutableLevels;
+    mState.mViewState       = view;
+    const auto &sourceOwner = source->mState.mEGLImageSourceAttributes;
+    mState.mViewOwnerType = source->mState.isTextureView()
+                                ? source->mState.mViewOwnerType
+                                : sourceOwner.type != TextureType::InvalidEnum ? sourceOwner.type
+                                                                               : source->getType();
+    mState.mViewOwnerLevel = (source->mState.isTextureView() ? source->mState.mViewOwnerLevel
+                                                            : sourceOwner.level) + minLevel;
+    mState.mViewOwnerLayer = (source->mState.isTextureView() ? source->mState.mViewOwnerLayer
+                                                            : sourceOwner.zoffset) + minLayer;
+    mState.clearImageDescs();
+    const InitState initState = source->mState.mInitState;
+    if (mState.mType == TextureType::_2DMultisample ||
+        mState.mType == TextureType::_2DMultisampleArray)
+    {
+        mState.setImageDescChainMultisample(size, Format(internalFormat), sourceDesc.samples,
+                                           sourceDesc.fixedSampleLocations, initState);
+    }
+    else
+    {
+        mState.setImageDescChain(0, view.numLevels - 1, size, Format(internalFormat), initState);
+    }
+    ANGLE_TRY(mTexture->setTextureView(context, source, internalFormat, minLevel, view.numLevels,
+                                       minLayer, view.numLayers));
+    mDirtyBits.set(DIRTY_BIT_BASE_LEVEL);
+    mDirtyBits.set(DIRTY_BIT_MAX_LEVEL);
+    signalDirtyStorage(initState);
+    return angle::Result::Continue;
+}
+
 angle::Result Texture::setStorage(Context *context,
                                   TextureType type,
                                   GLsizei levels,
@@ -1921,6 +2009,8 @@ angle::Result Texture::setStorage(Context *context,
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(levels);
+    mState.mViewState = TextureViewState::ForStorage(static_cast<GLuint>(levels),
+                                                      TextureStorageLayerCount(type, size));
     mState.clearImageDescs();
     InitState initState = DetermineInitState(context, nullptr, nullptr);
     mState.setImageDescChain(0, static_cast<GLuint>(levels - 1), size, Format(internalFormat),
@@ -1961,6 +2051,7 @@ angle::Result Texture::setStorageMultisample(Context *context,
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(1);
+    mState.mViewState = TextureViewState::ForStorage(1, TextureStorageLayerCount(type, size));
     mState.clearImageDescs();
     InitState initState = DetermineInitState(context, nullptr, nullptr);
     mState.setImageDescChainMultisample(size, Format(internalFormat), samples, fixedSampleLocations,
@@ -1999,6 +2090,8 @@ angle::Result Texture::setStorageExternalMemory(Context *context,
     mState.mIsExternalMemoryTexture = true;
     mState.mImmutableFormat         = true;
     mState.mImmutableLevels         = static_cast<GLuint>(levels);
+    mState.mViewState = TextureViewState::ForStorage(static_cast<GLuint>(levels),
+                                                      TextureStorageLayerCount(type, size));
     mState.clearImageDescs();
     mState.setImageDescChain(0, static_cast<GLuint>(levels - 1), size, Format(internalFormat),
                              InitState::Initialized);
@@ -2032,6 +2125,8 @@ angle::Result Texture::setStorageAttribs(Context *context,
 
     mState.mImmutableFormat = true;
     mState.mImmutableLevels = static_cast<GLuint>(levels);
+    mState.mViewState = TextureViewState::ForStorage(static_cast<GLuint>(levels),
+                                                      TextureStorageLayerCount(type, size));
     mState.clearImageDescs();
     InitState initState = DetermineInitState(context, nullptr, nullptr);
     mState.setImageDescChain(0, static_cast<GLuint>(levels - 1), size, Format(internalFormat),
@@ -2349,6 +2444,8 @@ angle::Result Texture::setStorageEGLImageTarget(Context *context,
 
     mState.mImmutableLevels = imageTarget->getLevelCount();
     mState.mImmutableFormat = true;
+    mState.mViewState = TextureViewState::ForStorage(
+        mState.mImmutableLevels, TextureStorageLayerCount(type, imageTarget->getExtents()));
 
     // Changing the texture to immutable can trigger a change in the base and max levels:
     // GLES 3.0.4 section 3.8.10 pg 158:

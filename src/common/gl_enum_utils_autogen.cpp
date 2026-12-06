@@ -565,6 +565,10 @@ const char *GLenumToString(GLESEnum enumGroup, unsigned int value)
                     return "GL_LIGHT6";
                 case 0x4007:
                     return "GL_LIGHT7";
+                case 0x6000:
+                    return "GL_MAX_ACCELERATION_STRUCTURE_BINDINGS";
+                case 0x6001:
+                    return "GL_ACCELERATION_STRUCTURE";
                 case 0x8000:
                     return "GL_DEPTH_BUFFER_BIT7_QCOM";
                 case 0x8001:
@@ -921,6 +925,14 @@ const char *GLenumToString(GLESEnum enumGroup, unsigned int value)
                     return "GL_MAX_VERTEX_ATTRIB_RELATIVE_OFFSET";
                 case 0x82DA:
                     return "GL_MAX_VERTEX_ATTRIB_BINDINGS";
+                case 0x82DB:
+                    return "GL_TEXTURE_VIEW_MIN_LEVEL_EXT";
+                case 0x82DC:
+                    return "GL_TEXTURE_VIEW_NUM_LEVELS_EXT";
+                case 0x82DD:
+                    return "GL_TEXTURE_VIEW_MIN_LAYER_EXT";
+                case 0x82DE:
+                    return "GL_TEXTURE_VIEW_NUM_LAYERS_EXT";
                 case 0x82DF:
                     return "GL_TEXTURE_IMMUTABLE_LEVELS";
                 case 0x82E0:
@@ -8686,7 +8698,7 @@ struct StringEnumEntry
     unsigned int enumValue;
 };
 
-constexpr std::array<StringEnumEntry, 6207> g_stringEnumTable = {{
+constexpr std::array<StringEnumEntry, 6209> g_stringEnumTable = {{
     {"GL_1PASS_EXT", 0x80A1},
     {"GL_1PASS_SGIS", 0x80A1},
     {"GL_2D", 0x0600},
@@ -8722,6 +8734,7 @@ constexpr std::array<StringEnumEntry, 6207> g_stringEnumTable = {{
     {"GL_4_BYTES_NV", 0x1409},
     {"GL_8X_BIT_ATI", 0x0004},
     {"GL_ABGR_EXT", 0x8000},
+    {"GL_ACCELERATION_STRUCTURE", 0x6001},
     {"GL_ACCUM", 0x0100},
     {"GL_ACCUM_ADJACENT_PAIRS_NV", 0x90AD},
     {"GL_ACCUM_ALPHA_BITS", 0x0D5B},
@@ -11321,6 +11334,7 @@ constexpr std::array<StringEnumEntry, 6207> g_stringEnumTable = {{
     {"GL_MAX_3D_TEXTURE_SIZE_EXT", 0x8073},
     {"GL_MAX_3D_TEXTURE_SIZE_OES", 0x8073},
     {"GL_MAX_4D_TEXTURE_SIZE_SGIS", 0x8138},
+    {"GL_MAX_ACCELERATION_STRUCTURE_BINDINGS", 0x6000},
     {"GL_MAX_ACTIVE_LIGHTS_SGIX", 0x8405},
     {"GL_MAX_ARRAY_TEXTURE_LAYERS", 0x88FF},
     {"GL_MAX_ARRAY_TEXTURE_LAYERS_EXT", 0x88FF},

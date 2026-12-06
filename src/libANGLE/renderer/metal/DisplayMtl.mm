@@ -1022,12 +1022,20 @@ void DisplayMtl::ensureCapsInitialized() const
         mNativeCaps.maxAtomicCounterBufferBindings                         = 1;
         mNativeCaps.maxAtomicCounterBufferSize                             = mtl::kMaxUBOSize;
         mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]        = 4;
-        mNativeCaps.maxCombinedImageUniforms                               = 4;
+        mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex] =
+            mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute];
+        mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment] =
+            mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute];
+        mNativeCaps.maxCombinedImageUniforms = std::max(
+            mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute],
+            mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Vertex] +
+                mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Fragment]);
         mNativeCaps.maxImageUnits = std::max(mNativeCaps.maxImageUnits, 4);
         // Storage blocks and color targets use independent Metal argument tables.
         // Derive the aggregate GLES link limit from both supported pipeline types.
         mNativeCaps.maxCombinedShaderOutputResources = std::max(
-            mNativeCaps.maxCombinedShaderStorageBlocks + mNativeCaps.maxDrawBuffers,
+            mNativeCaps.maxCombinedShaderStorageBlocks + mNativeCaps.maxDrawBuffers +
+                mNativeCaps.maxCombinedImageUniforms,
             mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute] +
                 mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute]);
     }
@@ -1069,6 +1077,13 @@ void DisplayMtl::initializeExtensions() const
 {
     // Reset
     mNativeExtensions = gl::Extensions();
+    if (@available(macOS 12.0, iOS 16.0, *))
+    {
+        mNativeExtensions.rayQueryNGE = angle::GetBoolEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY") &&
+            mMetalDevice.get().supportsRaytracing && mMetalDevice.get().supportsRaytracingFromRender &&
+            mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
+    }
+
 
     // Enable this for simple buffer readback testing, but some functionality is missing.
     // NOTE(hqle): Support full mapBufferRangeEXT extension.

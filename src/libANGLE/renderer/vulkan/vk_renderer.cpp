@@ -197,7 +197,7 @@ constexpr uint32_t kPipelineCacheVkUpdatePeriod = 60;
 // extensions.  While implementations are not required to expose an extension that is promoted to
 // later versions, they always do so in practice.  Avoiding later core versions helps keep the
 // initialization logic simpler.
-constexpr uint32_t kPreferredVulkanAPIVersion = VK_API_VERSION_1_1;
+constexpr uint32_t kPreferredVulkanAPIVersion = VK_API_VERSION_1_2;
 
 bool IsVulkan11(uint32_t apiVersion)
 {
@@ -2634,7 +2634,7 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
             // This is the highest version of core Vulkan functionality that ANGLE uses.  Per the
             // Vulkan spec, the application is allowed to specify a higher version than supported by
             // the instance.  ANGLE still respects the *device's* version.
-            highestApiVersion = kPreferredVulkanAPIVersion;
+            highestApiVersion = std::min(mInstanceVersion, kPreferredVulkanAPIVersion);
         }
     }
 
@@ -3125,6 +3125,13 @@ void Renderer::appendDeviceExtensionFeaturesNotPromoted(
     VkPhysicalDeviceFeatures2KHR *deviceFeatures,
     VkPhysicalDeviceProperties2 *deviceProperties)
 {
+    if (ExtensionFound(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, deviceExtensionNames))
+    {
+        vk::AddToPNextChain(deviceFeatures, &mAccelerationStructureFeatures);
+        vk::AddToPNextChain(deviceProperties, &mAccelerationStructureProperties);
+    }
+    if (ExtensionFound(VK_KHR_RAY_QUERY_EXTENSION_NAME, deviceExtensionNames))
+        vk::AddToPNextChain(deviceFeatures, &mRayQueryFeatures);
     if (ExtensionFound(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, deviceExtensionNames))
     {
         vk::AddToPNextChain(deviceFeatures, &mProvokingVertexFeatures);
@@ -3437,7 +3444,8 @@ void Renderer::appendDeviceExtensionFeaturesPromotedTo12(
         vk::AddToPNextChain(deviceFeatures, &mUniformBufferStandardLayoutFeatures);
     }
 
-    if (ExtensionFound(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, deviceExtensionNames))
+    if (mDeviceVersion >= VK_API_VERSION_1_2 ||
+        ExtensionFound(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME, deviceExtensionNames))
     {
         vk::AddToPNextChain(deviceFeatures, &mBufferDeviceAddressFeatures);
     }
@@ -3858,6 +3866,12 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
     mExternalMemoryHostProperties.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT;
 
+    mAccelerationStructureFeatures = {};
+    mAccelerationStructureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+    mRayQueryFeatures = {};
+    mRayQueryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+    mAccelerationStructureProperties = {};
+    mAccelerationStructureProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
     mBufferDeviceAddressFeatures = {};
     mBufferDeviceAddressFeatures.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES;
@@ -3985,6 +3999,9 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
     mShaderDemoteToHelperInvocationFeatures.pNext     = nullptr;
     mPhysicalDeviceGlobalPriorityQueryFeatures.pNext  = nullptr;
     mExternalMemoryHostProperties.pNext               = nullptr;
+    mAccelerationStructureFeatures.pNext             = nullptr;
+    mRayQueryFeatures.pNext                          = nullptr;
+    mAccelerationStructureProperties.pNext           = nullptr;
     mBufferDeviceAddressFeatures.pNext                = nullptr;
     mShaderAtomicInt64Features.pNext                  = nullptr;
     mTextureCompressionASTC3DFeatures.pNext           = nullptr;
@@ -4024,6 +4041,18 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
 //
 void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &deviceExtensionNames)
 {
+    if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled)
+    {
+        mEnabledDeviceExtensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+        mEnabledDeviceExtensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+        mEnabledDeviceExtensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+        mAccelerationStructureFeatures.accelerationStructureCaptureReplay = VK_FALSE;
+        mAccelerationStructureFeatures.accelerationStructureIndirectBuild = VK_FALSE;
+        mAccelerationStructureFeatures.accelerationStructureHostCommands = VK_FALSE;
+        mAccelerationStructureFeatures.descriptorBindingAccelerationStructureUpdateAfterBind = VK_FALSE;
+        vk::AddToPNextChain(&mEnabledFeatures, &mAccelerationStructureFeatures);
+        vk::AddToPNextChain(&mEnabledFeatures, &mRayQueryFeatures);
+    }
     if (mFeatures.supportsSharedPresentableImageExtension.enabled)
     {
         mEnabledDeviceExtensions.push_back(VK_KHR_SHARED_PRESENTABLE_IMAGE_EXTENSION_NAME);
@@ -4459,7 +4488,8 @@ void Renderer::enableDeviceExtensionsPromotedTo12(const vk::ExtensionNameList &d
     }
     if (mFeatures.supportsBufferDeviceAddress.enabled)
     {
-        mEnabledDeviceExtensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+        if (mDeviceVersion < VK_API_VERSION_1_2)
+            mEnabledDeviceExtensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
         vk::AddToPNextChain(&mEnabledFeatures, &mBufferDeviceAddressFeatures);
     }
     if (mFeatures.supportsShaderAtomicInt64.enabled)
@@ -4717,6 +4747,21 @@ angle::Result Renderer::enableDeviceExtensions(vk::ErrorContext *context,
 
 void Renderer::initDeviceExtensionEntryPoints()
 {
+    if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled)
+    {
+        mRayQueryFunctions.create = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
+            vkGetDeviceProcAddr(mDevice, "vkCreateAccelerationStructureKHR"));
+        mRayQueryFunctions.destroy = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(
+            vkGetDeviceProcAddr(mDevice, "vkDestroyAccelerationStructureKHR"));
+        mRayQueryFunctions.getBuildSizes = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(
+            vkGetDeviceProcAddr(mDevice, "vkGetAccelerationStructureBuildSizesKHR"));
+        mRayQueryFunctions.getAddress = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(
+            vkGetDeviceProcAddr(mDevice, "vkGetAccelerationStructureDeviceAddressKHR"));
+        mRayQueryFunctions.cmdBuild = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(
+            vkGetDeviceProcAddr(mDevice, "vkCmdBuildAccelerationStructuresKHR"));
+        mRayQueryFunctions.getBufferAddress = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(
+            vkGetDeviceProcAddr(mDevice, "vkGetBufferDeviceAddress"));
+    }
 #if !defined(ANGLE_SHARED_LIBVULKAN)
     // Device entry points
     if (mFeatures.supportsTransformFeedbackExtension.enabled)
@@ -5699,6 +5744,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
                             UseVulkanSwapchain useVulkanSwapchain,
                             angle::NativeWindowSystem nativeWindowSystem)
 {
+    mNativeRayQuery = false;
+    mRayQueryFunctions = {};
     // App based feature overrides.
     appBasedFeatureOverrides(deviceExtensionNames);
 
@@ -7208,10 +7255,20 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // currently disabled.
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsClipCullDistanceInGSAndTS, false);
 
+    mNativeRayQuery = mDeviceVersion >= VK_API_VERSION_1_2 &&
+        ExtensionFound(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, deviceExtensionNames) &&
+        ExtensionFound(VK_KHR_RAY_QUERY_EXTENSION_NAME, deviceExtensionNames) &&
+        ExtensionFound(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, deviceExtensionNames) &&
+        mAccelerationStructureFeatures.accelerationStructure && mRayQueryFeatures.rayQuery &&
+        mBufferDeviceAddressFeatures.bufferDeviceAddress &&
+        mAccelerationStructureProperties.maxPerStageDescriptorAccelerationStructures >= 4 &&
+        mAccelerationStructureProperties.maxDescriptorSetAccelerationStructures >= 4 &&
+        mAccelerationStructureProperties.maxInstanceCount >= 65536;
+
     // http://anglebug.com/442950569
-    // feature is currently experimental (i.e. dont default enable even if device supports it)
-    // keep it as an opt-in override instead
-    ANGLE_FEATURE_CONDITION(&mFeatures, supportsBufferDeviceAddress, false);
+    // Ray queries require device addresses. The feature condition also respects
+    // explicit ANGLE feature overrides.
+    ANGLE_FEATURE_CONDITION(&mFeatures, supportsBufferDeviceAddress, mNativeRayQuery);
 
     // Disable memory report feature overrides if extension is not supported.
     if ((mFeatures.logMemoryReportCallbacks.enabled || mFeatures.logMemoryReportStats.enabled) &&

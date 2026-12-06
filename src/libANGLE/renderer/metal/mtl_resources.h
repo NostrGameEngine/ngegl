@@ -256,6 +256,19 @@ class Texture final : public Resource,
     TextureRef createCubeFaceView(uint32_t face);
     // Create a view of one slice at a level.
     TextureRef createSliceMipView(uint32_t slice, const MipmapNativeLevel &level);
+    // Create a texture view over a contiguous set of native mip levels and slices.
+    TextureRef createSubresourceView(MTLTextureType type,
+                                     const MipmapNativeLevel &baseLevel,
+                                     uint32_t levels,
+                                     uint32_t firstSlice,
+                                     uint32_t slices,
+                                     MTLPixelFormat format);
+    // Create a 2D view of a single slice and a contiguous range of mip levels.
+    // The returned texture shares the original allocation.
+    TextureRef createSliceView(uint32_t slice,
+                               const MipmapNativeLevel &baseLevel,
+                               uint32_t levels,
+                               MTLPixelFormat format);
     // Create a levels range view
     TextureRef createMipsView(const MipmapNativeLevel &baseLevel, uint32_t levels);
     // Create a view of a level.
@@ -264,6 +277,7 @@ class Texture final : public Resource,
     TextureRef createViewWithDifferentFormat(MTLPixelFormat format);
     // Create a view for a shader image binding.
     TextureRef createLayeredShaderImageView(const MipmapNativeLevel &level, MTLPixelFormat format);
+    TextureRef createAliasedShaderImageView(const MipmapNativeLevel &level, MTLPixelFormat format);
     TextureRef createShaderImageView2D(const MipmapNativeLevel &level,
                                        int layer,
                                        MTLPixelFormat format);

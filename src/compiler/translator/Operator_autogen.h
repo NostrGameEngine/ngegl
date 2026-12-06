@@ -433,6 +433,31 @@ enum TOperator : uint16_t
     // Group MetalCommon
     EOpLoopForwardProgress,
     EOpSaturate,
+
+    // Group RayQuery
+    EOpRayQueryInitializeEXT,
+    EOpRayQueryProceedEXT,
+    EOpRayQueryConfirmIntersectionEXT,
+    EOpRayQueryTerminateEXT,
+    EOpRayQueryGenerateIntersectionEXT,
+    EOpRayQueryGetRayTMinEXT,
+    EOpRayQueryGetRayFlagsEXT,
+    EOpRayQueryGetWorldRayOriginEXT,
+    EOpRayQueryGetWorldRayDirectionEXT,
+    EOpRayQueryGetIntersectionTypeEXT,
+    EOpRayQueryGetIntersectionTEXT,
+    EOpRayQueryGetIntersectionInstanceCustomIndexEXT,
+    EOpRayQueryGetIntersectionInstanceIdEXT,
+    EOpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT,
+    EOpRayQueryGetIntersectionGeometryIndexEXT,
+    EOpRayQueryGetIntersectionPrimitiveIndexEXT,
+    EOpRayQueryGetIntersectionBarycentricsEXT,
+    EOpRayQueryGetIntersectionFrontFaceEXT,
+    EOpRayQueryGetIntersectionObjectRayOriginEXT,
+    EOpRayQueryGetIntersectionObjectRayDirectionEXT,
+    EOpRayQueryGetIntersectionObjectToWorldEXT,
+    EOpRayQueryGetIntersectionWorldToObjectEXT,
+    EOpRayQueryGetIntersectionCandidateAABBOpaqueEXT,
 };
 
 // Returns the string corresponding to the operator in GLSL.  For built-in functions use the
@@ -555,6 +580,10 @@ static inline bool IsPixelLocalStore(TOperator op)
 static inline bool IsPixelLocal(TOperator op)
 {
     return op >= EOpPixelLocalLoadANGLE && op <= EOpPixelLocalStoreANGLE;
+}
+static inline bool IsRayQuery(TOperator op)
+{
+    return op >= EOpRayQueryInitializeEXT && op <= EOpRayQueryGetIntersectionCandidateAABBOpaqueEXT;
 }
 }  // namespace BuiltInGroup
 

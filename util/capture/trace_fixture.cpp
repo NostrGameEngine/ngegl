@@ -194,6 +194,7 @@ GLuint *gBufferMap;
 GLuint *gFenceNVMap;
 GLuint *gFramebufferMap;
 GLuint **gFramebufferMapPerContext;
+GLuint *gAccelerationStructureMap = nullptr;
 GLuint *gMemoryObjectMap;
 GLuint *gProgramPipelineMap;
 GLuint *gQueryMap;
@@ -451,6 +452,8 @@ void FinishReplay()
     delete[] gFramebufferMap;
     delete[] gShaderProgramMap;
     delete[] gFenceNVMap;
+    delete[] gAccelerationStructureMap;
+    gAccelerationStructureMap = nullptr;
     delete[] gMemoryObjectMap;
     delete[] gProgramPipelineMap;
     delete[] gQueryMap;
@@ -568,6 +571,16 @@ void UpdateFramebufferID(GLuint id, GLsizei readBufferOffset)
 void UpdateFramebufferID2(GLuint contextId, GLuint id, GLsizei readBufferOffset)
 {
     UpdateResourceMapPerContext(gFramebufferMapPerContext, contextId, id, readBufferOffset);
+}
+
+void InitializeAccelerationStructureMap(uint32_t maxID)
+{
+    delete[] gAccelerationStructureMap;
+    gAccelerationStructureMap = AllocateZeroedUints(maxID);
+}
+void UpdateAccelerationStructureID(GLuint id, GLsizei readBufferOffset)
+{
+    UpdateResourceMap(gAccelerationStructureMap, id, readBufferOffset);
 }
 
 void UpdateMemoryObjectID(GLuint id, GLsizei readBufferOffset)

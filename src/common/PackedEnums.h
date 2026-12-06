@@ -793,6 +793,7 @@ template <typename T>
 struct IsResourceIDType;
 
 #define ANGLE_GL_ID_TYPES_OP(X) \
+    X(AccelerationStructure)    \
     X(Buffer)                   \
     X(Context)                  \
     X(FenceNV)                  \

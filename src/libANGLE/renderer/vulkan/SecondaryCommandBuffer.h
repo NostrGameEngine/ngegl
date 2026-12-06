@@ -64,6 +64,7 @@ enum class CommandID : uint16_t
     ClearAttachments,
     ClearColorImage,
     ClearDepthStencilImage,
+    BuildAccelerationStructure,
     CopyBuffer,
     CopyBufferToImage,
     CopyImage,
@@ -300,6 +301,17 @@ struct ClearDepthStencilImageParams
     uint32_t padding;
 };
 VERIFY_8_BYTE_ALIGNMENT(ClearDepthStencilImageParams)
+
+struct BuildAccelerationStructureParams
+{
+    CommandHeader header;
+    uint32_t padding;
+    PFN_vkCmdBuildAccelerationStructuresKHR build;
+    VkAccelerationStructureBuildGeometryInfoKHR info;
+    VkAccelerationStructureGeometryKHR geometry;
+    VkAccelerationStructureBuildRangeInfoKHR range;
+};
+VERIFY_8_BYTE_ALIGNMENT(BuildAccelerationStructureParams)
 
 struct CopyBufferParams
 {
@@ -1101,6 +1113,10 @@ class SecondaryCommandBuffer final : angle::NonCopyable
                                 uint32_t rangeCount,
                                 const VkImageSubresourceRange *ranges);
 
+    void buildAccelerationStructure(PFN_vkCmdBuildAccelerationStructuresKHR build,
+        const VkAccelerationStructureBuildGeometryInfoKHR &info,
+        const VkAccelerationStructureGeometryKHR &geometry,
+        const VkAccelerationStructureBuildRangeInfoKHR &range);
     void copyBuffer(const Buffer &srcBuffer,
                     const Buffer &destBuffer,
                     uint32_t regionCount,
@@ -1821,6 +1837,21 @@ ANGLE_INLINE void SecondaryCommandBuffer::clearDepthStencilImage(
     paramStruct->imageLayout  = imageLayout;
     paramStruct->depthStencil = depthStencil;
     paramStruct->range        = ranges[0];
+}
+
+ANGLE_INLINE void SecondaryCommandBuffer::buildAccelerationStructure(PFN_vkCmdBuildAccelerationStructuresKHR build,
+        const VkAccelerationStructureBuildGeometryInfoKHR &info,
+        const VkAccelerationStructureGeometryKHR &geometry,
+        const VkAccelerationStructureBuildRangeInfoKHR &range)
+{
+    ASSERT(info.geometryCount == 1 && !info.pNext && !info.ppGeometries && !geometry.pNext);
+    auto *params = initCommand<BuildAccelerationStructureParams>(CommandID::BuildAccelerationStructure);
+    params->padding = 0;
+    params->build = build;
+    params->info = info;
+    params->info.pGeometries = nullptr;
+    params->geometry = geometry;
+    params->range = range;
 }
 
 ANGLE_INLINE void SecondaryCommandBuffer::copyBuffer(const Buffer &srcBuffer,

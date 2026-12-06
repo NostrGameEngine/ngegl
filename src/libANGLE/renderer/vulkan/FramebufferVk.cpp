@@ -705,9 +705,20 @@ angle::Result FramebufferVk::clearImpl(const gl::Context *context,
                                                     mActiveColorComponentMasksForClear;
     const bool maskedClearStencil = clearStencil && stencilMask != 0xFF;
 
-    // If a rendertarget has colorspace overrides, we need to clear with a draw
-    // to make sure the colorspace override is honored.
-    bool clearColorWithDraw   = clearColor && (maskedClearColor || scissoredClear ||
+    // A bitcast view must be cleared through its typed attachment rather than
+    // vkCmdClearColorImage, which interprets clear values using the owner's format.
+    bool bitcastClear = false;
+    for (size_t colorIndex : clearColorBuffers)
+    {
+        const RenderTargetVk *target = colorRenderTargets[colorIndex];
+        if (!target->isYuvResolve())
+        {
+            bitcastClear |= target->getImageActualFormatID() !=
+                            target->getImageForRenderPass().getActualFormatID();
+        }
+    }
+    // Colorspace and bitcast overrides must be honored by the clear path.
+    bool clearColorWithDraw   = clearColor && (maskedClearColor || scissoredClear || bitcastClear ||
                                              mAttachmentWithColorSpaceOverrideMask.any());
     bool clearDepthWithDraw   = clearDepth && scissoredClear;
     bool clearStencilWithDraw = clearStencil && (maskedClearStencil || scissoredClear);
@@ -857,7 +868,8 @@ angle::Result FramebufferVk::clearImpl(const gl::Context *context,
     // revert to vkCmdClearAttachments.  This is not currently deemed necessary.
     if (((clearColorBuffers.any() && !mEmulatedAlphaAttachmentMask.any() && !maskedClearColor) ||
          clearDepthWithDraw || (clearStencilWithDraw && !maskedClearStencil)) &&
-        !preferDrawOverClearAttachments && mAttachmentWithColorSpaceOverrideMask.none())
+        !preferDrawOverClearAttachments && !bitcastClear &&
+        mAttachmentWithColorSpaceOverrideMask.none())
     {
         if (!contextVk->hasActiveRenderPass())
         {
@@ -2900,8 +2912,7 @@ void FramebufferVk::updateRenderPassDesc(ContextVk *contextVk)
         else
         {
             // Account for attachments with colorspace override
-            angle::FormatID actualFormat =
-                colorRenderTarget->getImageForRenderPass().getActualFormatID();
+            angle::FormatID actualFormat = colorRenderTarget->getImageActualFormatID();
             if (mAttachmentWithColorSpaceOverrideMask[colorIndexGL])
             {
                 actualFormat = colorRenderTarget->getColorspaceOverrideFormatForWrite(actualFormat);
@@ -3410,7 +3421,7 @@ angle::Result FramebufferVk::clearWithDraw(
         ASSERT(colorRenderTarget);
 
         params.colorClearValue = clearColorValues[colorIndexGL];
-        params.colorFormat     = &colorRenderTarget->getImageForRenderPass().getActualFormat();
+        params.colorFormat     = &colorRenderTarget->getImageActualFormat();
         params.colorAttachmentIndexGL = static_cast<uint32_t>(colorIndexGL);
         params.colorMaskFlags =
             gl::BlendStateExt::ColorMaskStorage::GetValueIndexed(colorIndexGL, colorMasks);

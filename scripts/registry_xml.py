@@ -75,6 +75,7 @@ angle_requestable_extensions = [
     "GL_CHROMIUM_color_buffer_float_rgb",
     "GL_CHROMIUM_color_buffer_float_rgba",
     "GL_CHROMIUM_lose_context",
+    "GL_NGE_ray_query",
 ]
 
 gles_requestable_extensions = [
@@ -171,6 +172,7 @@ gles_requestable_extensions = [
     "GL_EXT_texture_storage",
     "GL_EXT_texture_storage_compression",
     "GL_EXT_texture_type_2_10_10_10_REV",
+    "GL_EXT_texture_view",
     "GL_EXT_unpack_subimage",
     "GL_EXT_YUV_target",
     "GL_IMG_texture_compression_pvrtc",
@@ -228,6 +230,7 @@ gles_requestable_extensions = [
     "GL_OES_texture_npot",
     "GL_OES_texture_stencil8",
     "GL_OES_texture_storage_multisample_2d_array",
+    "GL_OES_texture_view",
     "GL_OES_vertex_array_object",
     "GL_OES_vertex_half_float",
     "GL_OES_vertex_type_10_10_10_2",
@@ -444,7 +447,7 @@ supported_cl_extensions = [
 
 # Strip these suffixes from Context entry point names.
 strip_suffixes = [
-    "AMD", "ANDROID", "ANGLE", "CHROMIUM", "EXT", "KHR", "MESA", "NV", "OES", "OVR", "QCOM"
+    "AMD", "ANDROID", "ANGLE", "CHROMIUM", "EXT", "KHR", "MESA", "NGE", "NV", "OES", "OVR", "QCOM"
 ]
 check_sorted('strip_suffixes', strip_suffixes)
 

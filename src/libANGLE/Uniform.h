@@ -105,6 +105,7 @@ struct LinkedUniform
 
     bool isSampler() const { return getUniformTypeInfo().isSampler; }
     bool isImage() const { return getUniformTypeInfo().isImageType; }
+    bool isAccelerationStructure() const { return getType() == GL_ACCELERATION_STRUCTURE; }
     bool isAtomicCounter() const { return IsAtomicCounterType(getType()); }
     bool isInDefaultBlock() const { return pod.bufferIndex == -1; }
     size_t getElementSize() const { return getUniformTypeInfo().externalSize; }

@@ -538,6 +538,8 @@ struct ShBuiltInResources
     int OES_texture_3D;
     int ANGLE_shader_pixel_local_storage;
     int ANGLE_texture_multisample;
+    int NGE_ray_query;
+    int MaxAccelerationStructureBindingsNGE;
     int ANGLE_multi_draw;
     // TODO(http://anglebug.com/40096583) remove after chromium side removal to pass compilation
     int ANGLE_base_vertex_base_instance;

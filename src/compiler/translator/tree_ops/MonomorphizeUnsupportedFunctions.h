@@ -39,6 +39,7 @@ enum class UnsupportedFunctionArgs
     AtomicCounter                = 2,
     Image                        = 3,
     PixelLocalStorage            = 4,
+    RayQueryArray                = 5,
 
     InvalidEnum = 6,
     EnumCount   = 6,

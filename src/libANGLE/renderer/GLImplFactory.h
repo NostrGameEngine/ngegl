@@ -39,6 +39,7 @@ class FenceNVImpl;
 class SyncImpl;
 class FramebufferImpl;
 class MemoryObjectImpl;
+class AccelerationStructureImpl;
 class PathImpl;
 class ProgramExecutableImpl;
 class ProgramImpl;
@@ -96,6 +97,8 @@ class GLImplFactory : angle::NonCopyable
 
     // Program Pipeline object creation
     virtual ProgramPipelineImpl *createProgramPipeline(const gl::ProgramPipelineState &data) = 0;
+
+    virtual AccelerationStructureImpl *createAccelerationStructure() { return nullptr; }
 
     // Memory object creation
     virtual MemoryObjectImpl *createMemoryObject() = 0;

@@ -749,6 +749,7 @@ ANGLE_UTIL_EXPORT PFNGLTEXSTORAGE2DEXTPROC l_glTexStorage2DEXT;
 ANGLE_UTIL_EXPORT PFNGLTEXSTORAGE3DEXTPROC l_glTexStorage3DEXT;
 ANGLE_UTIL_EXPORT PFNGLTEXSTORAGEATTRIBS2DEXTPROC l_glTexStorageAttribs2DEXT;
 ANGLE_UTIL_EXPORT PFNGLTEXSTORAGEATTRIBS3DEXTPROC l_glTexStorageAttribs3DEXT;
+ANGLE_UTIL_EXPORT PFNGLTEXTUREVIEWEXTPROC l_glTextureViewEXT;
 ANGLE_UTIL_EXPORT PFNGLBLENDBARRIERKHRPROC l_glBlendBarrierKHR;
 ANGLE_UTIL_EXPORT PFNGLDEBUGMESSAGECALLBACKKHRPROC l_glDebugMessageCallbackKHR;
 ANGLE_UTIL_EXPORT PFNGLDEBUGMESSAGECONTROLKHRPROC l_glDebugMessageControlKHR;
@@ -769,6 +770,16 @@ ANGLE_UTIL_EXPORT PFNGLGETNUNIFORMUIVKHRPROC l_glGetnUniformuivKHR;
 ANGLE_UTIL_EXPORT PFNGLREADNPIXELSKHRPROC l_glReadnPixelsKHR;
 ANGLE_UTIL_EXPORT PFNGLFRAMEBUFFERPARAMETERIMESAPROC l_glFramebufferParameteriMESA;
 ANGLE_UTIL_EXPORT PFNGLGETFRAMEBUFFERPARAMETERIVMESAPROC l_glGetFramebufferParameterivMESA;
+ANGLE_UTIL_EXPORT PFNGLBINDACCELERATIONSTRUCTUREPROC l_glBindAccelerationStructure;
+ANGLE_UTIL_EXPORT PFNGLBUILDAABBACCELERATIONSTRUCTUREPROC l_glBuildAabbAccelerationStructure;
+ANGLE_UTIL_EXPORT PFNGLBUILDTOPLEVELACCELERATIONSTRUCTUREPROC
+    l_glBuildTopLevelAccelerationStructure;
+ANGLE_UTIL_EXPORT PFNGLBUILDTRIANGLEACCELERATIONSTRUCTUREPROC
+    l_glBuildTriangleAccelerationStructure;
+ANGLE_UTIL_EXPORT PFNGLDELETEACCELERATIONSTRUCTURESPROC l_glDeleteAccelerationStructures;
+ANGLE_UTIL_EXPORT PFNGLGENACCELERATIONSTRUCTURESPROC l_glGenAccelerationStructures;
+ANGLE_UTIL_EXPORT PFNGLISACCELERATIONSTRUCTUREPROC l_glIsAccelerationStructure;
+ANGLE_UTIL_EXPORT PFNGLSETACCELERATIONSTRUCTUREINSTANCEPROC l_glSetAccelerationStructureInstance;
 ANGLE_UTIL_EXPORT PFNGLDELETEFENCESNVPROC l_glDeleteFencesNV;
 ANGLE_UTIL_EXPORT PFNGLFINISHFENCENVPROC l_glFinishFenceNV;
 ANGLE_UTIL_EXPORT PFNGLGENFENCESNVPROC l_glGenFencesNV;
@@ -820,6 +831,7 @@ ANGLE_UTIL_EXPORT PFNGLTEXPARAMETERIUIVOESPROC l_glTexParameterIuivOES;
 ANGLE_UTIL_EXPORT PFNGLTEXBUFFEROESPROC l_glTexBufferOES;
 ANGLE_UTIL_EXPORT PFNGLTEXBUFFERRANGEOESPROC l_glTexBufferRangeOES;
 ANGLE_UTIL_EXPORT PFNGLTEXSTORAGE3DMULTISAMPLEOESPROC l_glTexStorage3DMultisampleOES;
+ANGLE_UTIL_EXPORT PFNGLTEXTUREVIEWOESPROC l_glTextureViewOES;
 ANGLE_UTIL_EXPORT PFNGLBINDVERTEXARRAYOESPROC l_glBindVertexArrayOES;
 ANGLE_UTIL_EXPORT PFNGLDELETEVERTEXARRAYSOESPROC l_glDeleteVertexArraysOES;
 ANGLE_UTIL_EXPORT PFNGLGENVERTEXARRAYSOESPROC l_glGenVertexArraysOES;
@@ -2055,6 +2067,7 @@ void LoadUtilGLES(LoadProc loadProc)
         reinterpret_cast<PFNGLTEXSTORAGEATTRIBS2DEXTPROC>(loadProc("glTexStorageAttribs2DEXT"));
     l_glTexStorageAttribs3DEXT =
         reinterpret_cast<PFNGLTEXSTORAGEATTRIBS3DEXTPROC>(loadProc("glTexStorageAttribs3DEXT"));
+    l_glTextureViewEXT  = reinterpret_cast<PFNGLTEXTUREVIEWEXTPROC>(loadProc("glTextureViewEXT"));
     l_glBlendBarrierKHR = reinterpret_cast<PFNGLBLENDBARRIERKHRPROC>(loadProc("glBlendBarrierKHR"));
     l_glDebugMessageCallbackKHR =
         reinterpret_cast<PFNGLDEBUGMESSAGECALLBACKKHRPROC>(loadProc("glDebugMessageCallbackKHR"));
@@ -2091,6 +2104,25 @@ void LoadUtilGLES(LoadProc loadProc)
         loadProc("glFramebufferParameteriMESA"));
     l_glGetFramebufferParameterivMESA = reinterpret_cast<PFNGLGETFRAMEBUFFERPARAMETERIVMESAPROC>(
         loadProc("glGetFramebufferParameterivMESA"));
+    l_glBindAccelerationStructure = reinterpret_cast<PFNGLBINDACCELERATIONSTRUCTUREPROC>(
+        loadProc("glBindAccelerationStructure"));
+    l_glBuildAabbAccelerationStructure = reinterpret_cast<PFNGLBUILDAABBACCELERATIONSTRUCTUREPROC>(
+        loadProc("glBuildAabbAccelerationStructure"));
+    l_glBuildTopLevelAccelerationStructure =
+        reinterpret_cast<PFNGLBUILDTOPLEVELACCELERATIONSTRUCTUREPROC>(
+            loadProc("glBuildTopLevelAccelerationStructure"));
+    l_glBuildTriangleAccelerationStructure =
+        reinterpret_cast<PFNGLBUILDTRIANGLEACCELERATIONSTRUCTUREPROC>(
+            loadProc("glBuildTriangleAccelerationStructure"));
+    l_glDeleteAccelerationStructures = reinterpret_cast<PFNGLDELETEACCELERATIONSTRUCTURESPROC>(
+        loadProc("glDeleteAccelerationStructures"));
+    l_glGenAccelerationStructures = reinterpret_cast<PFNGLGENACCELERATIONSTRUCTURESPROC>(
+        loadProc("glGenAccelerationStructures"));
+    l_glIsAccelerationStructure =
+        reinterpret_cast<PFNGLISACCELERATIONSTRUCTUREPROC>(loadProc("glIsAccelerationStructure"));
+    l_glSetAccelerationStructureInstance =
+        reinterpret_cast<PFNGLSETACCELERATIONSTRUCTUREINSTANCEPROC>(
+            loadProc("glSetAccelerationStructureInstance"));
     l_glDeleteFencesNV = reinterpret_cast<PFNGLDELETEFENCESNVPROC>(loadProc("glDeleteFencesNV"));
     l_glFinishFenceNV  = reinterpret_cast<PFNGLFINISHFENCENVPROC>(loadProc("glFinishFenceNV"));
     l_glGenFencesNV    = reinterpret_cast<PFNGLGENFENCESNVPROC>(loadProc("glGenFencesNV"));
@@ -2174,6 +2206,7 @@ void LoadUtilGLES(LoadProc loadProc)
         reinterpret_cast<PFNGLTEXBUFFERRANGEOESPROC>(loadProc("glTexBufferRangeOES"));
     l_glTexStorage3DMultisampleOES = reinterpret_cast<PFNGLTEXSTORAGE3DMULTISAMPLEOESPROC>(
         loadProc("glTexStorage3DMultisampleOES"));
+    l_glTextureViewOES = reinterpret_cast<PFNGLTEXTUREVIEWOESPROC>(loadProc("glTextureViewOES"));
     l_glBindVertexArrayOES =
         reinterpret_cast<PFNGLBINDVERTEXARRAYOESPROC>(loadProc("glBindVertexArrayOES"));
     l_glDeleteVertexArraysOES =

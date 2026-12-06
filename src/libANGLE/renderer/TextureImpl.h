@@ -164,6 +164,16 @@ class TextureImpl : public FramebufferAttachmentObjectImpl
                                            bool unpackUnmultiplyAlpha,
                                            const gl::Texture *source);
 
+    // Create a view of the source texture. The offsets are relative to that view,
+    // while the implementation retains the underlying allocation independently.
+    virtual angle::Result setTextureView(const gl::Context *context,
+                                         const gl::Texture *source,
+                                         GLenum internalFormat,
+                                         GLuint minLevel,
+                                         GLuint numLevels,
+                                         GLuint minLayer,
+                                         GLuint numLayers);
+
     virtual angle::Result setStorage(const gl::Context *context,
                                      gl::TextureType type,
                                      size_t levels,

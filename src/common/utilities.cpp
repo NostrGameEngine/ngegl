@@ -586,7 +586,7 @@ bool IsAtomicCounterType(GLenum type)
 bool IsOpaqueType(GLenum type)
 {
     // ESSL 3.10 section 4.1.7 defines opaque types as: samplers, images and atomic counters.
-    return IsImageType(type) || IsSamplerType(type) || IsAtomicCounterType(type);
+    return type == GL_ACCELERATION_STRUCTURE || IsImageType(type) || IsSamplerType(type) || IsAtomicCounterType(type);
 }
 
 bool IsMatrixType(GLenum type)

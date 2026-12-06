@@ -156,6 +156,22 @@ class TSymbolTableBase
     TSymbol *m_gl_inTESES3_2                                 = nullptr;
     TSymbol *m_gl_ClipDistance                               = nullptr;
     TSymbol *m_gl_CullDistance                               = nullptr;
+    TSymbol *m_gl_RayFlagsNoneEXT                            = nullptr;
+    TSymbol *m_gl_RayFlagsOpaqueEXT                          = nullptr;
+    TSymbol *m_gl_RayFlagsNoOpaqueEXT                        = nullptr;
+    TSymbol *m_gl_RayFlagsTerminateOnFirstHitEXT             = nullptr;
+    TSymbol *m_gl_RayFlagsSkipClosestHitShaderEXT            = nullptr;
+    TSymbol *m_gl_RayFlagsCullBackFacingTrianglesEXT         = nullptr;
+    TSymbol *m_gl_RayFlagsCullFrontFacingTrianglesEXT        = nullptr;
+    TSymbol *m_gl_RayFlagsCullOpaqueEXT                      = nullptr;
+    TSymbol *m_gl_RayFlagsCullNoOpaqueEXT                    = nullptr;
+    TSymbol *m_gl_RayFlagsSkipTrianglesEXT                   = nullptr;
+    TSymbol *m_gl_RayFlagsSkipAABBEXT                        = nullptr;
+    TSymbol *m_gl_RayQueryCommittedIntersectionNoneEXT       = nullptr;
+    TSymbol *m_gl_RayQueryCommittedIntersectionTriangleEXT   = nullptr;
+    TSymbol *m_gl_RayQueryCommittedIntersectionGeneratedEXT  = nullptr;
+    TSymbol *m_gl_RayQueryCandidateIntersectionTriangleEXT   = nullptr;
+    TSymbol *m_gl_RayQueryCandidateIntersectionAABBEXT       = nullptr;
 };
 
 }  // namespace sh

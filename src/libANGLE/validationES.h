@@ -392,6 +392,8 @@ bool ValidateHardenedContextTextureLevelRedefine(const Context *context,
 void RecordDrawModeError(const Context *context, angle::EntryPoint entryPoint, PrimitiveMode mode);
 const char *ValidateDrawElementsStates(const Context *context);
 
+bool ValidateAccelerationStructureBindings(const Context *context, angle::EntryPoint entryPoint);
+
 ANGLE_INLINE bool ValidateDrawBase(const Context *context,
                                    angle::EntryPoint entryPoint,
                                    PrimitiveMode mode)
@@ -405,6 +407,10 @@ ANGLE_INLINE bool ValidateDrawBase(const Context *context,
         ANGLE_VALIDATION_ERROR(errorCode, errorMessage);
         return false;
     }
+
+    if (ANGLE_UNLIKELY(context->getExtensions().rayQueryNGE) &&
+        !ValidateAccelerationStructureBindings(context, entryPoint))
+        return false;
 
     if (ANGLE_UNLIKELY(!context->getStateCache().isValidDrawMode(mode)))
     {

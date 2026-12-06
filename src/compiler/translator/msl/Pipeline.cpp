@@ -94,7 +94,11 @@ bool Pipeline::uses(const TVariable &var) const
                     return false;
             }
 
+        case Type::AccelerationStructures:
+            return qualifier == EvqUniform && nodeType.getBasicType() == EbtAccelerationStructureNGE;
         case Type::UserUniforms:
+            if (nodeType.getBasicType() == EbtAccelerationStructureNGE)
+                return false;
             switch (qualifier)
             {
                 case TQualifier::EvqUniform:
@@ -204,6 +208,9 @@ Name Pipeline::getStructTypeName(Variant variant) const
         case Type::FragmentOut:
             name = VARIANT_NAME(variant, "FragmentOut");
             break;
+        case Type::AccelerationStructures:
+            name = VARIANT_NAME(variant, "AccelerationStructures");
+            break;
         case Type::UserUniforms:
             name = VARIANT_NAME(variant, "UserUniforms");
             break;
@@ -261,6 +268,9 @@ Name Pipeline::getStructInstanceName(Variant variant) const
         case Type::FragmentOut:
             // Used by name in compiler/translator/tree_ops/msl/RewriteOutArgs.cpp
             name = VARIANT_NAME(variant, "fragmentOut");
+            break;
+        case Type::AccelerationStructures:
+            name = VARIANT_NAME(variant, "accelerationStructures");
             break;
         case Type::UserUniforms:
             name = VARIANT_NAME(variant, "userUniforms");
@@ -326,6 +336,7 @@ static bool AllowPadding(Pipeline::Type type)
 
         case Type::StorageBuffers:
         case Type::SharedGlobals:
+        case Type::AccelerationStructures:
         case Type::UserUniforms:
         case Type::Texture:
         case Type::Image:
@@ -438,6 +449,7 @@ ModifyStructConfig Pipeline::externalStructModifyConfig() const
                 return 0;
             };
             break;
+        case Type::AccelerationStructures:
         case Type::UserUniforms:
             config.promoteBoolToUint            = Pred::False;
             config.saturateMatrixRows           = SatVec::DontSaturate;
@@ -477,6 +489,7 @@ bool Pipeline::alwaysRequiresLocalVariableDeclarationInMain() const
     {
         case Type::VertexIn:
         case Type::FragmentIn:
+        case Type::AccelerationStructures:
         case Type::UserUniforms:
         case Type::AngleUniforms:
         case Type::UniformBuffer:
@@ -503,6 +516,7 @@ bool Pipeline::isPipelineOut() const
     {
         case Type::VertexIn:
         case Type::FragmentIn:
+        case Type::AccelerationStructures:
         case Type::UserUniforms:
         case Type::AngleUniforms:
         case Type::NonConstantGlobals:
@@ -544,6 +558,7 @@ AddressSpace Pipeline::externalAddressSpace() const
         case Type::VertexOut:
             return AddressSpace::Thread;
 
+        case Type::AccelerationStructures:
         case Type::UserUniforms:
         case Type::AngleUniforms:
         case Type::UniformBuffer:
@@ -558,6 +573,7 @@ bool PipelineStructs::matches(const TStructure &s, bool internal, bool external)
         fragmentOut,
         vertexIn,
         vertexOut,
+        accelerationStructures,
         userUniforms,
         /* angleUniforms, */
         nonConstantGlobals,

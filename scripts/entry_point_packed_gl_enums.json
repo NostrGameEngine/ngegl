@@ -36,6 +36,9 @@
     "glBeginTransformFeedback": {
         "primitiveMode": "PrimitiveMode"
     },
+    "glBindAccelerationStructure": {
+        "structure": "AccelerationStructureID"
+    },
     "glBindAttribLocation": {
         "program": "ShaderProgramID"
     },
@@ -92,8 +95,8 @@
         "id": "TransformFeedbackID"
     },
     "glBindUniformLocation": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glBindVertexArray": {
         "array": "VertexArrayID"
@@ -120,6 +123,18 @@
     },
     "glBufferSubData": {
         "target": "BufferBinding"
+    },
+    "glBuildAabbAccelerationStructure": {
+        "buffer": "BufferID",
+        "structure": "AccelerationStructureID"
+    },
+    "glBuildTopLevelAccelerationStructure": {
+        "structure": "AccelerationStructureID"
+    },
+    "glBuildTriangleAccelerationStructure": {
+        "indexBuffer": "BufferID",
+        "structure": "AccelerationStructureID",
+        "vertexBuffer": "BufferID"
     },
     "glCheckNamedFramebufferStatus": {
         "framebuffer": "FramebufferID"
@@ -152,8 +167,8 @@
         "sync": "SyncID"
     },
     "glClipControl": {
-        "origin": "ClipOrigin",
-        "depth": "ClipDepthMode"
+        "depth": "ClipDepthMode",
+        "origin": "ClipOrigin"
     },
     "glColorPointer": {
         "type": "VertexAttribType"
@@ -279,6 +294,9 @@
     "glCullFace": {
         "mode": "CullFaceMode"
     },
+    "glDeleteAccelerationStructures": {
+        "structures": "const AccelerationStructureID *"
+    },
     "glDeleteBuffers": {
         "buffers": "const BufferID *"
     },
@@ -365,11 +383,11 @@
         "mode": "PrimitiveMode",
         "type": "DrawElementsType"
     },
-    "glDrawElementsInstancedBaseVertex": {
+    "glDrawElementsInstancedBaseInstance": {
         "mode": "PrimitiveMode",
         "type": "DrawElementsType"
     },
-    "glDrawElementsInstancedBaseInstance": {
+    "glDrawElementsInstancedBaseVertex": {
         "mode": "PrimitiveMode",
         "type": "DrawElementsType"
     },
@@ -400,12 +418,12 @@
     "glEGLImageTargetRenderbufferStorage": {
         "image": "egl::ImageID"
     },
-    "glEGLImageTargetTexture2D": {
-        "target": "TextureType",
-        "image": "egl::ImageID"
-    },
     "glEGLImageTargetTexStorage": {
         "image": "egl::ImageID"
+    },
+    "glEGLImageTargetTexture2D": {
+        "image": "egl::ImageID",
+        "target": "TextureType"
     },
     "glEGLImageTargetTextureStorage": {
         "image": "egl::ImageID"
@@ -461,9 +479,6 @@
         "textarget": "TextureTarget",
         "texture": "TextureID"
     },
-    "glFramebufferTextureMultisampleMultiview": {
-        "texture": "TextureID"
-    },
     "glFramebufferTexture3D": {
         "textarget": "TextureTarget",
         "texture": "TextureID"
@@ -472,20 +487,20 @@
         "textarget": "TextureTarget",
         "texture": "TextureID"
     },
+    "glFramebufferTextureMultisampleMultiview": {
+        "texture": "TextureID"
+    },
     "glFramebufferTextureMultiview": {
         "texture": "TextureID"
     },
     "glFramebufferTexturePixelLocalStorage": {
         "backingtexture": "TextureID"
     },
+    "glGenAccelerationStructures": {
+        "structures": "AccelerationStructureID *"
+    },
     "glGenBuffers": {
         "buffers": "BufferID *"
-    },
-    "glGenerateMipmap": {
-        "target": "TextureType"
-    },
-    "glGenerateTextureMipmap": {
-        "texture": "TextureID"
     },
     "glGenFences": {
         "fences": "FenceNVID *"
@@ -517,6 +532,12 @@
     "glGenVertexArrays": {
         "arrays": "VertexArrayID *"
     },
+    "glGenerateMipmap": {
+        "target": "TextureType"
+    },
+    "glGenerateTextureMipmap": {
+        "texture": "TextureID"
+    },
     "glGetActiveAtomicCounterBufferiv": {
         "program": "ShaderProgramID"
     },
@@ -526,26 +547,26 @@
     "glGetActiveSubroutineName": {
         "program": "ShaderProgramID"
     },
-    "glGetActiveSubroutineUniformiv": {
+    "glGetActiveSubroutineUniformName": {
         "program": "ShaderProgramID"
     },
-    "glGetActiveSubroutineUniformName": {
+    "glGetActiveSubroutineUniformiv": {
         "program": "ShaderProgramID"
     },
     "glGetActiveUniform": {
         "program": "ShaderProgramID"
     },
-    "glGetActiveUniformBlockiv": {
+    "glGetActiveUniformBlockName": {
         "program": "ShaderProgramID",
-        "uniformBlockIndex": "UniformBlockIndex",
-        "pname": "UniformBlockParameter"
+        "uniformBlockIndex": "UniformBlockIndex"
+    },
+    "glGetActiveUniformBlockiv": {
+        "pname": "UniformBlockParameter",
+        "program": "ShaderProgramID",
+        "uniformBlockIndex": "UniformBlockIndex"
     },
     "glGetActiveUniformBlockivRobust": {
-        "program": "ShaderProgramID",
-        "uniformBlockIndex": "UniformBlockIndex",
-        "pname": "UniformBlockParameter"
-    },
-    "glGetActiveUniformBlockName": {
+        "pname": "UniformBlockParameter",
         "program": "ShaderProgramID",
         "uniformBlockIndex": "UniformBlockIndex"
     },
@@ -563,29 +584,29 @@
         "program": "ShaderProgramID"
     },
     "glGetBufferParameteri64v": {
-        "target": "BufferBinding",
-        "pname": "BufferParam"
+        "pname": "BufferParam",
+        "target": "BufferBinding"
     },
     "glGetBufferParameteri64vRobust": {
-        "target": "BufferBinding",
-        "pname": "BufferParam"
+        "pname": "BufferParam",
+        "target": "BufferBinding"
     },
     "glGetBufferParameteriv": {
-        "target": "BufferBinding",
-        "pname": "BufferParam"
+        "pname": "BufferParam",
+        "target": "BufferBinding"
     },
     "glGetBufferParameterivRobust": {
-        "target": "BufferBinding",
-        "pname": "BufferParam"
+        "pname": "BufferParam",
+        "target": "BufferBinding"
     },
     "glGetBufferPointerv": {
         "target": "BufferBinding"
     },
-     "glGetBufferPointervRobust": {
-       "target": "BufferBinding"
+    "glGetBufferPointervRobust": {
+        "target": "BufferBinding"
     },
-     "glGetCompressedTexImage": {
-       "target": "TextureTarget"
+    "glGetCompressedTexImage": {
+        "target": "TextureTarget"
     },
     "glGetCompressedTextureImage": {
         "texture": "TextureID"
@@ -608,16 +629,16 @@
     "glGetFramebufferPixelLocalStorageParameterfv": {
         "pname": "PlaneParameter"
     },
-    "glGetFramebufferPixelLocalStorageParameteriv": {
-        "pname": "PlaneParameter"
-    },
-    "glGetFramebufferPixelLocalStorageParameteruiv": {
-        "pname": "PlaneParameter"
-    },
     "glGetFramebufferPixelLocalStorageParameterfvRobust": {
         "pname": "PlaneParameter"
     },
+    "glGetFramebufferPixelLocalStorageParameteriv": {
+        "pname": "PlaneParameter"
+    },
     "glGetFramebufferPixelLocalStorageParameterivRobust": {
+        "pname": "PlaneParameter"
+    },
+    "glGetFramebufferPixelLocalStorageParameteruiv": {
         "pname": "PlaneParameter"
     },
     "glGetFramebufferPixelLocalStorageParameteruivRobust": {
@@ -659,34 +680,6 @@
     "glGetNamedRenderbufferParameteriv": {
         "renderbuffer": "RenderbufferID"
     },
-    "glGetnUniformdv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformfv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformfvRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformivRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformuiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetnUniformuivRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
     "glGetPathCommands": {
         "path": "PathID"
     },
@@ -723,12 +716,6 @@
     "glGetProgramInterfaceivRobust": {
         "program": "ShaderProgramID"
     },
-    "glGetProgramiv": {
-        "program": "ShaderProgramID"
-    },
-    "glGetProgramivRobust": {
-        "program": "ShaderProgramID"
-    },
     "glGetProgramPipelineInfoLog": {
         "pipeline": "ProgramPipelineID"
     },
@@ -736,9 +723,6 @@
         "pipeline": "ProgramPipelineID"
     },
     "glGetProgramResourceIndex": {
-        "program": "ShaderProgramID"
-    },
-    "glGetProgramResourceiv": {
         "program": "ShaderProgramID"
     },
     "glGetProgramResourceLocation": {
@@ -750,7 +734,16 @@
     "glGetProgramResourceName": {
         "program": "ShaderProgramID"
     },
+    "glGetProgramResourceiv": {
+        "program": "ShaderProgramID"
+    },
     "glGetProgramStageiv": {
+        "program": "ShaderProgramID"
+    },
+    "glGetProgramiv": {
+        "program": "ShaderProgramID"
+    },
+    "glGetProgramivRobust": {
         "program": "ShaderProgramID"
     },
     "glGetQueryBufferObjecti64v": {
@@ -764,14 +757,6 @@
     },
     "glGetQueryBufferObjectuiv": {
         "buffer": "BufferID"
-    },
-    "glGetQueryiv": {
-        "target": "QueryType",
-        "pname": "QueryParameter"
-    },
-    "glGetQueryivRobust": {
-        "target": "QueryType",
-        "pname": "QueryParameter"
     },
     "glGetQueryObjecti64v": {
         "id": "QueryID",
@@ -805,29 +790,37 @@
         "id": "QueryID",
         "pname": "QueryObjectParameter"
     },
-    "glGetSamplerParameterfv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+    "glGetQueryiv": {
+        "pname": "QueryParameter",
+        "target": "QueryType"
     },
-    "glGetSamplerParameterfvRobust": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glGetSamplerParameteriv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glGetSamplerParameterivRobust": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+    "glGetQueryivRobust": {
+        "pname": "QueryParameter",
+        "target": "QueryType"
     },
     "glGetSamplerParameterIiv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
     },
     "glGetSamplerParameterIuiv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glGetSamplerParameterfv": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glGetSamplerParameterfvRobust": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glGetSamplerParameteriv": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glGetSamplerParameterivRobust": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
     },
     "glGetSemaphoreParameterui64v": {
         "semaphore": "SemaphoreID"
@@ -835,18 +828,18 @@
     "glGetShaderInfoLog": {
         "shader": "ShaderProgramID"
     },
-    "glGetShaderiv": {
-        "shader": "ShaderProgramID",
-        "pname": "ShaderParameter"
-    },
-    "glGetShaderivRobust": {
-        "shader": "ShaderProgramID",
-        "pname": "ShaderParameter"
-    },
     "glGetShaderPrecisionFormat": {
         "shader": "ShaderProgramID"
     },
     "glGetShaderSource": {
+        "shader": "ShaderProgramID"
+    },
+    "glGetShaderiv": {
+        "pname": "ShaderParameter",
+        "shader": "ShaderProgramID"
+    },
+    "glGetShaderivRobust": {
+        "pname": "ShaderParameter",
         "shader": "ShaderProgramID"
     },
     "glGetSubroutineIndex": {
@@ -874,26 +867,20 @@
         "target": "TextureTarget"
     },
     "glGetTexLevelParameterfv": {
-        "target": "TextureTarget",
-        "pname": "TextureImageParameter"
+        "pname": "TextureImageParameter",
+        "target": "TextureTarget"
     },
     "glGetTexLevelParameterfvRobust": {
-        "target": "TextureTarget",
-        "pname": "TextureImageParameter"
+        "pname": "TextureImageParameter",
+        "target": "TextureTarget"
     },
     "glGetTexLevelParameteriv": {
-        "target": "TextureTarget",
-        "pname": "TextureImageParameter"
+        "pname": "TextureImageParameter",
+        "target": "TextureTarget"
     },
     "glGetTexLevelParameterivRobust": {
-        "target": "TextureTarget",
-        "pname": "TextureImageParameter"
-    },
-    "glGetTexParameterfv": {
-        "target": "TextureType"
-    },
-    "glGetTexParameterfvRobust": {
-        "target": "TextureType"
+        "pname": "TextureImageParameter",
+        "target": "TextureTarget"
     },
     "glGetTexParameterIiv": {
         "target": "TextureType"
@@ -905,6 +892,12 @@
         "target": "TextureType"
     },
     "glGetTexParameterIuivRobust": {
+        "target": "TextureType"
+    },
+    "glGetTexParameterfv": {
+        "target": "TextureType"
+    },
+    "glGetTexParameterfvRobust": {
         "target": "TextureType"
     },
     "glGetTexParameteriv": {
@@ -925,13 +918,13 @@
     "glGetTextureLevelParameteriv": {
         "texture": "TextureID"
     },
-    "glGetTextureParameterfv": {
-        "texture": "TextureID"
-    },
     "glGetTextureParameterIiv": {
         "texture": "TextureID"
     },
     "glGetTextureParameterIuiv": {
+        "texture": "TextureID"
+    },
+    "glGetTextureParameterfv": {
         "texture": "TextureID"
     },
     "glGetTextureParameteriv": {
@@ -949,39 +942,39 @@
     "glGetUniformBlockIndex": {
         "program": "ShaderProgramID"
     },
-    "glGetUniformdv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetUniformfv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetUniformfvRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
     "glGetUniformIndices": {
         "program": "ShaderProgramID"
-    },
-    "glGetUniformiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
-    },
-    "glGetUniformivRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
     },
     "glGetUniformLocation": {
         "program": "ShaderProgramID"
     },
+    "glGetUniformdv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetUniformfv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetUniformfvRobust": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetUniformiv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetUniformivRobust": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
     "glGetUniformuiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glGetUniformuivRobust": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glGetVertexArrayIndexed64iv": {
         "vaobj": "VertexArrayID"
@@ -991,6 +984,34 @@
     },
     "glGetVertexArrayiv": {
         "vaobj": "VertexArrayID"
+    },
+    "glGetnUniformdv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformfv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformfvRobust": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformiv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformivRobust": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformuiv": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
+    },
+    "glGetnUniformuivRobust": {
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glImportMemoryFd": {
         "handleType": "HandleType",
@@ -1030,6 +1051,9 @@
     "glInvalidateTexSubImage": {
         "texture": "TextureID"
     },
+    "glIsAccelerationStructure": {
+        "structure": "AccelerationStructureID"
+    },
     "glIsBuffer": {
         "buffer": "BufferID"
     },
@@ -1057,9 +1081,6 @@
     "glIsProgramPipeline": {
         "pipeline": "ProgramPipelineID"
     },
-    "glIsSync": {
-        "sync": "SyncID"
-    },
     "glIsQuery": {
         "id": "QueryID"
     },
@@ -1074,6 +1095,9 @@
     },
     "glIsShader": {
         "shader": "ShaderProgramID"
+    },
+    "glIsSync": {
+        "sync": "SyncID"
     },
     "glIsTexture": {
         "texture": "TextureID"
@@ -1259,11 +1283,11 @@
     "glPathSubCoords": {
         "path": "PathID"
     },
-    "glPointAlongPath": {
-        "path": "PathID"
-    },
     "glPixelStorei": {
         "pname": "PackUnpackParameter"
+    },
+    "glPointAlongPath": {
+        "path": "PathID"
     },
     "glPointParameterf": {
         "pname": "PointParameter"
@@ -1293,208 +1317,208 @@
         "program": "ShaderProgramID"
     },
     "glProgramUniform1d": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1f": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1i": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1iv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1ui": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform1uiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2d": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2f": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2i": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2iv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2ui": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform2uiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3d": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3f": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3i": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3iv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3ui": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform3uiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4d": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4f": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4i": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4iv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4ui": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniform4uiv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2x3dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2x3fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2x4dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix2x4fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3x2dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3x2fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3x4dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix3x4fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4x2dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4x2fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4x3dv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProgramUniformMatrix4x3fv": {
-        "program": "ShaderProgramID",
-        "location": "UniformLocation"
+        "location": "UniformLocation",
+        "program": "ShaderProgramID"
     },
     "glProvokingVertex": {
-        "provokeMode": "ProvokingVertexConvention",
-        "mode": "ProvokingVertexConvention"
+        "mode": "ProvokingVertexConvention",
+        "provokeMode": "ProvokingVertexConvention"
     },
     "glQueryCounter": {
         "id": "QueryID",
@@ -1503,40 +1527,44 @@
     "glReleaseTextures": {
         "textures": "const TextureID *"
     },
-    "glSamplerParameterf": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glSamplerParameterfv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glSamplerParameterfvRobust": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glSamplerParameteri": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glSamplerParameteriv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
-    "glSamplerParameterivRobust": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
-    },
     "glSamplerParameterIiv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
     },
     "glSamplerParameterIuiv": {
-        "sampler": "SamplerID",
-        "pname": "SamplerParameter"
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameterf": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameterfv": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameterfvRobust": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameteri": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameteriv": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
+    },
+    "glSamplerParameterivRobust": {
+        "pname": "SamplerParameter",
+        "sampler": "SamplerID"
     },
     "glSemaphoreParameterui64v": {
         "semaphore": "SemaphoreID"
+    },
+    "glSetAccelerationStructureInstance": {
+        "blas": "AccelerationStructureID",
+        "structure": "AccelerationStructureID"
     },
     "glSetFence": {
         "fence": "FenceNVID"
@@ -1642,18 +1670,6 @@
     "glTexImage3DRobust": {
         "target": "TextureTarget"
     },
-    "glTexParameterf": {
-        "target": "TextureType"
-    },
-    "glTexParameterfv": {
-        "target": "TextureType"
-    },
-    "glTexParameterfvRobust": {
-        "target": "TextureType"
-    },
-    "glTexParameteri": {
-        "target": "TextureType"
-    },
     "glTexParameterIiv": {
         "target": "TextureType"
     },
@@ -1664,6 +1680,18 @@
         "target": "TextureType"
     },
     "glTexParameterIuivRobust": {
+        "target": "TextureType"
+    },
+    "glTexParameterf": {
+        "target": "TextureType"
+    },
+    "glTexParameterfv": {
+        "target": "TextureType"
+    },
+    "glTexParameterfvRobust": {
+        "target": "TextureType"
+    },
+    "glTexParameteri": {
         "target": "TextureType"
     },
     "glTexParameteriv": {
@@ -1751,6 +1779,12 @@
     "glTextureFoveationParameters": {
         "texture": "TextureID"
     },
+    "glTextureParameterIiv": {
+        "texture": "TextureID"
+    },
+    "glTextureParameterIuiv": {
+        "texture": "TextureID"
+    },
     "glTextureParameterf": {
         "texture": "TextureID"
     },
@@ -1758,12 +1792,6 @@
         "texture": "TextureID"
     },
     "glTextureParameteri": {
-        "texture": "TextureID"
-    },
-    "glTextureParameterIiv": {
-        "texture": "TextureID"
-    },
-    "glTextureParameterIuiv": {
         "texture": "TextureID"
     },
     "glTextureParameteriv": {
@@ -1808,6 +1836,12 @@
     "glTrimMemory": {
         "trimLevel": "MemoryTrimLevel"
     },
+    "glUniform1d": {
+        "location": "UniformLocation"
+    },
+    "glUniform1dv": {
+        "location": "UniformLocation"
+    },
     "glUniform1f": {
         "location": "UniformLocation"
     },
@@ -1824,6 +1858,12 @@
         "location": "UniformLocation"
     },
     "glUniform1uiv": {
+        "location": "UniformLocation"
+    },
+    "glUniform2d": {
+        "location": "UniformLocation"
+    },
+    "glUniform2dv": {
         "location": "UniformLocation"
     },
     "glUniform2f": {
@@ -1844,6 +1884,12 @@
     "glUniform2uiv": {
         "location": "UniformLocation"
     },
+    "glUniform3d": {
+        "location": "UniformLocation"
+    },
+    "glUniform3dv": {
+        "location": "UniformLocation"
+    },
     "glUniform3f": {
         "location": "UniformLocation"
     },
@@ -1860,6 +1906,12 @@
         "location": "UniformLocation"
     },
     "glUniform3uiv": {
+        "location": "UniformLocation"
+    },
+    "glUniform4d": {
+        "location": "UniformLocation"
+    },
+    "glUniform4dv": {
         "location": "UniformLocation"
     },
     "glUniform4f": {
@@ -1880,87 +1932,63 @@
     "glUniform4uiv": {
         "location": "UniformLocation"
     },
-    "glUniformMatrix2fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix3fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix4fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix2x3fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix2x4fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix3x2fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix3x4fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix4x2fv": {
-        "location": "UniformLocation"
-    },
-    "glUniformMatrix4x3fv": {
-        "location": "UniformLocation"
-    },
-    "glUniform1d": {
-        "location": "UniformLocation"
-    },
-    "glUniform1dv": {
-        "location": "UniformLocation"
-    },
-    "glUniform2d": {
-        "location": "UniformLocation"
-    },
-    "glUniform2dv": {
-        "location": "UniformLocation"
-    },
-    "glUniform3d": {
-        "location": "UniformLocation"
-    },
-    "glUniform3dv": {
-        "location": "UniformLocation"
-    },
-    "glUniform4d": {
-        "location": "UniformLocation"
-    },
-    "glUniform4dv": {
-        "location": "UniformLocation"
+    "glUniformBlockBinding": {
+        "program": "ShaderProgramID",
+        "uniformBlockIndex": "UniformBlockIndex"
     },
     "glUniformMatrix2dv": {
+        "location": "UniformLocation"
+    },
+    "glUniformMatrix2fv": {
         "location": "UniformLocation"
     },
     "glUniformMatrix2x3dv": {
         "location": "UniformLocation"
     },
+    "glUniformMatrix2x3fv": {
+        "location": "UniformLocation"
+    },
     "glUniformMatrix2x4dv": {
+        "location": "UniformLocation"
+    },
+    "glUniformMatrix2x4fv": {
         "location": "UniformLocation"
     },
     "glUniformMatrix3dv": {
         "location": "UniformLocation"
     },
+    "glUniformMatrix3fv": {
+        "location": "UniformLocation"
+    },
     "glUniformMatrix3x2dv": {
+        "location": "UniformLocation"
+    },
+    "glUniformMatrix3x2fv": {
         "location": "UniformLocation"
     },
     "glUniformMatrix3x4dv": {
         "location": "UniformLocation"
     },
+    "glUniformMatrix3x4fv": {
+        "location": "UniformLocation"
+    },
     "glUniformMatrix4dv": {
+        "location": "UniformLocation"
+    },
+    "glUniformMatrix4fv": {
         "location": "UniformLocation"
     },
     "glUniformMatrix4x2dv": {
         "location": "UniformLocation"
     },
+    "glUniformMatrix4x2fv": {
+        "location": "UniformLocation"
+    },
     "glUniformMatrix4x3dv": {
         "location": "UniformLocation"
     },
-    "glUniformBlockBinding": {
-        "program": "ShaderProgramID",
-        "uniformBlockIndex": "UniformBlockIndex"
+    "glUniformMatrix4x3fv": {
+        "location": "UniformLocation"
     },
     "glUnmapBuffer": {
         "target": "BufferBinding"

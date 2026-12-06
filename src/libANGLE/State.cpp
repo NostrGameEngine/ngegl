@@ -7,6 +7,7 @@
 // State.cpp: Implements the State class, encapsulating raw GL state.
 
 #include "libANGLE/State.h"
+#include "libANGLE/AccelerationStructure.h"
 #include "common/unsafe_buffers.h"
 
 #include <string.h>
@@ -2430,6 +2431,7 @@ State::State(const State *shareContextState,
       mSyncManager(AllocateOrGetSharedResourceManager(shareContextState, &State::mSyncManager)),
       mFramebufferManager(new FramebufferManager()),
       mProgramPipelineManager(new ProgramPipelineManager()),
+      mAccelerationStructureManager(AllocateOrGetSharedResourceManager(shareContextState, &State::mAccelerationStructureManager)),
       mMemoryObjectManager(
           AllocateOrGetSharedResourceManager(shareContextState, &State::mMemoryObjectManager)),
       mSemaphoreManager(AllocateOrGetSharedResourceManager(shareContextState,
@@ -2533,6 +2535,7 @@ void State::initialize(Context *context)
 
 void State::reset(const Context *context)
 {
+    for (auto &binding : mAccelerationStructureBindings) binding.set(context, nullptr);
     // Force a sync so clear doesn't end up dereferencing stale pointers.
     (void)syncActiveTextures(context, Command::Other);
     mActiveTexturesCache.clear();

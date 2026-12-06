@@ -4,9 +4,11 @@
 // found in the LICENSE file.
 //
 
+#include <algorithm>
 #include <cctype>
 #include <map>
 
+#include "common/metal_shader_bindings.h"
 #include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
 #include "compiler/translator/BaseTypes.h"
@@ -229,7 +231,10 @@ class GenMetalTraverser : public TIntermTraverser
     bool mRasterOrderGroupsSupported       = false;
     bool mStorageAccessSupported           = true;
     bool mEmittingNativeImages             = false;
-    void emitComputeImageInitialization(const TVariable &parameter);
+    bool mEmittingAliasNativeImages        = false;
+    bool useWrappedImages() const;
+    bool useImageAliasBindings() const;
+    void emitImageInitialization(const TVariable &parameter, const TVariable *driverUniforms);
     std::vector<StorageAggregateLayout> mStorageLayouts;
     std::unordered_map<std::string, size_t> mStorageLayoutIndices;
     size_t mStorageLoopIndex     = 0;
@@ -262,6 +267,17 @@ GenMetalTraverser::GenMetalTraverser(const TCompiler &compiler,
       mRasterOrderGroupsSupported(compileOptions.pls.fragmentSyncType ==
                                   ShFragmentSynchronizationType::RasterOrderGroups_Metal)
 {}
+
+bool GenMetalTraverser::useWrappedImages() const
+{
+    return mCompiler.getShaderType() == GL_COMPUTE_SHADER ||
+           (mCompiler.getShaderVersion() >= 310 && !mCompiler.hasPixelLocalStorageUniforms());
+}
+
+bool GenMetalTraverser::useImageAliasBindings() const
+{
+    return useWrappedImages();
+}
 
 void GenMetalTraverser::emitIndentation()
 {
@@ -303,6 +319,29 @@ static const char *GetOperatorString(TOperator op,
 {
     switch (op)
     {
+        case TOperator::EOpRayQueryInitializeEXT: return "rayQueryInitializeEXT";
+        case TOperator::EOpRayQueryProceedEXT: return "rayQueryProceedEXT";
+        case TOperator::EOpRayQueryConfirmIntersectionEXT: return "rayQueryConfirmIntersectionEXT";
+        case TOperator::EOpRayQueryTerminateEXT: return "rayQueryTerminateEXT";
+        case TOperator::EOpRayQueryGenerateIntersectionEXT: return "rayQueryGenerateIntersectionEXT";
+        case TOperator::EOpRayQueryGetRayTMinEXT: return "rayQueryGetRayTMinEXT";
+        case TOperator::EOpRayQueryGetRayFlagsEXT: return "rayQueryGetRayFlagsEXT";
+        case TOperator::EOpRayQueryGetWorldRayOriginEXT: return "rayQueryGetWorldRayOriginEXT";
+        case TOperator::EOpRayQueryGetWorldRayDirectionEXT: return "rayQueryGetWorldRayDirectionEXT";
+        case TOperator::EOpRayQueryGetIntersectionTypeEXT: return "rayQueryGetIntersectionTypeEXT";
+        case TOperator::EOpRayQueryGetIntersectionTEXT: return "rayQueryGetIntersectionTEXT";
+        case TOperator::EOpRayQueryGetIntersectionInstanceCustomIndexEXT: return "rayQueryGetIntersectionInstanceCustomIndexEXT";
+        case TOperator::EOpRayQueryGetIntersectionInstanceIdEXT: return "rayQueryGetIntersectionInstanceIdEXT";
+        case TOperator::EOpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT: return "rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT";
+        case TOperator::EOpRayQueryGetIntersectionGeometryIndexEXT: return "rayQueryGetIntersectionGeometryIndexEXT";
+        case TOperator::EOpRayQueryGetIntersectionPrimitiveIndexEXT: return "rayQueryGetIntersectionPrimitiveIndexEXT";
+        case TOperator::EOpRayQueryGetIntersectionBarycentricsEXT: return "rayQueryGetIntersectionBarycentricsEXT";
+        case TOperator::EOpRayQueryGetIntersectionFrontFaceEXT: return "rayQueryGetIntersectionFrontFaceEXT";
+        case TOperator::EOpRayQueryGetIntersectionObjectRayOriginEXT: return "rayQueryGetIntersectionObjectRayOriginEXT";
+        case TOperator::EOpRayQueryGetIntersectionObjectRayDirectionEXT: return "rayQueryGetIntersectionObjectRayDirectionEXT";
+        case TOperator::EOpRayQueryGetIntersectionObjectToWorldEXT: return "rayQueryGetIntersectionObjectToWorldEXT";
+        case TOperator::EOpRayQueryGetIntersectionWorldToObjectEXT: return "rayQueryGetIntersectionWorldToObjectEXT";
+        case TOperator::EOpRayQueryGetIntersectionCandidateAABBOpaqueEXT: return "rayQueryGetIntersectionCandidateAABBOpaqueEXT";
         case TOperator::EOpComma:
             return ",";
         case TOperator::EOpAssign:
@@ -1054,6 +1093,12 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
         }
         break;
 
+        case TBasicType::EbtAccelerationStructureNGE:
+            mOut << "metal::raytracing::instance_acceleration_structure";
+            break;
+        case TBasicType::EbtRayQueryNGE:
+            mOut << "ANGLE_ray_query";
+            break;
         case TBasicType::EbtStruct:
         {
             const TStructure &structure = *type.getStruct();
@@ -1093,22 +1138,25 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
             {
                 if (IsImage2D(basicType))
                 {
-                    mOut << (mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
-                                     !mEmittingNativeImages
-                                 ? "ANGLE_image2d<"
-                                 : "metal::texture2d<");
+                    mOut << (mEmittingNativeImages || !useWrappedImages()
+                                 ? "metal::texture2d<"
+                             : useImageAliasBindings() ? "ANGLE_aliasImage2d<"
+                                                        : "ANGLE_image2d<");
                 }
                 else if (IsImage3D(basicType))
                 {
-                    mOut << "metal::texture3d<";
+                    mOut << (useImageAliasBindings() && !mEmittingNativeImages
+                                 ? "ANGLE_aliasImage3d<" : "metal::texture3d<");
                 }
                 else if (IsImage2DArray(basicType))
                 {
-                    mOut << "metal::texture2d_array<";
+                    mOut << (useImageAliasBindings() && !mEmittingNativeImages
+                                 ? "ANGLE_aliasImage2dArray<" : "metal::texture2d_array<");
                 }
                 else if (IsImageCube(basicType))
                 {
-                    mOut << "metal::texturecube<";
+                    mOut << (useImageAliasBindings() && !mEmittingNativeImages
+                                 ? "ANGLE_aliasImageCube<" : "metal::texturecube<");
                 }
                 else
                 {
@@ -1117,18 +1165,25 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
                 mOut << (IsFloatImage(basicType)     ? "float"
                          : IsIntegerImage(basicType) ? "int"
                                                      : "uint");
-                if (type.getMemoryQualifier().readonly)
+                if (type.getMemoryQualifier().readonly ||
+                    (mEmittingNativeImages && useImageAliasBindings() &&
+                     !mEmittingAliasNativeImages && !type.getMemoryQualifier().writeonly))
                 {
-                    mOut << ", metal::access::read>";
+                    mOut << ", metal::access::read";
                 }
                 else if (type.getMemoryQualifier().writeonly)
                 {
-                    mOut << ", metal::access::write>";
+                    mOut << ", metal::access::write";
                 }
                 else
                 {
-                    mOut << ", metal::access::read_write>";
+                    mOut << ", metal::access::read_write";
                 }
+                if (mEmittingNativeImages && useImageAliasBindings())
+                {
+                    mOut << " ANGLE_IMAGE_COHERENCE";
+                }
+                mOut << ">";
             }
             else
             {
@@ -1271,6 +1326,10 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
     evdConfig.isReference            = mSymbolEnv.isReference(field);
     emitVariableDeclaration(VarDecl(field), evdConfig);
 
+    if (mPipelineStructs.accelerationStructures.external == &parent)
+    {
+        mOut << " [[id(" << type.getLayoutQualifier().binding << ")]]";
+    }
     const TQualifier qual = type.getQualifier();
     switch (qual)
     {
@@ -1417,7 +1476,7 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
     }
 
     if (IsImage(type.getBasicType()) &&
-        (mCompiler.getShaderType() != GL_COMPUTE_SHADER || mEmittingNativeImages))
+        (!useWrappedImages() || mEmittingNativeImages))
     {
         const size_t imageSlot = mMainTextureIndex;
         mOut << " [[";
@@ -1427,11 +1486,19 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
         }
         mOut << "texture(" << mMainTextureIndex << ")]]";
         TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
-        if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+        if (useWrappedImages())
         {
+            // GLSL coherent images may communicate across workgroups. Metal
+            // 3.2 is needed to request device-wide texture coherence.
+            reflection->requiresComputeMemoryFences = true;
             TInfoSinkBase mappedName;
             Name(field).emit(mappedName, kUserVariableNamePrefix);
-            reflection->addComputeImageBinding(mappedName.c_str(), mMainTextureIndex);
+            const bool readOnly = type.getMemoryQualifier().readonly;
+            const bool readWrite = !readOnly && !type.getMemoryQualifier().writeonly;
+            reflection->addComputeImageBinding(
+                mappedName.c_str(), mMainTextureIndex |
+                    (readOnly ? angle::metal::kReadOnlyImageBindingBit : 0) |
+                    (readWrite ? angle::metal::kReadWriteImageBindingBit : 0));
             // Retain declared-unit reflection for the native translation tests.
             // Runtime GLES bindings use the uniform-name map above.
             if (type.getLayoutQualifier().binding >= 0 &&
@@ -1461,6 +1528,37 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
             mOut << " ";
             emitNameOf(field);
             mOut << "_volume [[texture(" << (20 + imageSlot) << ")]]";
+        }
+        if (mEmittingNativeImages && useImageAliasBindings())
+        {
+            // Native image arguments retain their original access qualifiers.
+            // The extra nullable handle is used only when overlapping images
+            // must share a single Metal read/write texture argument.
+            TType aliasType(type);
+            TMemoryQualifier memory = type.getMemoryQualifier();
+            memory.readonly = false;
+            memory.writeonly = false;
+            aliasType.setMemoryQualifier(memory);
+            // Metal permits 2D, array and cube textures to be viewed as a
+            // 2D array. Three-dimensional storage needs a separate handle.
+            aliasType.setBasicType(EbtUImage2DArray);
+            mOut << ";\n";
+            emitIndentation();
+            mEmittingAliasNativeImages = true;
+            emitType(aliasType, {});
+            mOut << " ";
+            emitNameOf(field);
+            mOut << "_alias [[texture("
+                 << (angle::metal::kAliasImageSlot + imageSlot) << ")]]";
+            aliasType.setBasicType(EbtUImage3D);
+            mOut << ";\n";
+            emitIndentation();
+            emitType(aliasType, {});
+            mEmittingAliasNativeImages = false;
+            mOut << " ";
+            emitNameOf(field);
+            mOut << "_alias_volume [[texture("
+                 << (angle::metal::kAliasVolumeSlot + imageSlot) << ")]]";
         }
     }
 }
@@ -1578,9 +1676,9 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
         mOut << "/* byte-addressed storage block */";
         return;
     }
-    const bool computeImages = mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
+    const bool wrappedImages = useWrappedImages() &&
                                mPipelineStructs.texture.matches(*type.getStruct());
-    if (computeImages && !mEmittingNativeImages)
+    if (wrappedImages && !mEmittingNativeImages)
     {
         mEmittingNativeImages = true;
         emitStructDeclaration(type);
@@ -1589,7 +1687,7 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
     }
     mOut << "struct ";
     emitBareTypeName(type, {});
-    if (computeImages && mEmittingNativeImages)
+    if (wrappedImages && mEmittingNativeImages)
     {
         mOut << "_Native";
     }
@@ -1656,10 +1754,10 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
         mOut << ";\n";
     }
 
-    if (computeImages && mEmittingNativeImages)
+    if (wrappedImages && mEmittingNativeImages && mCompiler.getShaderType() == GL_COMPUTE_SHADER)
     {
         emitIndentation();
-        mOut << "constant uint *ANGLE_imageLayers [[buffer(23)]];\n";
+        mOut << "constant metal::uint2 *ANGLE_imageLayers [[buffer(23)]];\n";
     }
     emitCloseBrace();
 }
@@ -2725,6 +2823,7 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
     mOut << "(";
 
     bool emitComma          = false;
+    bool hasDriverUniforms  = false;
     const size_t paramCount = func.getParamCount();
     for (size_t i = 0; i < paramCount; ++i)
     {
@@ -2735,7 +2834,19 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
         emitComma = true;
 
         const TVariable &param = *func.getParam(i);
+        const TStructure *structure = param.getType().getStruct();
+        hasDriverUniforms |= structure && mPipelineStructs.angleUniforms.matches(*structure);
         emitFunctionParameter(func, param);
+    }
+
+    if (isMain && mCompiler.getShaderType() != GL_COMPUTE_SHADER && useWrappedImages() &&
+        !mPipelineStructs.texture.isTotallyEmpty() && !hasDriverUniforms)
+    {
+        if (emitComma)
+            mOut << ", ";
+        mOut << "constant metal::uint2 *ANGLE_graphicsImageDriver [[buffer("
+             << mDriverUniformsBindingIndex << ")]]";
+        emitComma = true;
     }
 
     if (isTraversingVertexMain)
@@ -2820,7 +2931,7 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
     const TType &type           = param.getType();
     const TStructure *structure = type.getStruct();
 
-    if (isMain && mCompiler.getShaderType() == GL_COMPUTE_SHADER && structure &&
+    if (isMain && useWrappedImages() && structure &&
         mPipelineStructs.texture.matches(*structure))
     {
         emitNameOf(*structure);
@@ -2852,6 +2963,10 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
             else if (mPipelineStructs.angleUniforms.matches(*structure))
             {
                 mOut << " [[buffer(" << mDriverUniformsBindingIndex << ")]]";
+            }
+            else if (mPipelineStructs.accelerationStructures.matches(*structure))
+            {
+                mOut << " [[buffer(18)]]";
             }
             else if (mPipelineStructs.uniformBuffers.matches(*structure))
             {
@@ -2936,7 +3051,8 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
     emitFunctionSignature(func);
     mOut << "\n";
     const TVariable *images = nullptr;
-    if (func.isMain() && mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+    const TVariable *driverUniforms = nullptr;
+    if (func.isMain() && useWrappedImages())
     {
         for (size_t parameter = 0; parameter < func.getParamCount(); ++parameter)
         {
@@ -2946,12 +3062,16 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
             {
                 images = candidate;
             }
+            if (structure && mPipelineStructs.angleUniforms.matches(*structure))
+            {
+                driverUniforms = candidate;
+            }
         }
     }
     if (images)
     {
         emitOpenBrace();
-        emitComputeImageInitialization(*images);
+        emitImageInitialization(*images, driverUniforms);
     }
     body.traverse(this);
     if (images)
@@ -2965,13 +3085,61 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
     return false;
 }
 
-void GenMetalTraverser::emitComputeImageInitialization(const TVariable &parameter)
+void GenMetalTraverser::emitImageInitialization(const TVariable &parameter,
+                                                const TVariable *driverUniforms)
 {
     emitIndentation();
     emitType(parameter.getType(), {});
     mOut << " ";
     emitNameOf(parameter);
     mOut << ";\n";
+    auto indicesFor = [](const TType &type, size_t element) {
+        std::string indices;
+        size_t remainder = element;
+        for (size_t dimension = type.getNumArraySizes(); dimension > 0; --dimension)
+        {
+            size_t stride = 1;
+            for (size_t inner = 0; inner + 1 < dimension; ++inner)
+            {
+                stride *= type.getArraySizes()[inner];
+            }
+            indices += "[" + std::to_string(remainder / stride) + "]";
+            remainder %= stride;
+        }
+        return indices;
+    };
+    auto emitNativeMember = [&](const TField &field, size_t element, const char *suffix) {
+        emitNameOf(parameter);
+        mOut << "_native.";
+        emitNameOf(field);
+        mOut << suffix << indicesFor(*field.type(), element);
+    };
+    auto emitMetadata = [&](size_t imageSlot, char component) {
+        if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+        {
+            emitNameOf(parameter);
+            mOut << "_native.ANGLE_imageLayers[" << imageSlot << "]." << component;
+        }
+        else if (driverUniforms)
+        {
+            emitNameOf(*driverUniforms);
+            mOut << ".";
+            const auto &fields = driverUniforms->getType().getStruct()->fields();
+            auto it = std::find_if(fields.begin(), fields.end(), [](const TField *field) {
+                return field->name() == "storageBufferSizes";
+            });
+            ASSERT(it != fields.end());
+            emitNameOf(**it);
+            mOut << "[" << imageSlot << "]." << component;
+        }
+        else
+        {
+            static_assert(angle::metal::kGraphicsStorageSizeOffsetBytes % 8 == 0);
+            mOut << "ANGLE_graphicsImageDriver["
+                 << angle::metal::kGraphicsStorageSizeOffsetBytes / 8 + imageSlot
+                 << "]." << component;
+        }
+    };
     size_t slot = 0;
     for (const TField *field : parameter.getType().getStruct()->fields())
     {
@@ -2979,47 +3147,63 @@ void GenMetalTraverser::emitComputeImageInitialization(const TVariable &paramete
         const size_t elements = type.getArraySizeProduct();
         for (size_t element = 0; element < elements; ++element)
         {
-            std::string indices;
-            size_t remainder = element;
-            for (size_t dimension = type.getNumArraySizes(); dimension > 0; --dimension)
-            {
-                size_t stride = 1;
-                for (size_t inner = 0; inner + 1 < dimension; ++inner)
-                {
-                    stride *= type.getArraySizes()[inner];
-                }
-                indices += "[" + std::to_string(remainder / stride) + "]";
-                remainder %= stride;
-            }
-            auto emitMember = [&](bool native, bool volume) {
-                emitNameOf(parameter);
-                if (native)
-                {
-                    mOut << "_native";
-                }
-                mOut << ".";
-                emitNameOf(*field);
-                if (volume)
-                {
-                    mOut << "_volume";
-                }
-                mOut << indices;
-            };
             emitIndentation();
-            emitMember(false, false);
+            emitNameOf(parameter);
+            mOut << ".";
+            emitNameOf(*field);
+            mOut << indicesFor(type, element);
             mOut << " = ";
-            if (IsImage2D(type.getBasicType()))
+            const bool planar = IsImage2D(type.getBasicType());
+            if (planar || useImageAliasBindings())
             {
                 mOut << "{";
             }
-            emitMember(true, false);
-            if (IsImage2D(type.getBasicType()))
+            emitNativeMember(*field, element, "");
+            if (planar)
             {
                 mOut << ", ";
-                emitMember(true, true);
+                emitNativeMember(*field, element, "_volume");
                 mOut << ", ";
-                emitNameOf(parameter);
-                mOut << "_native.ANGLE_imageLayers[" << slot + element << "]}";
+                emitMetadata(slot + element, 'x');
+            }
+            if (useImageAliasBindings())
+            {
+                mOut << ", (";
+                emitMetadata(slot + element, 'y');
+                mOut << " >> 8u)";
+                auto emitAliasSelection = [&](const char *suffix) {
+                    size_t candidateSlot = 0;
+                    size_t alternatives = 0;
+                    for (const TField *candidate : parameter.getType().getStruct()->fields())
+                    {
+                        const TType &candidateType = *candidate->type();
+                        const size_t candidateElements = candidateType.getArraySizeProduct();
+                        for (size_t candidateElement = 0; candidateElement < candidateElements;
+                             ++candidateElement)
+                        {
+                            mOut << "((";
+                            emitMetadata(slot + element, 'y');
+                            mOut << " & 255u) == " << candidateSlot + candidateElement + 1 << "u ? ";
+                            emitNativeMember(*candidate, candidateElement, suffix);
+                            mOut << " : ";
+                            ++alternatives;
+                        }
+                        candidateSlot += candidateElements;
+                    }
+                    emitNativeMember(*field, element, suffix);
+                    for (size_t count = 0; count < alternatives; ++count)
+                    {
+                        mOut << ")";
+                    }
+                };
+                mOut << ", ";
+                emitAliasSelection("_alias");
+                mOut << ", ";
+                emitAliasSelection("_alias_volume");
+            }
+            if (planar || useImageAliasBindings())
+            {
+                mOut << "}";
             }
             mOut << ";\n";
         }
@@ -3475,7 +3659,70 @@ bool GenMetalTraverser::visitDeclaration(Visit, TIntermDeclaration *declNode)
     if (TIntermSymbol *symbolNode = node.getAsSymbolNode())
     {
         const TVariable &var = symbolNode->variable();
+        const auto &varType = var.getType();
+        const auto *structure = varType.getStruct();
+        const bool localQuery = varType.getBasicType() == EbtRayQueryNGE;
+        const bool globals = structure && !varType.isStructSpecifier() &&
+                             var.symbolType() != SymbolType::Empty &&
+                             mPipelineStructs.nonConstantGlobals.matches(*structure);
+        auto emitStorage = [&](const TType &queryType, size_t slot) {
+            mOut << "ANGLE_ray_query_native ANGLE_ray_native_" << var.uniqueId().get() << "_" << slot;
+            if (queryType.isArray()) mOut << "[" << queryType.getArraySizeProduct() << "]";
+            mOut << "; uint ANGLE_ray_flags_" << var.uniqueId().get() << "_" << slot;
+            if (queryType.isArray()) mOut << "[" << queryType.getArraySizeProduct() << "]";
+            mOut << "; ";
+        };
+        auto emitInitializer = [&](const TType &queryType, size_t slot) {
+            const auto &sizes = queryType.getArraySizes();
+            size_t flat = 0;
+            auto emitDimension = [&](auto &&self, size_t dimensions) -> void {
+                if (dimensions == 0)
+                {
+                    mOut << "{&ANGLE_ray_native_" << var.uniqueId().get() << "_" << slot;
+                    if (queryType.isArray()) mOut << "[" << flat << "]";
+                    mOut << ", &ANGLE_ray_flags_" << var.uniqueId().get() << "_" << slot;
+                    if (queryType.isArray()) mOut << "[" << flat << "]";
+                    mOut << "}";
+                    ++flat;
+                    return;
+                }
+                mOut << "{{";
+                for (unsigned int index = 0; index < sizes[dimensions - 1]; ++index)
+                {
+                    if (index) mOut << ", ";
+                    self(self, dimensions - 1);
+                }
+                mOut << "}}";
+            };
+            emitDimension(emitDimension, sizes.size());
+        };
+        if (localQuery)
+        {
+            emitStorage(varType, 0);
+            emitVariableDeclaration(VarDecl(var), evdConfig);
+            mOut << " = ";
+            emitInitializer(varType, 0);
+            return false;
+        }
         emitVariableDeclaration(VarDecl(var), evdConfig);
+        if (globals)
+        {
+            size_t slot = 0;
+            for (const TField *field : structure->fields())
+            {
+                ++slot;
+                const TType &fieldType = *field->type();
+                if (fieldType.getBasicType() != EbtRayQueryNGE) continue;
+                mOut << "; ";
+                emitStorage(fieldType, slot);
+                emitNameOf(var);
+                mOut << ".";
+                emitNameOf(*field);
+                mOut << " = ";
+                emitInitializer(fieldType, slot);
+            }
+            return false;
+        }
         if (var.getType().isArray() && var.getType().getQualifier() == EvqTemporary)
         {
             // The translator frontend injects a loop-based init for user arrays when the source
@@ -3770,6 +4017,11 @@ bool sh::EmitMetal(TCompiler &compiler,
         }
     }
 
+    if (compiler.getShaderType() == GL_COMPUTE_SHADER ||
+        (compiler.getShaderVersion() >= 310 && !compiler.hasPixelLocalStorageUniforms()))
+    {
+        out << "#define ANGLE_IMAGE_DEVICE_COHERENCE 1\n";
+    }
     out << "\n\n";
 
     if (!EmitProgramPrelude(root, out, ppc))

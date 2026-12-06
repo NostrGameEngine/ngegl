@@ -392,6 +392,10 @@ void WriteCppReplayForCall(const CallCapture &call,
                     WriteResourceIDPointerParamReplay<gl::FramebufferID>(
                         replayWriter, callOut, out, call, param, maxResourceIDBufferSize);
                     break;
+                case ParamType::TAccelerationStructureIDConstPointer:
+                    WriteResourceIDPointerParamReplay<gl::AccelerationStructureID>(
+                        replayWriter, callOut, out, call, param, maxResourceIDBufferSize);
+                    break;
                 case ParamType::TMemoryObjectIDConstPointer:
                     WriteResourceIDPointerParamReplay<gl::MemoryObjectID>(
                         replayWriter, callOut, out, call, param, maxResourceIDBufferSize);
@@ -482,12 +486,16 @@ void WriteInitReplayCall(bool compression,
 
     for (ResourceIDType resourceID : AllEnums<ResourceIDType>())
     {
+        if (resourceID == ResourceIDType::AccelerationStructure)
+            continue;
         // Sanity check for catching e.g. uninitialized memory reads like b/380296979
         ASSERT(maxIDs[resourceID] < 1000000);
         out << ", " << maxIDs[resourceID];
     }
 
     out << ");\n";
+    if (maxIDs[ResourceIDType::AccelerationStructure])
+        out << "    InitializeAccelerationStructureMap(" << maxIDs[ResourceIDType::AccelerationStructure] << ");\n";
     // Load binary data
     out << "    InitializeBinaryDataLoader();\n";
 }
@@ -516,7 +524,8 @@ void DeleteResourcesInReset(std::stringstream &out,
         }
 
         // Delete all the new and old buffers at once
-        out << "    glDelete" << GetResourceIDTypeName(resourceIDType) << "s(" << count
+        out << "    glDelete" << GetResourceIDTypeName(resourceIDType)
+            << (resourceIDType == ResourceIDType::AccelerationStructure ? "sNGE(" : "s(") << count
             << ", gResourceIDBuffer);\n";
 
         *maxResourceIDBufferSize = std::max(*maxResourceIDBufferSize, count);
@@ -2203,6 +2212,14 @@ void MaybeCaptureUpdateResourceIDs(const gl::Context *context,
             break;
         }
 
+        case EntryPoint::GLGenAccelerationStructures:
+        {
+            const ParamCapture &structures = call.params.getParam("structuresPacked",
+                ParamType::TAccelerationStructureIDPointer, 1);
+            CaptureUpdateResourceIDs<gl::AccelerationStructureID>(context, call, structures,
+                                                                 resourceTracker, callsOut);
+            break;
+        }
         case EntryPoint::GLCreateMemoryObjectsEXT:
         {
             const ParamCapture &memoryObjects =
@@ -2414,6 +2431,8 @@ bool IsSharedObjectResource(ResourceIDType type)
             // 2.6.14 Semaphore Objects: Semaphore objects may be shared.
             return true;
 
+        case ResourceIDType::AccelerationStructure:
+            return true;
         case ResourceIDType::MemoryObject:
             // From https://registry.khronos.org/OpenGL/extensions/EXT/EXT_external_objects.txt
             // 2.6.15 Memory Objects: Memory objects may be shared.

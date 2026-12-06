@@ -64,6 +64,10 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
         case angle::EntryPoint::GLBeginTransformFeedback:
             glBeginTransformFeedback(captures[0].value.GLenumVal);
             break;
+        case angle::EntryPoint::GLBindAccelerationStructure:
+            glBindAccelerationStructure(captures[0].value.GLuintVal,
+                                        gAccelerationStructureMap[captures[1].value.GLuintVal]);
+            break;
         case angle::EntryPoint::GLBindAttribLocation:
             glBindAttribLocation(gShaderProgramMap[captures[0].value.GLuintVal],
                                  captures[1].value.GLuintVal,
@@ -269,6 +273,27 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
         case angle::EntryPoint::GLBufferSubData:
             glBufferSubData(captures[0].value.GLenumVal, captures[1].value.GLintptrVal,
                             captures[2].value.GLsizeiptrVal, captures[3].value.voidConstPointerVal);
+            break;
+        case angle::EntryPoint::GLBuildAabbAccelerationStructure:
+            glBuildAabbAccelerationStructure(
+                gAccelerationStructureMap[captures[0].value.GLuintVal],
+                gBufferMap[captures[1].value.GLuintVal], captures[2].value.GLintptrVal,
+                captures[3].value.GLsizeiVal, captures[4].value.GLsizeiVal,
+                captures[5].value.GLbitfieldVal);
+            break;
+        case angle::EntryPoint::GLBuildTopLevelAccelerationStructure:
+            glBuildTopLevelAccelerationStructure(
+                gAccelerationStructureMap[captures[0].value.GLuintVal],
+                captures[1].value.GLsizeiVal, captures[2].value.GLbitfieldVal);
+            break;
+        case angle::EntryPoint::GLBuildTriangleAccelerationStructure:
+            glBuildTriangleAccelerationStructure(
+                gAccelerationStructureMap[captures[0].value.GLuintVal],
+                gBufferMap[captures[1].value.GLuintVal], captures[2].value.GLintptrVal,
+                captures[3].value.GLsizeiVal, captures[4].value.GLsizeiVal,
+                gBufferMap[captures[5].value.GLuintVal], captures[6].value.GLintptrVal,
+                captures[7].value.GLenumVal, captures[8].value.GLsizeiVal,
+                captures[9].value.GLbitfieldVal);
             break;
         case angle::EntryPoint::GLCheckFramebufferStatus:
             glCheckFramebufferStatus(captures[0].value.GLenumVal);
@@ -579,6 +604,10 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
                                     captures[2].value.GLuintVal, captures[3].value.GLenumVal,
                                     captures[4].value.GLsizeiVal,
                                     captures[5].value.GLcharConstPointerVal);
+            break;
+        case angle::EntryPoint::GLDeleteAccelerationStructures:
+            glDeleteAccelerationStructures(captures[0].value.GLsizeiVal,
+                                           captures[1].value.GLuintConstPointerVal);
             break;
         case angle::EntryPoint::GLDeleteBuffers:
             glDeleteBuffers(captures[0].value.GLsizeiVal, captures[1].value.GLuintConstPointerVal);
@@ -1102,6 +1131,10 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
             glFrustumx(captures[0].value.GLfixedVal, captures[1].value.GLfixedVal,
                        captures[2].value.GLfixedVal, captures[3].value.GLfixedVal,
                        captures[4].value.GLfixedVal, captures[5].value.GLfixedVal);
+            break;
+        case angle::EntryPoint::GLGenAccelerationStructures:
+            glGenAccelerationStructures(captures[0].value.GLsizeiVal,
+                                        captures[1].value.GLuintPointerVal);
             break;
         case angle::EntryPoint::GLGenBuffers:
             glGenBuffers(captures[0].value.GLsizeiVal, captures[1].value.GLuintPointerVal);
@@ -2096,6 +2129,9 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
                                        captures[2].value.GLenumConstPointerVal,
                                        captures[3].value.GLintVal, captures[4].value.GLintVal,
                                        captures[5].value.GLsizeiVal, captures[6].value.GLsizeiVal);
+            break;
+        case angle::EntryPoint::GLIsAccelerationStructure:
+            glIsAccelerationStructure(gAccelerationStructureMap[captures[0].value.GLuintVal]);
             break;
         case angle::EntryPoint::GLIsBuffer:
             glIsBuffer(gBufferMap[captures[0].value.GLuintVal]);
@@ -3178,6 +3214,13 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
                                          captures[1].value.GLenumVal,
                                          captures[2].value.GLuint64ConstPointerVal);
             break;
+        case angle::EntryPoint::GLSetAccelerationStructureInstance:
+            glSetAccelerationStructureInstance(
+                gAccelerationStructureMap[captures[0].value.GLuintVal], captures[1].value.GLuintVal,
+                gAccelerationStructureMap[captures[2].value.GLuintVal],
+                captures[3].value.GLfloatConstPointerVal, captures[4].value.GLuintVal,
+                captures[5].value.GLuintVal, captures[6].value.GLbitfieldVal);
+            break;
         case angle::EntryPoint::GLSetFenceNV:
             glSetFenceNV(gFenceNVMap[captures[0].value.GLuintVal], captures[1].value.GLenumVal);
             break;
@@ -3579,6 +3622,18 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
                 captures[2].value.GLuintVal, captures[3].value.GLfloatVal,
                 captures[4].value.GLfloatVal, captures[5].value.GLfloatVal,
                 captures[6].value.GLfloatVal, captures[7].value.GLfloatVal);
+            break;
+        case angle::EntryPoint::GLTextureViewEXT:
+            glTextureViewEXT(gTextureMap[captures[0].value.GLuintVal], captures[1].value.GLenumVal,
+                             captures[2].value.GLuintVal, captures[3].value.GLenumVal,
+                             captures[4].value.GLuintVal, captures[5].value.GLuintVal,
+                             captures[6].value.GLuintVal, captures[7].value.GLuintVal);
+            break;
+        case angle::EntryPoint::GLTextureViewOES:
+            glTextureViewOES(gTextureMap[captures[0].value.GLuintVal], captures[1].value.GLenumVal,
+                             captures[2].value.GLuintVal, captures[3].value.GLenumVal,
+                             captures[4].value.GLuintVal, captures[5].value.GLuintVal,
+                             captures[6].value.GLuintVal, captures[7].value.GLuintVal);
             break;
         case angle::EntryPoint::GLTransformFeedbackVaryings:
             glTransformFeedbackVaryings(

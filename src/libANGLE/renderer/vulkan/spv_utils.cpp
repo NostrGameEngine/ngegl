@@ -874,6 +874,18 @@ void AssignNonTextureBindings(const SpvSourceOptions &options,
                                       variableInfoMapOut);
 
     AssignImageBindings(options, programExecutable, programInterfaceInfo, variableInfoMapOut);
+
+    for (const gl::LinkedUniform &uniform : programExecutable.getUniforms())
+    {
+        // Multidimensional uniforms are flattened to one SPIR-V resource. LinkedUniform
+        // still has one entry per outer element, all referring to that same resource ID.
+        if (!uniform.isAccelerationStructure() || uniform.getOuterArrayOffset() != 0) continue;
+        gl::ShaderBitSet stages = programExecutable.getLinkedShaderStages() & uniform.activeShaders();
+        if (stages.none()) continue;
+        variableInfoMapOut->addResource(stages, uniform.getIds(),
+                                        ToUnderlying(DescriptorSetIndex::ShaderResource),
+                                        programInterfaceInfo->currentShaderResourceBindingIndex++);
+    }
 }
 
 void AssignTextureBindings(const SpvSourceOptions &options,

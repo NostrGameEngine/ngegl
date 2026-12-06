@@ -157,6 +157,20 @@ enum class UseVulkanSwapchain
     No,
 };
 
+struct RayQueryFunctions
+{
+    PFN_vkCreateAccelerationStructureKHR create = nullptr;
+    PFN_vkDestroyAccelerationStructureKHR destroy = nullptr;
+    PFN_vkGetAccelerationStructureBuildSizesKHR getBuildSizes = nullptr;
+    PFN_vkGetAccelerationStructureDeviceAddressKHR getAddress = nullptr;
+    PFN_vkCmdBuildAccelerationStructuresKHR cmdBuild = nullptr;
+    PFN_vkGetBufferDeviceAddress getBufferAddress = nullptr;
+    bool complete() const
+    {
+        return create && destroy && getBuildSizes && getAddress && cmdBuild && getBufferAddress;
+    }
+};
+
 class Renderer : angle::NonCopyable
 {
   public:
@@ -293,6 +307,15 @@ class Renderer : angle::NonCopyable
                                                   std::vector<uint8_t> *pipelineCacheDataOut);
 
     const angle::FeaturesVk &getFeatures() const { return mFeatures; }
+    bool supportsNativeRayQuery() const
+    {
+        return mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled && mRayQueryFunctions.complete();
+    }
+    const RayQueryFunctions &getRayQueryFunctions() const { return mRayQueryFunctions; }
+    const VkPhysicalDeviceAccelerationStructurePropertiesKHR &getAccelerationStructureProperties() const
+    {
+        return mAccelerationStructureProperties;
+    }
     uint32_t getMaxVertexAttribDivisor() const { return mMaxVertexAttribDivisor; }
     VkDeviceSize padVertexAttribBufferSizeIfNeeded(VkDeviceSize bufferSize);
     uint32_t getMaxColorInputAttachmentCount() const { return mMaxColorInputAttachmentCount; }
@@ -962,6 +985,11 @@ class Renderer : angle::NonCopyable
     VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures mShaderDemoteToHelperInvocationFeatures;
     VkPhysicalDeviceGlobalPriorityQueryFeatures mPhysicalDeviceGlobalPriorityQueryFeatures;
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT mExternalMemoryHostProperties;
+    bool mNativeRayQuery = false;
+    RayQueryFunctions mRayQueryFunctions;
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR mAccelerationStructureFeatures;
+    VkPhysicalDeviceRayQueryFeaturesKHR mRayQueryFeatures;
+    VkPhysicalDeviceAccelerationStructurePropertiesKHR mAccelerationStructureProperties;
     VkPhysicalDeviceBufferDeviceAddressFeaturesKHR mBufferDeviceAddressFeatures;
     VkPhysicalDeviceShaderAtomicInt64Features mShaderAtomicInt64Features;
     VkPhysicalDeviceTileMemoryHeapFeaturesQCOM mTileMemoryHeapFeatures;

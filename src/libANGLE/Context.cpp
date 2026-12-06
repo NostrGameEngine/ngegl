@@ -39,6 +39,7 @@
 #include "libANGLE/Fence.h"
 #include "libANGLE/FramebufferAttachment.h"
 #include "libANGLE/MemoryObject.h"
+#include "libANGLE/AccelerationStructure.h"
 #include "libANGLE/PixelLocalStorage.h"
 #include "libANGLE/Program.h"
 #include "libANGLE/ProgramPipeline.h"
@@ -1053,6 +1054,9 @@ void Context::releaseSharedObjects()
 
     mState.mFramebufferManager->release(this);
     mState.mFramebufferManager = nullptr;
+
+    mState.mAccelerationStructureManager->release(this);
+    mState.mAccelerationStructureManager = nullptr;
 
     mState.mMemoryObjectManager->release(this);
     mState.mMemoryObjectManager = nullptr;
@@ -2426,6 +2430,9 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
             break;
         case GL_MAX_COMBINED_ATOMIC_COUNTERS:
             *params = mState.getCaps().maxCombinedAtomicCounters;
+            break;
+        case GL_MAX_ACCELERATION_STRUCTURE_BINDINGS:
+            *params = kMaxAccelerationStructureBindings;
             break;
         case GL_MAX_IMAGE_UNITS:
             *params = mState.getCaps().maxImageUnits;
@@ -4548,6 +4555,9 @@ void Context::initCaps()
     constexpr GLint64 kMaxElementIndex = std::numeric_limits<GLuint>::max() - 1;
     ANGLE_LIMIT_CAP(caps->maxElementIndex, kMaxElementIndex);
 
+    extensions->rayQueryNGE = extensions->rayQueryNGE && !mWebGLContext && !mState.hasProtectedContent() &&
+        getClientVersion() >= Version(3, 0);
+
     // WebGL compatibility
     extensions->webglCompatibilityANGLE = mWebGLContext;
     for (const auto &extensionInfo : GetExtensionInfoMap())
@@ -5452,6 +5462,27 @@ void Context::copyTexSubImage3D(TextureTarget target,
     Framebuffer *framebuffer = mState.getReadFramebuffer();
     Texture *texture         = getTextureByTarget(target);
     ANGLE_CONTEXT_TRY(texture->copySubImage(this, index, destOffset, sourceArea, framebuffer));
+}
+
+void Context::textureView(TextureID texture,
+                          GLenum target,
+                          GLuint original,
+                          GLenum internalFormat,
+                          GLuint minLevel,
+                          GLuint numLevels,
+                          GLuint minLayer,
+                          GLuint numLayers)
+{
+    Texture *source = getTexture(TextureID{original});
+    Texture *view = TextureManager::AllocateNewObject(
+        mImplementation.get(), texture, FromGLenum<TextureType>(target));
+    if (view->setTextureView(this, source, internalFormat, minLevel, numLevels, minLayer,
+                             numLayers) != angle::Result::Continue)
+    {
+        TextureManager::DeleteObject(this, view);
+        return;
+    }
+    mState.mTextureManager->setGeneratedTexture(texture, view);
 }
 
 void Context::copyImageSubData(GLuint srcName,
@@ -8849,6 +8880,59 @@ GLboolean Context::testFenceNV(FenceNVID fence)
     }
 
     return result;
+}
+
+
+AccelerationStructure *Context::getAccelerationStructure(AccelerationStructureID id) const {
+    return mState.mAccelerationStructureManager->getAccelerationStructure(id);
+}
+AccelerationStructure *Context::getAccelerationStructureBinding(GLuint binding) const {
+    ASSERT(binding < kMaxAccelerationStructureBindings);
+    return mState.mAccelerationStructureBindings[binding].get();
+}
+void Context::genAccelerationStructures(GLsizei n, AccelerationStructureID *structures) {
+    for (GLsizei i=0; i<n; ++i) {
+        if (!mState.mAccelerationStructureManager->createAccelerationStructure(mImplementation.get(), &structures[i])) {
+            handleExhaustionError(angle::EntryPoint::GLGenAccelerationStructures); return;
+        }
+    }
+}
+void Context::deleteAccelerationStructures(GLsizei n, const AccelerationStructureID *structures) {
+    for (GLsizei i=0; i<n; ++i) {
+        auto *object = getAccelerationStructure(structures[i]);
+        if (!object) continue;
+        for (auto &binding : mState.mAccelerationStructureBindings) {
+            if (binding.get() == object) binding.set(this, nullptr);
+        }
+        mState.mAccelerationStructureManager->deleteAccelerationStructure(this, structures[i]);
+    }
+}
+GLboolean Context::isAccelerationStructure(AccelerationStructureID structure) const {
+    return ConvertToGLBoolean(getAccelerationStructure(structure) != nullptr);
+}
+void Context::buildTriangleAccelerationStructure(AccelerationStructureID structure, BufferID vertexBuffer,
+    GLintptr vertexOffset, GLsizei vertexStride, GLsizei vertexCount, BufferID indexBuffer,
+    GLintptr indexOffset, GLenum indexType, GLsizei indexCount, GLbitfield flags) {
+    AccelerationStructureTriangles data = {getBuffer(vertexBuffer), vertexOffset, vertexStride,
+        vertexCount, getBuffer(indexBuffer), indexOffset, indexType, indexCount, flags};
+    ANGLE_CONTEXT_TRY(getAccelerationStructure(structure)->buildTriangles(this, data));
+}
+void Context::buildAabbAccelerationStructure(AccelerationStructureID structure, BufferID buffer,
+    GLintptr offset, GLsizei stride, GLsizei count, GLbitfield flags) {
+    AccelerationStructureAabbs data = {getBuffer(buffer), offset, stride, count, flags};
+    ANGLE_CONTEXT_TRY(getAccelerationStructure(structure)->buildAabbs(this, data));
+}
+void Context::setAccelerationStructureInstance(AccelerationStructureID structure, GLuint instance,
+    AccelerationStructureID blas, const GLfloat *transform, GLuint customIndex, GLuint mask, GLbitfield flags) {
+    getAccelerationStructure(structure)->setInstance(this, instance, getAccelerationStructure(blas),
+        transform, customIndex, mask, flags);
+}
+void Context::buildTopLevelAccelerationStructure(AccelerationStructureID structure, GLsizei instanceCount,
+    GLbitfield flags) {
+    ANGLE_CONTEXT_TRY(getAccelerationStructure(structure)->buildTopLevel(this, instanceCount, flags));
+}
+void Context::bindAccelerationStructure(GLuint binding, AccelerationStructureID structure) {
+    mState.mAccelerationStructureBindings[binding].set(this, getAccelerationStructure(structure));
 }
 
 void Context::deleteMemoryObjects(GLsizei n, const MemoryObjectID *memoryObjects)

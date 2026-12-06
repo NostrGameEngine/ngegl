@@ -36,6 +36,9 @@ typedef void(CL_CALLBACK *cl_mem_destructor_func_type)(cl_mem, void *);
 enum class ParamType
 {
     TAHardwareBufferConstPointer,
+    TAccelerationStructureID,
+    TAccelerationStructureIDConstPointer,
+    TAccelerationStructureIDPointer,
     TAddressingMode,
     TAlphaTestFunc,
     TBufferBinding,
@@ -285,13 +288,16 @@ enum class ParamType
     TvoidPointerPointer,
 };
 
-constexpr uint32_t kParamTypeCount = 248;
+constexpr uint32_t kParamTypeCount = 251;
 
 union ParamValue
 {
     ParamValue() {}
     ~ParamValue() {}
     const AHardwareBuffer *AHardwareBufferConstPointerVal;
+    gl::AccelerationStructureID AccelerationStructureIDVal;
+    const gl::AccelerationStructureID *AccelerationStructureIDConstPointerVal;
+    gl::AccelerationStructureID *AccelerationStructureIDPointerVal;
     gl::AlphaTestFunc AlphaTestFuncVal;
     gl::BufferBinding BufferBindingVal;
     gl::BufferID BufferIDVal;
@@ -551,6 +557,29 @@ inline const AHardwareBuffer *GetParamVal<ParamType::TAHardwareBufferConstPointe
                                           const AHardwareBuffer *>(const ParamValue &value)
 {
     return value.AHardwareBufferConstPointerVal;
+}
+
+template <>
+inline gl::AccelerationStructureID GetParamVal<ParamType::TAccelerationStructureID,
+                                               gl::AccelerationStructureID>(const ParamValue &value)
+{
+    return value.AccelerationStructureIDVal;
+}
+
+template <>
+inline const gl::AccelerationStructureID *
+GetParamVal<ParamType::TAccelerationStructureIDConstPointer, const gl::AccelerationStructureID *>(
+    const ParamValue &value)
+{
+    return value.AccelerationStructureIDConstPointerVal;
+}
+
+template <>
+inline gl::AccelerationStructureID *
+GetParamVal<ParamType::TAccelerationStructureIDPointer, gl::AccelerationStructureID *>(
+    const ParamValue &value)
+{
+    return value.AccelerationStructureIDPointerVal;
 }
 
 template <>
@@ -2209,6 +2238,12 @@ T AccessParamValue(ParamType paramType, const ParamValue &value)
     {
         case ParamType::TAHardwareBufferConstPointer:
             return GetParamVal<ParamType::TAHardwareBufferConstPointer, T>(value);
+        case ParamType::TAccelerationStructureID:
+            return GetParamVal<ParamType::TAccelerationStructureID, T>(value);
+        case ParamType::TAccelerationStructureIDConstPointer:
+            return GetParamVal<ParamType::TAccelerationStructureIDConstPointer, T>(value);
+        case ParamType::TAccelerationStructureIDPointer:
+            return GetParamVal<ParamType::TAccelerationStructureIDPointer, T>(value);
         case ParamType::TAddressingMode:
             return GetParamVal<ParamType::TAddressingMode, T>(value);
         case ParamType::TAlphaTestFunc:
@@ -2716,6 +2751,29 @@ inline void SetParamVal<ParamType::TAHardwareBufferConstPointer>(const AHardware
                                                                  ParamValue *valueOut)
 {
     valueOut->AHardwareBufferConstPointerVal = valueIn;
+}
+
+template <>
+inline void SetParamVal<ParamType::TAccelerationStructureID>(gl::AccelerationStructureID valueIn,
+                                                             ParamValue *valueOut)
+{
+    valueOut->AccelerationStructureIDVal = valueIn;
+}
+
+template <>
+inline void SetParamVal<ParamType::TAccelerationStructureIDConstPointer>(
+    const gl::AccelerationStructureID *valueIn,
+    ParamValue *valueOut)
+{
+    valueOut->AccelerationStructureIDConstPointerVal = valueIn;
+}
+
+template <>
+inline void SetParamVal<ParamType::TAccelerationStructureIDPointer>(
+    gl::AccelerationStructureID *valueIn,
+    ParamValue *valueOut)
+{
+    valueOut->AccelerationStructureIDPointerVal = valueIn;
 }
 
 template <>
@@ -4334,6 +4392,15 @@ void InitParamValue(ParamType paramType, T valueIn, ParamValue *valueOut)
         case ParamType::TAHardwareBufferConstPointer:
             SetParamVal<ParamType::TAHardwareBufferConstPointer>(valueIn, valueOut);
             break;
+        case ParamType::TAccelerationStructureID:
+            SetParamVal<ParamType::TAccelerationStructureID>(valueIn, valueOut);
+            break;
+        case ParamType::TAccelerationStructureIDConstPointer:
+            SetParamVal<ParamType::TAccelerationStructureIDConstPointer>(valueIn, valueOut);
+            break;
+        case ParamType::TAccelerationStructureIDPointer:
+            SetParamVal<ParamType::TAccelerationStructureIDPointer>(valueIn, valueOut);
+            break;
         case ParamType::TAddressingMode:
             SetParamVal<ParamType::TAddressingMode>(valueIn, valueOut);
             break;
@@ -5086,6 +5153,7 @@ const char *ParamTypeToString(ParamType paramType);
 
 enum class ResourceIDType
 {
+    AccelerationStructure,
     Buffer,
     Context,
     FenceNV,
@@ -5113,6 +5181,12 @@ const char *GetResourceIDTypeName(ResourceIDType resourceIDType);
 
 template <typename ResourceType>
 struct GetResourceIDTypeFromType;
+
+template <>
+struct GetResourceIDTypeFromType<gl::AccelerationStructureID>
+{
+    static constexpr ResourceIDType IDType = ResourceIDType::AccelerationStructure;
+};
 
 template <>
 struct GetResourceIDTypeFromType<gl::BufferID>

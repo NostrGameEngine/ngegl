@@ -136,6 +136,14 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
                                 GLenum type,
                                 const uint8_t *data) override;
 
+    angle::Result setTextureView(const gl::Context *context,
+                                 const gl::Texture *source,
+                                 GLenum internalFormat,
+                                 GLuint minLevel,
+                                 GLuint numLevels,
+                                 GLuint minLayer,
+                                 GLuint numLayers) override;
+
     angle::Result setStorage(const gl::Context *context,
                              gl::TextureType type,
                              size_t levels,
@@ -368,6 +376,13 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     // Get the level count for views.
     uint32_t getImageViewLevelCount() const;
 
+    // Source textures detach dependent views before releasing their VkImage.
+    void detachTextureViewDependents(ContextVk *contextVk);
+    void detachFromTextureViewSourceImage(ContextVk *contextVk);
+    angle::Result ensureTextureViewImage(ContextVk *contextVk);
+    angle::Result ensureTextureViewCubeCompatible(ContextVk *contextVk);
+    angle::Result ensureTextureViewFullReinterpretability(ContextVk *contextVk);
+    void removeTextureViewDependent(TextureVk *view);
     void releaseAndDeleteImageAndViews(ContextVk *contextVk);
     angle::Result ensureImageAllocated(ContextVk *contextVk, const vk::Format &format);
     void setImageHelper(ContextVk *contextVk,
@@ -699,6 +714,13 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     // dynamically allocated as the texture can release ownership for example and it can be
     // transferred to another |TextureVk|.
     vk::ImageHelper *mImage;
+    // The Vulkan image may be owned by another texture. Keep that texture alive
+    // until this view has released all image views and queued resource uses.
+    gl::SubjectBindingPointer<gl::Texture> mTextureViewSource;
+    std::vector<TextureVk *> mTextureViewDependents;
+    // Detect replacement of the VkImage within the shared ImageHelper. Image
+    // views and framebuffer caches must be rebuilt for the new serial.
+    decltype(std::declval<const vk::ImageHelper &>().getImageSerial()) mTextureViewImageSerial;
     // The view is always owned by the Texture and is not shared like |mImage|. It also has
     // different lifetimes and can be reallocated independently of |mImage| on state changes.
     vk::ImageViewHelper mImageView;

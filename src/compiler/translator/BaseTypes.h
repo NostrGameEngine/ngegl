@@ -135,7 +135,9 @@ enum TBasicType
     EbtUSubpassInput,
     EbtGuardSubpassInputEnd = EbtUSubpassInput,
 
-    EbtLastSimpleType = EbtGuardSubpassInputEnd,
+    EbtAccelerationStructureNGE,
+    EbtRayQueryNGE,
+    EbtLastSimpleType = EbtRayQueryNGE,
 
     EbtStruct,
     EbtInterfaceBlock,
@@ -219,7 +221,7 @@ inline bool IsSubpassInputType(TBasicType type)
 inline bool IsOpaqueType(TBasicType type)
 {
     return IsSampler(type) || IsImage(type) || IsAtomicCounter(type) || IsPixelLocal(type) ||
-           IsSubpassInputType(type);
+           IsSubpassInputType(type) || type == EbtAccelerationStructureNGE || type == EbtRayQueryNGE;
 }
 
 inline bool IsIntegerSampler(TBasicType type)

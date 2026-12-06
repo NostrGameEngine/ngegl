@@ -888,6 +888,63 @@
             <proto>void <name>glTrimMemoryANGLE</name></proto>
             <param group="MemoryTrimLevel"><ptype>GLenum</ptype> <name>trimLevel</name></param>
         </command>
+        <command>
+            <proto>void <name>glGenAccelerationStructures</name></proto>
+            <param><ptype>GLsizei</ptype> <name>n</name></param>
+            <param><ptype>GLuint</ptype> * <name>structures</name></param>
+        </command>
+        <command>
+            <proto>void <name>glDeleteAccelerationStructures</name></proto>
+            <param><ptype>GLsizei</ptype> <name>n</name></param>
+            <param>const <ptype>GLuint</ptype> * <name>structures</name></param>
+        </command>
+        <command>
+            <proto>GLboolean <name>glIsAccelerationStructure</name></proto>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+        </command>
+        <command>
+            <proto>void <name>glBuildTriangleAccelerationStructure</name></proto>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+            <param><ptype>GLuint</ptype> <name>vertexBuffer</name></param>
+            <param><ptype>GLintptr</ptype> <name>vertexOffset</name></param>
+            <param><ptype>GLsizei</ptype> <name>vertexStride</name></param>
+            <param><ptype>GLsizei</ptype> <name>vertexCount</name></param>
+            <param><ptype>GLuint</ptype> <name>indexBuffer</name></param>
+            <param><ptype>GLintptr</ptype> <name>indexOffset</name></param>
+            <param><ptype>GLenum</ptype> <name>indexType</name></param>
+            <param><ptype>GLsizei</ptype> <name>indexCount</name></param>
+            <param><ptype>GLbitfield</ptype> <name>flags</name></param>
+        </command>
+        <command>
+            <proto>void <name>glBuildAabbAccelerationStructure</name></proto>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+            <param><ptype>GLuint</ptype> <name>buffer</name></param>
+            <param><ptype>GLintptr</ptype> <name>offset</name></param>
+            <param><ptype>GLsizei</ptype> <name>stride</name></param>
+            <param><ptype>GLsizei</ptype> <name>count</name></param>
+            <param><ptype>GLbitfield</ptype> <name>flags</name></param>
+        </command>
+        <command>
+            <proto>void <name>glSetAccelerationStructureInstance</name></proto>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+            <param><ptype>GLuint</ptype> <name>instance</name></param>
+            <param><ptype>GLuint</ptype> <name>blas</name></param>
+            <param>const <ptype>GLfloat</ptype> * <name>transform</name></param>
+            <param><ptype>GLuint</ptype> <name>customIndex</name></param>
+            <param><ptype>GLuint</ptype> <name>mask</name></param>
+            <param><ptype>GLbitfield</ptype> <name>flags</name></param>
+        </command>
+        <command>
+            <proto>void <name>glBuildTopLevelAccelerationStructure</name></proto>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+            <param><ptype>GLsizei</ptype> <name>instanceCount</name></param>
+            <param><ptype>GLbitfield</ptype> <name>flags</name></param>
+        </command>
+        <command>
+            <proto>void <name>glBindAccelerationStructure</name></proto>
+            <param><ptype>GLuint</ptype> <name>binding</name></param>
+            <param><ptype>GLuint</ptype> <name>structure</name></param>
+        </command>
     </commands>
 
     <!-- SECTION: ANGLE extension interface definitions -->
@@ -1279,6 +1336,20 @@
                 <enum name="GL_MEMORY_TRIM_HIGH_ANGLE"/>
             </require>
         </extension>
+        <extension name="GL_NGE_ray_query" supported="gles2">
+            <require>
+                <enum name="GL_MAX_ACCELERATION_STRUCTURE_BINDINGS"/>
+                <enum name="GL_ACCELERATION_STRUCTURE"/>
+                <command name="glGenAccelerationStructures"/>
+                <command name="glDeleteAccelerationStructures"/>
+                <command name="glIsAccelerationStructure"/>
+                <command name="glBuildTriangleAccelerationStructure"/>
+                <command name="glBuildAabbAccelerationStructure"/>
+                <command name="glSetAccelerationStructureInstance"/>
+                <command name="glBuildTopLevelAccelerationStructure"/>
+                <command name="glBindAccelerationStructure"/>
+            </require>
+        </extension>
     </extensions>
 
     <!-- SECTION: GL enumerant (token) definitions. -->
@@ -1480,5 +1551,9 @@
         <enum value="0x0960" name="GL_MEMORY_TRIM_LOW_ANGLE" group="MemoryTrimLevel"/>
         <enum value="0x0961" name="GL_MEMORY_TRIM_MEDIUM_ANGLE" group="MemoryTrimLevel"/>
         <enum value="0x0962" name="GL_MEMORY_TRIM_HIGH_ANGLE" group="MemoryTrimLevel"/>
+    </enums>
+    <enums namespace="GL" vendor="NGE">
+        <enum value="0x6000" name="GL_MAX_ACCELERATION_STRUCTURE_BINDINGS"/>
+        <enum value="0x6001" name="GL_ACCELERATION_STRUCTURE"/>
     </enums>
 </registry>

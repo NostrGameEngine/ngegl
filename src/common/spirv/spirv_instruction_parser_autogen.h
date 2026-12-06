@@ -1249,9 +1249,115 @@ void ParsePtrNotEqual(const uint32_t *_instruction,
                       IdResult *idResult2,
                       IdRef *operand1,
                       IdRef *operand2);
+void ParseTypeRayQueryKHR(const uint32_t *_instruction, IdResult *idResult1);
+void ParseRayQueryInitializeKHR(const uint32_t *_instruction,
+                                IdRef *rayQuery,
+                                IdRef *accel,
+                                IdRef *rayFlags,
+                                IdRef *cullMask,
+                                IdRef *rayOrigin,
+                                IdRef *rayTMin,
+                                IdRef *rayDirection,
+                                IdRef *rayTMax);
+void ParseRayQueryTerminateKHR(const uint32_t *_instruction, IdRef *rayQuery);
+void ParseRayQueryGenerateIntersectionKHR(const uint32_t *_instruction,
+                                          IdRef *rayQuery,
+                                          IdRef *hitT);
+void ParseRayQueryConfirmIntersectionKHR(const uint32_t *_instruction, IdRef *rayQuery);
+void ParseRayQueryProceedKHR(const uint32_t *_instruction,
+                             IdResultType *idResultType1,
+                             IdResult *idResult2,
+                             IdRef *rayQuery);
+void ParseRayQueryGetIntersectionTypeKHR(const uint32_t *_instruction,
+                                         IdResultType *idResultType1,
+                                         IdResult *idResult2,
+                                         IdRef *rayQuery,
+                                         IdRef *intersection);
+void ParseTypeAccelerationStructureKHR(const uint32_t *_instruction, IdResult *idResult1);
 void ParseIsHelperInvocationEXT(const uint32_t *_instruction,
                                 IdResultType *idResultType1,
                                 IdResult *idResult2);
+void ParseRayQueryGetRayTMinKHR(const uint32_t *_instruction,
+                                IdResultType *idResultType1,
+                                IdResult *idResult2,
+                                IdRef *rayQuery);
+void ParseRayQueryGetRayFlagsKHR(const uint32_t *_instruction,
+                                 IdResultType *idResultType1,
+                                 IdResult *idResult2,
+                                 IdRef *rayQuery);
+void ParseRayQueryGetIntersectionTKHR(const uint32_t *_instruction,
+                                      IdResultType *idResultType1,
+                                      IdResult *idResult2,
+                                      IdRef *rayQuery,
+                                      IdRef *intersection);
+void ParseRayQueryGetIntersectionInstanceCustomIndexKHR(const uint32_t *_instruction,
+                                                        IdResultType *idResultType1,
+                                                        IdResult *idResult2,
+                                                        IdRef *rayQuery,
+                                                        IdRef *intersection);
+void ParseRayQueryGetIntersectionInstanceIdKHR(const uint32_t *_instruction,
+                                               IdResultType *idResultType1,
+                                               IdResult *idResult2,
+                                               IdRef *rayQuery,
+                                               IdRef *intersection);
+void ParseRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR(
+    const uint32_t *_instruction,
+    IdResultType *idResultType1,
+    IdResult *idResult2,
+    IdRef *rayQuery,
+    IdRef *intersection);
+void ParseRayQueryGetIntersectionGeometryIndexKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection);
+void ParseRayQueryGetIntersectionPrimitiveIndexKHR(const uint32_t *_instruction,
+                                                   IdResultType *idResultType1,
+                                                   IdResult *idResult2,
+                                                   IdRef *rayQuery,
+                                                   IdRef *intersection);
+void ParseRayQueryGetIntersectionBarycentricsKHR(const uint32_t *_instruction,
+                                                 IdResultType *idResultType1,
+                                                 IdResult *idResult2,
+                                                 IdRef *rayQuery,
+                                                 IdRef *intersection);
+void ParseRayQueryGetIntersectionFrontFaceKHR(const uint32_t *_instruction,
+                                              IdResultType *idResultType1,
+                                              IdResult *idResult2,
+                                              IdRef *rayQuery,
+                                              IdRef *intersection);
+void ParseRayQueryGetIntersectionCandidateAABBOpaqueKHR(const uint32_t *_instruction,
+                                                        IdResultType *idResultType1,
+                                                        IdResult *idResult2,
+                                                        IdRef *rayQuery);
+void ParseRayQueryGetIntersectionObjectRayDirectionKHR(const uint32_t *_instruction,
+                                                       IdResultType *idResultType1,
+                                                       IdResult *idResult2,
+                                                       IdRef *rayQuery,
+                                                       IdRef *intersection);
+void ParseRayQueryGetIntersectionObjectRayOriginKHR(const uint32_t *_instruction,
+                                                    IdResultType *idResultType1,
+                                                    IdResult *idResult2,
+                                                    IdRef *rayQuery,
+                                                    IdRef *intersection);
+void ParseRayQueryGetWorldRayDirectionKHR(const uint32_t *_instruction,
+                                          IdResultType *idResultType1,
+                                          IdResult *idResult2,
+                                          IdRef *rayQuery);
+void ParseRayQueryGetWorldRayOriginKHR(const uint32_t *_instruction,
+                                       IdResultType *idResultType1,
+                                       IdResult *idResult2,
+                                       IdRef *rayQuery);
+void ParseRayQueryGetIntersectionObjectToWorldKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection);
+void ParseRayQueryGetIntersectionWorldToObjectKHR(const uint32_t *_instruction,
+                                                  IdResultType *idResultType1,
+                                                  IdResult *idResult2,
+                                                  IdRef *rayQuery,
+                                                  IdRef *intersection);
 
 }  // namespace spirv
 }  // namespace angle

@@ -100,6 +100,16 @@ bool IntermNodePatternMatcher::match(TIntermBinary *node,
 
 bool IntermNodePatternMatcher::match(TIntermAggregate *node, TIntermNode *parentNode) const
 {
+    if ((mMask & kRayQueryFunctionCall) != 0 && node->isFunctionCall())
+    {
+        for (TIntermNode *argument : *node->getSequence())
+        {
+            if (argument->getAsTyped()->getBasicType() == EbtRayQueryNGE)
+            {
+                return true;
+            }
+        }
+    }
     if ((mMask & kExpressionReturningArray) != 0)
     {
         if (parentNode != nullptr)

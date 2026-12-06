@@ -313,25 +313,29 @@ angle::Result RenderTargetVk::getCopyImageView(ContextVk *contextVk,
 angle::FormatID RenderTargetVk::getImageActualFormatID() const
 {
     ASSERT(mImage && mImage->valid());
-    return mImage->getActualFormatID();
+    const angle::FormatID overrideFormat = mImageViews ? mImageViews->getDrawFormatOverride()
+                                                      : angle::FormatID::NONE;
+    return overrideFormat != angle::FormatID::NONE ? overrideFormat : mImage->getActualFormatID();
 }
 
 angle::FormatID RenderTargetVk::getImageIntendedFormatID() const
 {
     ASSERT(mImage && mImage->valid());
-    return mImage->getIntendedFormatID();
+    const angle::FormatID overrideFormat = mImageViews ? mImageViews->getDrawFormatOverride()
+                                                      : angle::FormatID::NONE;
+    return overrideFormat != angle::FormatID::NONE ? overrideFormat : mImage->getIntendedFormatID();
 }
 
 const angle::Format &RenderTargetVk::getImageActualFormat() const
 {
     ASSERT(mImage && mImage->valid());
-    return mImage->getActualFormat();
+    return angle::Format::Get(getImageActualFormatID());
 }
 
 const angle::Format &RenderTargetVk::getImageIntendedFormat() const
 {
     ASSERT(mImage && mImage->valid());
-    return mImage->getIntendedFormat();
+    return angle::Format::Get(getImageIntendedFormatID());
 }
 
 gl::Extents RenderTargetVk::getExtents() const

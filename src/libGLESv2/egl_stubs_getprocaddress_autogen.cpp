@@ -211,6 +211,10 @@ const ProcEntry g_procTable[] = {
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBeginTransformFeedbackContextANGLE", P(GL_BeginTransformFeedbackContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBindAccelerationStructure", P(GL_BindAccelerationStructure)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBindAccelerationStructureContextANGLE", P(GL_BindAccelerationStructureContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBindAttribLocation", P(GL_BindAttribLocation)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBindAttribLocationContextANGLE", P(GL_BindAttribLocationContextANGLE)},
@@ -406,6 +410,18 @@ const ProcEntry g_procTable[] = {
     {"glBufferSubData", P(GL_BufferSubData)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBufferSubDataContextANGLE", P(GL_BufferSubDataContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildAabbAccelerationStructure", P(GL_BuildAabbAccelerationStructure)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildAabbAccelerationStructureContextANGLE", P(GL_BuildAabbAccelerationStructureContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildTopLevelAccelerationStructure", P(GL_BuildTopLevelAccelerationStructure)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildTopLevelAccelerationStructureContextANGLE", P(GL_BuildTopLevelAccelerationStructureContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildTriangleAccelerationStructure", P(GL_BuildTriangleAccelerationStructure)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBuildTriangleAccelerationStructureContextANGLE", P(GL_BuildTriangleAccelerationStructureContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glCheckFramebufferStatus", P(GL_CheckFramebufferStatus)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
@@ -646,6 +662,10 @@ const ProcEntry g_procTable[] = {
     {"glDebugMessageInsertKHR", P(GL_DebugMessageInsertKHR)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glDebugMessageInsertKHRContextANGLE", P(GL_DebugMessageInsertKHRContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glDeleteAccelerationStructures", P(GL_DeleteAccelerationStructures)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glDeleteAccelerationStructuresContextANGLE", P(GL_DeleteAccelerationStructuresContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glDeleteBuffers", P(GL_DeleteBuffers)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
@@ -1142,6 +1162,10 @@ const ProcEntry g_procTable[] = {
     {"glFrustumx", P(GL_Frustumx)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glFrustumxContextANGLE", P(GL_FrustumxContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glGenAccelerationStructures", P(GL_GenAccelerationStructures)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glGenAccelerationStructuresContextANGLE", P(GL_GenAccelerationStructuresContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glGenBuffers", P(GL_GenBuffers)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
@@ -1982,6 +2006,10 @@ const ProcEntry g_procTable[] = {
     {"glInvalidateSubFramebuffer", P(GL_InvalidateSubFramebuffer)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glInvalidateSubFramebufferContextANGLE", P(GL_InvalidateSubFramebufferContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glIsAccelerationStructure", P(GL_IsAccelerationStructure)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glIsAccelerationStructureContextANGLE", P(GL_IsAccelerationStructureContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glIsBuffer", P(GL_IsBuffer)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
@@ -2871,6 +2899,10 @@ const ProcEntry g_procTable[] = {
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glSemaphoreParameterui64vEXTContextANGLE", P(GL_SemaphoreParameterui64vEXTContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glSetAccelerationStructureInstance", P(GL_SetAccelerationStructureInstance)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glSetAccelerationStructureInstanceContextANGLE", P(GL_SetAccelerationStructureInstanceContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glSetFenceNV", P(GL_SetFenceNV)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glSetFenceNVContextANGLE", P(GL_SetFenceNVContextANGLE)},
@@ -3182,6 +3214,14 @@ const ProcEntry g_procTable[] = {
     {"glTextureFoveationParametersQCOM", P(GL_TextureFoveationParametersQCOM)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glTextureFoveationParametersQCOMContextANGLE", P(GL_TextureFoveationParametersQCOMContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glTextureViewEXT", P(GL_TextureViewEXT)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glTextureViewEXTContextANGLE", P(GL_TextureViewEXTContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glTextureViewOES", P(GL_TextureViewOES)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glTextureViewOESContextANGLE", P(GL_TextureViewOESContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glTransformFeedbackVaryings", P(GL_TransformFeedbackVaryings)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)

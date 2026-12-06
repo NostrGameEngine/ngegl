@@ -1215,6 +1215,12 @@ void TParseContext::checkPrecisionSpecified(const TSourceLoc &line,
                                             TPrecision precision,
                                             TBasicType type)
 {
+    if (type == EbtAccelerationStructureNGE || type == EbtRayQueryNGE)
+    {
+        if (precision != EbpUndefined)
+            error(line, "ray-query types do not accept precision qualifiers", getBasicString(type));
+        return;
+    }
     if (precision != EbpUndefined && !SupportsPrecision(type))
     {
         error(line, "illegal type for precision qualifier", getBasicString(type));
@@ -1462,7 +1468,7 @@ bool TParseContext::checkCanBeLValue(const TSourceLoc &line, const char *op, TIn
             {
                 message = "can't modify void";
             }
-            if (IsOpaqueType(node->getBasicType()))
+            if (IsOpaqueType(node->getBasicType()) && node->getBasicType() != EbtRayQueryNGE)
             {
                 message = "can't modify a variable with type ";
                 message += getBasicString(node->getBasicType());
@@ -2612,6 +2618,13 @@ bool TParseContext::declareVariable(const TSourceLoc &line,
         }
     }
 
+    if (type->getBasicType() == EbtAccelerationStructureNGE && type->isArray() &&
+        uint64_t(type->getLayoutQualifier().binding) + type->getArraySizeProduct() >
+            uint64_t(mResources.MaxAccelerationStructureBindingsNGE))
+    {
+        error(line, "acceleration structure array exceeds binding limit", identifier);
+        return false;
+    }
     if (needsReservedCheck && !checkIsNotReserved(line, identifier))
     {
         return false;
@@ -2955,7 +2968,20 @@ void TParseContext::nonEmptyDeclarationErrorCheck(const TPublicType &publicType,
     }
     std::string reason(getBasicString(publicType.getBasicType()));
     reason += "s must be uniform";
-    if (publicType.qualifier != EvqUniform &&
+    if (publicType.getBasicType() == EbtAccelerationStructureNGE &&
+        (publicType.qualifier != EvqUniform || publicType.layoutQualifier.binding < 0 ||
+         publicType.layoutQualifier.binding >= mResources.MaxAccelerationStructureBindingsNGE))
+    {
+        error(identifierLocation, "acceleration structure requires a valid uniform binding", "accelerationStructureEXT");
+        return;
+    }
+    if (publicType.getBasicType() == EbtRayQueryNGE && publicType.qualifier != EvqTemporary &&
+        publicType.qualifier != EvqGlobal)
+    {
+        error(identifierLocation, "ray queries require unqualified invocation-local storage", "rayQueryEXT");
+        return;
+    }
+    if (publicType.getBasicType() != EbtRayQueryNGE && publicType.qualifier != EvqUniform &&
         !checkIsNotOpaqueType(identifierLocation, publicType.typeSpecifierNonArray, reason.c_str()))
     {
         return;
@@ -3147,6 +3173,16 @@ void TParseContext::checkBindingIsValid(const TSourceLoc &identifierLocation, co
     // of arrays of blocks are specified to behave in GLSL 4.50 and a conservative interpretation
     // when it comes to which shaders are accepted by the compiler.
     int arrayTotalElementCount = type.getArraySizeProduct();
+    if (type.getBasicType() == EbtAccelerationStructureNGE)
+    {
+        // Validated against its separate binding range at declaration time.
+        return;
+    }
+    if (type.getBasicType() == EbtRayQueryNGE)
+    {
+        checkBindingIsNotSpecified(identifierLocation, layoutQualifier.binding);
+        return;
+    }
     if (IsPixelLocal(type.getBasicType()))
     {
         checkPixelLocalStorageBindingIsValid(identifierLocation, type);
@@ -3324,6 +3360,13 @@ void TParseContext::checkBlockBindingIsValid(const TSourceLoc &location,
                                              int binding,
                                              int arraySize)
 {
+    if (mShaderVersion < 310 && binding >= 0 && isExtensionEnabled(TExtension::NGE_ray_query))
+    {
+        // The extension adds an ESSL 3.00 binding qualifier for acceleration
+        // structures, not for uniform or storage blocks.
+        error(location, "uniform and storage block bindings require GLSL ES 3.10", "binding");
+        return;
+    }
     int size = (arraySize == 0 ? 1 : arraySize);
     if (qualifier == EvqUniform)
     {
@@ -4063,6 +4106,12 @@ bool TParseContext::executeInitializer(const TSourceLoc &line,
                                        TIntermTyped *initializer,
                                        TIntermBinary **initNode)
 {
+    if (type->getBasicType() == EbtRayQueryNGE ||
+        type->getBasicType() == EbtAccelerationStructureNGE)
+    {
+        error(line, "ray-query objects cannot be initialized or copied", identifier);
+        return false;
+    }
     ASSERT(initNode != nullptr);
     ASSERT(*initNode == nullptr);
 
@@ -6828,6 +6877,12 @@ bool TParseContext::checkUnsizedArrayConstructorArgumentDimensionality(
 TIntermTyped *TParseContext::addConstructor(TFunctionLookup *fnCall, const TSourceLoc &line)
 {
     TType type = fnCall->constructorType();
+    if (type.getBasicType() == EbtRayQueryNGE || type.getBasicType() == EbtAccelerationStructureNGE)
+    {
+        error(line, "ray-query objects cannot be constructed", type.getBasicString());
+        return CreateZeroNode(TType(EbtFloat, EbpHigh, EvqConst));
+    }
+
 
     TIntermSequence &arguments = fnCall->arguments();
     if (type.isUnsizedArray())
@@ -8449,7 +8504,8 @@ TLayoutQualifier TParseContext::parseLayoutQualifier(const ImmutableString &qual
     }
     else if (qualifierType == "binding")
     {
-        if (!isExtensionEnabled(TExtension::ANGLE_shader_pixel_local_storage))
+        if (!isExtensionEnabled(TExtension::ANGLE_shader_pixel_local_storage) &&
+            !isExtensionEnabled(TExtension::NGE_ray_query))
         {
             checkLayoutQualifierSupported(qualifierTypeLine, qualifierType, 310);
         }
@@ -8782,6 +8838,12 @@ TFieldList *TParseContext::addStructDeclaratorListWithQualifiers(
 TFieldList *TParseContext::addStructDeclaratorList(const TPublicType &typeSpecifier,
                                                    const TDeclaratorList *declaratorList)
 {
+    if (typeSpecifier.getBasicType() == EbtRayQueryNGE ||
+        typeSpecifier.getBasicType() == EbtAccelerationStructureNGE)
+    {
+        error(typeSpecifier.getLine(), "ray-query objects cannot be structure or block members",
+              typeSpecifier.getBasicString());
+    }
     checkPrecisionSpecified(typeSpecifier.getLine(), typeSpecifier.precision,
                             typeSpecifier.getBasicType());
 
@@ -10564,6 +10626,12 @@ TIntermTyped *TParseContext::addNonConstructorFunctionCallImpl(TFunctionLookup *
                 mUsesDerivatives = true;
             }
 
+            if (BuiltInGroup::IsRayQuery(op) && fnCandidate->getParamCount() == 2 &&
+                fnCandidate->getParam(1)->getType().getBasicType() == EbtBool &&
+                callNode->getSequence()->at(1)->getAsTyped()->getQualifier() != EvqConst)
+            {
+                error(loc, "intersection selector must be a constant expression", fnCandidate->name());
+            }
             checkAtomicMemoryBuiltinFunctions(callNode);
             checkTextureOffset(callNode);
             checkTextureGather(callNode);

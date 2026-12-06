@@ -9,6 +9,7 @@
 #include "libANGLE/validationES.h"
 #include "common/unsafe_buffers.h"
 
+#include "libANGLE/AccelerationStructure.h"
 #include "libANGLE/Context.h"
 #include "libANGLE/Display.h"
 #include "libANGLE/ErrorStrings.h"
@@ -3948,6 +3949,32 @@ bool ValidateHardenedContextTextureLevelRedefine(const Context *context,
     return true;
 }
 
+bool ValidateAccelerationStructureBindings(const Context *context, angle::EntryPoint entryPoint)
+{
+    const auto *executable = context->getState().getProgramExecutable();
+    if (!executable)
+        return true;
+    // This cannot be cached: another sharing context may build a previously
+    // unbuilt object without changing this context's ordinary draw-state cache.
+    for (const auto &uniform : executable->getUniforms())
+    {
+        if (!uniform.isAccelerationStructure())
+            continue;
+        for (unsigned int element = 0; element < uniform.getBasicTypeElementCount(); ++element)
+        {
+            auto *structure = context->getAccelerationStructureBinding(
+                uniform.getBinding() + uniform.getOuterArrayOffset() + element);
+            if (!structure || !structure->isBuilt() ||
+                structure->getKind() != AccelerationStructure::Kind::Top)
+            {
+                ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "Missing built top-level acceleration structure");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 const char *ValidateProgramPipelineDrawStates(const Context *context,
                                               const Extensions &extensions,
                                               ProgramPipeline *programPipeline)
@@ -6729,6 +6756,17 @@ bool ValidateGetTexParameterBase(const Context *context,
         case GL_TEXTURE_MAX_ANISOTROPY_EXT:
             if (!ValidateTextureMaxAnisotropyExtensionEnabled(context, entryPoint))
             {
+                return false;
+            }
+            break;
+
+        case GL_TEXTURE_VIEW_MIN_LEVEL_EXT:
+        case GL_TEXTURE_VIEW_NUM_LEVELS_EXT:
+        case GL_TEXTURE_VIEW_MIN_LAYER_EXT:
+        case GL_TEXTURE_VIEW_NUM_LAYERS_EXT:
+            if (!context->getExtensions().textureViewAny())
+            {
+                ANGLE_VALIDATION_ERRORF(GL_INVALID_ENUM, kEnumNotSupported, pname);
                 return false;
             }
             break;

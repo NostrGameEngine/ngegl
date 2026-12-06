@@ -310,6 +310,7 @@ class OutputSPIRVTraverser : public TIntermTraverser
 
     spirv::IdRef visitOperator(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createCompare(TIntermOperator *node, spirv::IdRef resultTypeId);
+    spirv::IdRef createRayQueryBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createAtomicBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createImageTextureBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createSubpassLoadBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
@@ -423,6 +424,8 @@ spv::StorageClass GetStorageClass(const ShCompileOptions &compileOptions,
                                   GLenum shaderType)
 {
     // Opaque uniforms (samplers, images and subpass inputs) have the UniformConstant storage class
+    if (type.getBasicType() == EbtRayQueryNGE)
+        return spv::StorageClassPrivate;
     if (IsOpaqueType(type.getBasicType()))
     {
         return spv::StorageClassUniformConstant;
@@ -2266,7 +2269,7 @@ spirv::IdRef OutputSPIRVTraverser::createFunctionCall(TIntermAggregate *node,
 
         spirv::IdRef paramValue;
 
-        if (paramQualifier == EvqParamConst)
+        if (paramQualifier == EvqParamConst && paramType.getBasicType() != EbtRayQueryNGE)
         {
             // |const| parameters are passed as rvalue.
             paramValue = accessChainLoad(&param, argType, nullptr);
@@ -2441,6 +2444,8 @@ spirv::IdRef OutputSPIRVTraverser::visitOperator(TIntermOperator *node, spirv::I
     {
         return createCompare(node, resultTypeId);
     }
+    if (BuiltInGroup::IsRayQuery(op))
+        return createRayQueryBuiltIn(node, resultTypeId);
     if (BuiltInGroup::IsAtomicMemory(op) || BuiltInGroup::IsImageAtomic(op))
     {
         return createAtomicBuiltIn(node, resultTypeId);
@@ -3300,6 +3305,90 @@ spirv::IdRef OutputSPIRVTraverser::createCompare(TIntermOperator *node, spirv::I
 
     ASSERT(toReduce.size() == 1 && reducedCount == intermediateResults.size());
     return toReduce[0];
+}
+
+spirv::IdRef OutputSPIRVTraverser::createRayQueryBuiltIn(TIntermOperator *node,
+                                                           spirv::IdRef resultTypeId)
+{
+    const size_t count = node->getChildCount();
+    ASSERT(count > 0);
+    // The traversal state operand is always a Function pointer, never OpLoad'ed.
+    NodeData &state = mNodeData[mNodeData.size() - count];
+    const spirv::IdRef query = accessChainCollapse(&state);
+    auto *block = mBuilder.getSpirvCurrentFunctionBlock();
+    const auto result = node->getType().getBasicType() == EbtVoid ? spirv::IdRef{} :
+        mBuilder.getNewId(mBuilder.getDecorations(node->getType()));
+    spirv::IdRefList parameters;
+    const bool selector = count == 2 &&
+        node->getChildNode(1)->getAsTyped()->getBasicType() == EbtBool;
+    for (size_t param = 1; param < count; ++param)
+    {
+        auto *operand = node->getChildNode(param)->getAsTyped();
+        if (selector)
+        {
+            ASSERT(operand->hasConstantValue());
+            parameters.push_back(mBuilder.getUintConstant(operand->getConstantValue()->getBConst() ? 1 : 0));
+        }
+        else
+        {
+            spirv::IdRef typeId;
+            parameters.push_back(accessChainLoad(&mNodeData[mNodeData.size() - count + param],
+                                                 operand->getType(), &typeId));
+        }
+    }
+    switch (node->getOp())
+    {
+        case EOpRayQueryInitializeEXT:
+            spirv::WriteRayQueryInitializeKHR(block, query, parameters[0], parameters[1],
+                parameters[2], parameters[3], parameters[4], parameters[5], parameters[6]); break;
+        case EOpRayQueryProceedEXT:
+            spirv::WriteRayQueryProceedKHR(block, resultTypeId, result, query); break;
+        case EOpRayQueryTerminateEXT:
+            spirv::WriteRayQueryTerminateKHR(block, query); break;
+        case EOpRayQueryConfirmIntersectionEXT:
+            spirv::WriteRayQueryConfirmIntersectionKHR(block, query); break;
+        case EOpRayQueryGenerateIntersectionEXT:
+            spirv::WriteRayQueryGenerateIntersectionKHR(block, query, parameters[0]); break;
+        case EOpRayQueryGetRayTMinEXT:
+            spirv::WriteRayQueryGetRayTMinKHR(block, resultTypeId, result, query); break;
+        case EOpRayQueryGetRayFlagsEXT:
+            spirv::WriteRayQueryGetRayFlagsKHR(block, resultTypeId, result, query); break;
+        case EOpRayQueryGetWorldRayOriginEXT:
+            spirv::WriteRayQueryGetWorldRayOriginKHR(block, resultTypeId, result, query); break;
+        case EOpRayQueryGetWorldRayDirectionEXT:
+            spirv::WriteRayQueryGetWorldRayDirectionKHR(block, resultTypeId, result, query); break;
+        case EOpRayQueryGetIntersectionTypeEXT:
+            spirv::WriteRayQueryGetIntersectionTypeKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionTEXT:
+            spirv::WriteRayQueryGetIntersectionTKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionInstanceCustomIndexEXT:
+            spirv::WriteRayQueryGetIntersectionInstanceCustomIndexKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionInstanceIdEXT:
+            spirv::WriteRayQueryGetIntersectionInstanceIdKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT:
+            spirv::WriteRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR(
+                block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionGeometryIndexEXT:
+            spirv::WriteRayQueryGetIntersectionGeometryIndexKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionPrimitiveIndexEXT:
+            spirv::WriteRayQueryGetIntersectionPrimitiveIndexKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionBarycentricsEXT:
+            spirv::WriteRayQueryGetIntersectionBarycentricsKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionFrontFaceEXT:
+            spirv::WriteRayQueryGetIntersectionFrontFaceKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionObjectRayOriginEXT:
+            spirv::WriteRayQueryGetIntersectionObjectRayOriginKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionObjectRayDirectionEXT:
+            spirv::WriteRayQueryGetIntersectionObjectRayDirectionKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionObjectToWorldEXT:
+            spirv::WriteRayQueryGetIntersectionObjectToWorldKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionWorldToObjectEXT:
+            spirv::WriteRayQueryGetIntersectionWorldToObjectKHR(block, resultTypeId, result, query, parameters[0]); break;
+        case EOpRayQueryGetIntersectionCandidateAABBOpaqueEXT:
+            spirv::WriteRayQueryGetIntersectionCandidateAABBOpaqueKHR(block, resultTypeId, result, query); break;
+        default: UNREACHABLE();
+    }
+    return result;
 }
 
 spirv::IdRef OutputSPIRVTraverser::createAtomicBuiltIn(TIntermOperator *node,
@@ -5964,11 +6053,13 @@ void OutputSPIRVTraverser::visitFunctionPrototype(TIntermFunctionPrototype *node
 
         // const function parameters are intermediate values, while the rest are "variables"
         // with the Function storage class.
-        if (paramType.getQualifier() != EvqParamConst)
+        if (paramType.getQualifier() != EvqParamConst ||
+            paramType.getBasicType() == EbtRayQueryNGE)
         {
-            const spv::StorageClass storageClass = IsOpaqueType(paramType.getBasicType())
-                                                       ? spv::StorageClassUniformConstant
-                                                       : spv::StorageClassFunction;
+            const spv::StorageClass storageClass =
+                paramType.getBasicType() == EbtRayQueryNGE ? spv::StorageClassPrivate :
+                IsOpaqueType(paramType.getBasicType()) ? spv::StorageClassUniformConstant :
+                                                        spv::StorageClassFunction;
             paramId                              = mBuilder.getTypePointerId(paramId, storageClass);
         }
 

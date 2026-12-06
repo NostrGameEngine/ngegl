@@ -148,7 +148,7 @@ void TranslatedShaderInfo::reset()
     hasInvariant         = false;
     for (mtl::SamplerBinding &binding : actualSamplerBindings)
     {
-        binding.textureBinding = mtl::kMaxShaderSamplers;
+        binding.textureBinding = mtl::kMaxComputeTextures;
         binding.samplerBinding = mtl::kMaxShaderSamplers;
     }
     for (int &rwTextureBinding : actualImageBindings)
@@ -687,22 +687,19 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
         }
         auto &computeImages = mslShaderInfoOut->at(type).actualComputeImageBindings;
         computeImages.assign(executable.getImageBindings().size(), kMaxComputeTextures);
-        if (type == gl::ShaderType::Compute)
+        const auto &imageMap = reflection->getComputeImageBindings();
+        for (size_t i = 0; i < computeImages.size(); ++i)
         {
-            const auto &imageMap = reflection->getComputeImageBindings();
-            for (size_t i = 0; i < computeImages.size(); ++i)
+            const auto uniform = executable.getUniformIndexFromImageIndex(i);
+            const auto &name = executable.getUniformMappedNames()[uniform];
+            const std::string baseName = gl::ParseResourceName(name, nullptr);
+            auto binding = imageMap.find(baseName);
+            if (binding != imageMap.end())
             {
-                const auto uniform = executable.getUniformIndexFromImageIndex(i);
-                const auto &name           = executable.getUniformMappedNames()[uniform];
-                const std::string baseName = gl::ParseResourceName(name, nullptr);
-                auto binding               = imageMap.find(baseName);
-                if (binding != imageMap.end())
-                {
-                    const size_t elements = executable.getImageBindings()[i].boundImageUnits.size();
-                    const size_t offset =
-                        executable.getUniforms()[uniform].pod.parentArrayIndex * elements;
-                    computeImages[i] = static_cast<uint32_t>(binding->second + offset);
-                }
+                const size_t elements = executable.getImageBindings()[i].boundImageUnits.size();
+                const size_t offset =
+                    executable.getUniforms()[uniform].pod.parentArrayIndex * elements;
+                computeImages[i] = static_cast<uint32_t>(binding->second + offset);
             }
         }
         if (type == gl::ShaderType::Compute)

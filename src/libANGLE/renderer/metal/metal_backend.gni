@@ -5,6 +5,8 @@
 import("../../../../gni/angle.gni")
 
 metal_backend_sources = [
+  "AccelerationStructureMtl.h",
+  "AccelerationStructureMtl.mm",
   "BufferMtl.h",
   "BufferMtl.mm",
   "CompilerMtl.h",

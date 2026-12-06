@@ -1157,6 +1157,21 @@ bool UniformLinker::indexUniforms(InfoLog &infoLog,
     // the line relies on only having statically used uniforms in mUniforms.
     pruneUnusedUniforms();
 
+    std::set<int> accelerationStructureBindings;
+    for (const UsedUniform &uniform : mUniforms)
+    {
+        if (uniform.type != GL_ACCELERATION_STRUCTURE)
+            continue;
+        for (unsigned int element = 0; element < uniform.getBasicTypeElementCount(); ++element)
+        {
+            if (!accelerationStructureBindings.insert(uniform.binding + uniform.outerArrayOffset + element).second)
+            {
+                infoLog << "Acceleration structure uniforms must use distinct bindings.";
+                return false;
+            }
+        }
+    }
+
     // Gather uniforms that have their location pre-set and uniforms that don't yet have a location.
     std::vector<VariableLocation> unlocatedUniforms;
     std::map<GLuint, VariableLocation> preLocatedUniforms;
@@ -1166,7 +1181,8 @@ bool UniformLinker::indexUniforms(InfoLog &infoLog,
         const UsedUniform &uniform = mUniforms[uniformIndex];
 
         if ((uniform.isBuiltIn() && !uniform.isEmulatedBuiltIn()) ||
-            IsAtomicCounterType(uniform.type) || uniform.isFragmentInOut)
+            IsAtomicCounterType(uniform.type) ||
+            uniform.type == GL_ACCELERATION_STRUCTURE || uniform.isFragmentInOut)
         {
             continue;
         }
@@ -1242,7 +1258,8 @@ bool UniformLinker::gatherUniformLocationsAndCheckConflicts(
 
     for (const UsedUniform &uniform : mUniforms)
     {
-        if ((uniform.isBuiltIn() && !uniform.isEmulatedBuiltIn()) || uniform.isFragmentInOut)
+        if ((uniform.isBuiltIn() && !uniform.isEmulatedBuiltIn()) || uniform.isFragmentInOut ||
+            uniform.type == GL_ACCELERATION_STRUCTURE)
         {
             // The uniform of the fragment inout is not a normal uniform type. So, in the case of
             // the fragment inout, this routine should be skipped.

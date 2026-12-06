@@ -139,6 +139,8 @@ const char *getBasicString(TBasicType t)
             return "iimageBuffer";
         case EbtUImageBuffer:
             return "uimageBuffer";
+        case EbtAccelerationStructureNGE: return "accelerationStructureEXT";
+        case EbtRayQueryNGE: return "rayQueryEXT";
         case EbtAtomicCounter:
             return "atomic_uint";
         case EbtPixelLocalANGLE:

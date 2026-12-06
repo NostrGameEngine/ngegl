@@ -1509,6 +1509,9 @@ void Renderer::ensureCapsInitialized() const
     // GL_OES_compressed_paletted_texture
     mNativeExtensions.compressedPalettedTextureOES = true;
 
+    // The native backend checks the effective version, features and entry points.
+    mNativeExtensions.rayQueryNGE = supportsNativeRayQuery();
+
     // Limits for texture and buffer allocations
     mNativeLimitations.maxBufferBytes  = static_cast<size_t>(mMaxMemoryAllocationSize);
     mNativeLimitations.maxTextureBytes = static_cast<size_t>(mMaxMemoryAllocationSize);

@@ -357,6 +357,13 @@ void WriteParamValueReplay<ParamType::TFramebufferID>(std::ostream &os,
 }
 
 template <>
+void WriteParamValueReplay<ParamType::TAccelerationStructureID>(std::ostream &os,
+    const CallCapture &call, gl::AccelerationStructureID value)
+{
+    os << "gAccelerationStructureMap[" << value.value << "]";
+}
+
+template <>
 void WriteParamValueReplay<ParamType::TMemoryObjectID>(std::ostream &os,
                                                        const CallCapture &call,
                                                        gl::MemoryObjectID value)

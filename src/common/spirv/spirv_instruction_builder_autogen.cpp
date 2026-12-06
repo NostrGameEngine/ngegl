@@ -3801,6 +3801,94 @@ void WritePtrNotEqual(Blob *blob,
     blob->push_back(operand2);
     (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpPtrNotEqual);
 }
+void WriteTypeRayQueryKHR(Blob *blob, IdResult idResult1)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResult1);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpTypeRayQueryKHR);
+}
+void WriteRayQueryInitializeKHR(Blob *blob,
+                                IdRef rayQuery,
+                                IdRef accel,
+                                IdRef rayFlags,
+                                IdRef cullMask,
+                                IdRef rayOrigin,
+                                IdRef rayTMin,
+                                IdRef rayDirection,
+                                IdRef rayTMax)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(rayQuery);
+    blob->push_back(accel);
+    blob->push_back(rayFlags);
+    blob->push_back(cullMask);
+    blob->push_back(rayOrigin);
+    blob->push_back(rayTMin);
+    blob->push_back(rayDirection);
+    blob->push_back(rayTMax);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryInitializeKHR);
+}
+void WriteRayQueryTerminateKHR(Blob *blob, IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryTerminateKHR);
+}
+void WriteRayQueryGenerateIntersectionKHR(Blob *blob, IdRef rayQuery, IdRef hitT)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(rayQuery);
+    blob->push_back(hitT);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGenerateIntersectionKHR);
+}
+void WriteRayQueryConfirmIntersectionKHR(Blob *blob, IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryConfirmIntersectionKHR);
+}
+void WriteRayQueryProceedKHR(Blob *blob,
+                             IdResultType idResultType1,
+                             IdResult idResult2,
+                             IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryProceedKHR);
+}
+void WriteRayQueryGetIntersectionTypeKHR(Blob *blob,
+                                         IdResultType idResultType1,
+                                         IdResult idResult2,
+                                         IdRef rayQuery,
+                                         IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionTypeKHR);
+}
+void WriteTypeAccelerationStructureKHR(Blob *blob, IdResult idResult1)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResult1);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpTypeAccelerationStructureKHR);
+}
 void WriteBeginInvocationInterlockEXT(Blob *blob)
 {
     const size_t startSize = blob->size();
@@ -3829,6 +3917,250 @@ void WriteIsHelperInvocationEXT(Blob *blob, IdResultType idResultType1, IdResult
     blob->push_back(idResultType1);
     blob->push_back(idResult2);
     (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpIsHelperInvocationEXT);
+}
+void WriteRayQueryGetRayTMinKHR(Blob *blob,
+                                IdResultType idResultType1,
+                                IdResult idResult2,
+                                IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetRayTMinKHR);
+}
+void WriteRayQueryGetRayFlagsKHR(Blob *blob,
+                                 IdResultType idResultType1,
+                                 IdResult idResult2,
+                                 IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetRayFlagsKHR);
+}
+void WriteRayQueryGetIntersectionTKHR(Blob *blob,
+                                      IdResultType idResultType1,
+                                      IdResult idResult2,
+                                      IdRef rayQuery,
+                                      IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionTKHR);
+}
+void WriteRayQueryGetIntersectionInstanceCustomIndexKHR(Blob *blob,
+                                                        IdResultType idResultType1,
+                                                        IdResult idResult2,
+                                                        IdRef rayQuery,
+                                                        IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize,
+                                      spv::OpRayQueryGetIntersectionInstanceCustomIndexKHR);
+}
+void WriteRayQueryGetIntersectionInstanceIdKHR(Blob *blob,
+                                               IdResultType idResultType1,
+                                               IdResult idResult2,
+                                               IdRef rayQuery,
+                                               IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionInstanceIdKHR);
+}
+void WriteRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR(
+    Blob *blob,
+    IdResultType idResultType1,
+    IdResult idResult2,
+    IdRef rayQuery,
+    IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize,
+                     spv::OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR);
+}
+void WriteRayQueryGetIntersectionGeometryIndexKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionGeometryIndexKHR);
+}
+void WriteRayQueryGetIntersectionPrimitiveIndexKHR(Blob *blob,
+                                                   IdResultType idResultType1,
+                                                   IdResult idResult2,
+                                                   IdRef rayQuery,
+                                                   IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionPrimitiveIndexKHR);
+}
+void WriteRayQueryGetIntersectionBarycentricsKHR(Blob *blob,
+                                                 IdResultType idResultType1,
+                                                 IdResult idResult2,
+                                                 IdRef rayQuery,
+                                                 IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionBarycentricsKHR);
+}
+void WriteRayQueryGetIntersectionFrontFaceKHR(Blob *blob,
+                                              IdResultType idResultType1,
+                                              IdResult idResult2,
+                                              IdRef rayQuery,
+                                              IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionFrontFaceKHR);
+}
+void WriteRayQueryGetIntersectionCandidateAABBOpaqueKHR(Blob *blob,
+                                                        IdResultType idResultType1,
+                                                        IdResult idResult2,
+                                                        IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] = MakeLengthOp(blob->size() - startSize,
+                                      spv::OpRayQueryGetIntersectionCandidateAABBOpaqueKHR);
+}
+void WriteRayQueryGetIntersectionObjectRayDirectionKHR(Blob *blob,
+                                                       IdResultType idResultType1,
+                                                       IdResult idResult2,
+                                                       IdRef rayQuery,
+                                                       IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionObjectRayDirectionKHR);
+}
+void WriteRayQueryGetIntersectionObjectRayOriginKHR(Blob *blob,
+                                                    IdResultType idResultType1,
+                                                    IdResult idResult2,
+                                                    IdRef rayQuery,
+                                                    IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionObjectRayOriginKHR);
+}
+void WriteRayQueryGetWorldRayDirectionKHR(Blob *blob,
+                                          IdResultType idResultType1,
+                                          IdResult idResult2,
+                                          IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetWorldRayDirectionKHR);
+}
+void WriteRayQueryGetWorldRayOriginKHR(Blob *blob,
+                                       IdResultType idResultType1,
+                                       IdResult idResult2,
+                                       IdRef rayQuery)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetWorldRayOriginKHR);
+}
+void WriteRayQueryGetIntersectionObjectToWorldKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionObjectToWorldKHR);
+}
+void WriteRayQueryGetIntersectionWorldToObjectKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection)
+{
+    const size_t startSize = blob->size();
+    blob->push_back(0);
+    blob->push_back(idResultType1);
+    blob->push_back(idResult2);
+    blob->push_back(rayQuery);
+    blob->push_back(intersection);
+    (*blob)[startSize] =
+        MakeLengthOp(blob->size() - startSize, spv::OpRayQueryGetIntersectionWorldToObjectKHR);
 }
 
 }  // namespace spirv

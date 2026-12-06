@@ -149,6 +149,10 @@ void InitExtensionBehavior(const ShBuiltInResources &resources, TExtensionBehavi
     {
         extBehavior[TExtension::ANGLE_texture_multisample] = EBhUndefined;
     }
+    if (resources.NGE_ray_query)
+    {
+        extBehavior[TExtension::NGE_ray_query] = EBhUndefined;
+    }
     if (resources.ANGLE_multi_draw)
     {
         extBehavior[TExtension::ANGLE_multi_draw] = EBhUndefined;

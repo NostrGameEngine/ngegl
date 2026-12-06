@@ -1426,7 +1426,8 @@ enum class PipelineStage : uint32_t
     // Host specific pipeline stage
     Host = 16,
 
-    InvalidEnum = 17,
+    AccelerationStructureBuild = 17,
+    InvalidEnum = 18,
     EnumCount   = InvalidEnum,
 };
 using PipelineStagesMask = angle::PackedEnumBitSet<PipelineStage, uint32_t>;

@@ -23,6 +23,7 @@
 #include "libANGLE/Surface.h"
 #include "libANGLE/angletypes.h"
 #include "libANGLE/renderer/renderer_utils.h"
+#include "libANGLE/renderer/vulkan/AccelerationStructureVk.h"
 #include "libANGLE/renderer/vulkan/BufferVk.h"
 #include "libANGLE/renderer/vulkan/CompilerVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
@@ -1744,6 +1745,11 @@ angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    const void *indices,
                                    DirtyBits dirtyBitMask)
 {
+    if (vk::GetImpl(mState.getProgramExecutable())->hasAccelerationStructures())
+    {
+        mGraphicsDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
+        mGraphicsDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+    }
     // Set any dirty bits that depend on draw call parameters or other objects.
     if (mode != mCurrentDrawMode)
     {
@@ -2093,6 +2099,11 @@ angle::Result ContextVk::setupDispatch(const gl::Context *context)
         mComputeDirtyBits.set(DIRTY_BIT_UNIFORMS);
     }
 
+    if (executableVk->hasAccelerationStructures())
+    {
+        mComputeDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
+        mComputeDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+    }
     DirtyBits dirtyBits = mComputeDirtyBits;
 
     // Flush any relevant dirty bits.
@@ -6464,6 +6475,11 @@ RenderbufferImpl *ContextVk::createRenderbuffer(const gl::RenderbufferState &sta
 BufferImpl *ContextVk::createBuffer(const gl::BufferState &state)
 {
     return new BufferVk(state);
+}
+
+AccelerationStructureImpl *ContextVk::createAccelerationStructure()
+{
+    return new AccelerationStructureVk();
 }
 
 VertexArrayImpl *ContextVk::createVertexArray(const gl::VertexArrayState &state,

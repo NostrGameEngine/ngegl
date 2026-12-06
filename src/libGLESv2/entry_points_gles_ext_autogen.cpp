@@ -13969,6 +13969,64 @@ void GL_APIENTRY GL_TexStorageAttribs3DEXT(GLenum target,
 
 // GL_EXT_texture_type_2_10_10_10_REV
 
+// GL_EXT_texture_view
+void GL_APIENTRY GL_TextureViewEXT(GLuint texture,
+                                   GLenum target,
+                                   GLuint origtexture,
+                                   GLenum internalformat,
+                                   GLuint minlevel,
+                                   GLuint numlevels,
+                                   GLuint minlayer,
+                                   GLuint numlayers)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLTextureViewEXT,
+          "context = %d, texture = %u, target = %s, origtexture = %u, internalformat = %s, "
+          "minlevel = %u, numlevels = %u, minlayer = %u, numlayers = %u",
+          CID(context), texture, GLenumToString(GLESEnum::TextureTarget, target), origtexture,
+          GLenumToString(GLESEnum::SizedInternalFormat, internalformat), minlevel, numlevels,
+          minlayer, numlayers);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        TextureID texturePacked = PackParam<TextureID>(texture);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().textureViewEXT))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateTextureViewEXT(
+                    context, angle::EntryPoint::GLTextureViewEXT, texturePacked, target,
+                    origtexture, internalformat, minlevel, numlevels, minlayer, numlayers);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLTextureViewEXT);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->textureView(texturePacked, target, origtexture, internalformat, minlevel,
+                                 numlevels, minlayer, numlayers);
+        }
+        ANGLE_CAPTURE_GL(TextureViewEXT, isCallValid, context, texturePacked, target, origtexture,
+                         internalformat, minlevel, numlevels, minlayer, numlayers);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(angle::EntryPoint::GLTextureViewEXT);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
 // GL_EXT_unpack_subimage
 
 // GL_IMG_texture_compression_pvrtc
@@ -14956,6 +15014,432 @@ void GL_APIENTRY GL_GetFramebufferParameterivMESA(GLenum target, GLenum pname, G
     {
         GenerateContextLostErrorOnCurrentGlobalContext(
             angle::EntryPoint::GLGetFramebufferParameterivMESA);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+// GL_NGE_ray_query
+void GL_APIENTRY GL_GenAccelerationStructures(GLsizei n, GLuint *structures)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLGenAccelerationStructures,
+          "context = %d, n = %d, structures = 0x%016" PRIxPTR "", CID(context), n,
+          (uintptr_t)structures);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID *structuresPacked =
+            PackParam<AccelerationStructureID *>(structures);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateGenAccelerationStructures(
+                    context, angle::EntryPoint::GLGenAccelerationStructures, n, structuresPacked);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLGenAccelerationStructures);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->genAccelerationStructures(n, structuresPacked);
+        }
+        ANGLE_CAPTURE_GL(GenAccelerationStructures, isCallValid, context, n, structuresPacked);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLGenAccelerationStructures);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+void GL_APIENTRY GL_DeleteAccelerationStructures(GLsizei n, const GLuint *structures)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLDeleteAccelerationStructures,
+          "context = %d, n = %d, structures = 0x%016" PRIxPTR "", CID(context), n,
+          (uintptr_t)structures);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        const AccelerationStructureID *structuresPacked =
+            PackParam<const AccelerationStructureID *>(structures);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateDeleteAccelerationStructures(
+                    context, angle::EntryPoint::GLDeleteAccelerationStructures, n,
+                    structuresPacked);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLDeleteAccelerationStructures);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->deleteAccelerationStructures(n, structuresPacked);
+        }
+        ANGLE_CAPTURE_GL(DeleteAccelerationStructures, isCallValid, context, n, structuresPacked);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLDeleteAccelerationStructures);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+GLboolean GL_APIENTRY GL_IsAccelerationStructure(GLuint structure)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLIsAccelerationStructure, "context = %d, structure = %u", CID(context),
+          structure);
+
+    GLboolean returnValue;
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateIsAccelerationStructure(
+                    context, angle::EntryPoint::GLIsAccelerationStructure, structurePacked);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLIsAccelerationStructure);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            returnValue = context->isAccelerationStructure(structurePacked);
+        }
+        else
+        {
+            returnValue =
+                GetDefaultReturnValue<angle::EntryPoint::GLIsAccelerationStructure, GLboolean>();
+        }
+        ANGLE_CAPTURE_GL(IsAccelerationStructure, isCallValid, context, structurePacked,
+                         returnValue);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLIsAccelerationStructure);
+        returnValue =
+            GetDefaultReturnValue<angle::EntryPoint::GLIsAccelerationStructure, GLboolean>();
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    return returnValue;
+}
+
+void GL_APIENTRY GL_BuildTriangleAccelerationStructure(GLuint structure,
+                                                       GLuint vertexBuffer,
+                                                       GLintptr vertexOffset,
+                                                       GLsizei vertexStride,
+                                                       GLsizei vertexCount,
+                                                       GLuint indexBuffer,
+                                                       GLintptr indexOffset,
+                                                       GLenum indexType,
+                                                       GLsizei indexCount,
+                                                       GLbitfield flags)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLBuildTriangleAccelerationStructure,
+          "context = %d, structure = %u, vertexBuffer = %u, vertexOffset = %llu, vertexStride = "
+          "%d, vertexCount = %d, indexBuffer = %u, indexOffset = %llu, indexType = %s, indexCount "
+          "= %d, flags = %s",
+          CID(context), structure, vertexBuffer, static_cast<unsigned long long>(vertexOffset),
+          vertexStride, vertexCount, indexBuffer, static_cast<unsigned long long>(indexOffset),
+          GLenumToString(GLESEnum::AllEnums, indexType), indexCount,
+          GLbitfieldToString(GLESEnum::AllEnums, flags).c_str());
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        BufferID vertexBufferPacked             = PackParam<BufferID>(vertexBuffer);
+        BufferID indexBufferPacked              = PackParam<BufferID>(indexBuffer);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateBuildTriangleAccelerationStructure(
+                    context, angle::EntryPoint::GLBuildTriangleAccelerationStructure,
+                    structurePacked, vertexBufferPacked, vertexOffset, vertexStride, vertexCount,
+                    indexBufferPacked, indexOffset, indexType, indexCount, flags);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context,
+                                        angle::EntryPoint::GLBuildTriangleAccelerationStructure);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->buildTriangleAccelerationStructure(
+                structurePacked, vertexBufferPacked, vertexOffset, vertexStride, vertexCount,
+                indexBufferPacked, indexOffset, indexType, indexCount, flags);
+        }
+        ANGLE_CAPTURE_GL(BuildTriangleAccelerationStructure, isCallValid, context, structurePacked,
+                         vertexBufferPacked, vertexOffset, vertexStride, vertexCount,
+                         indexBufferPacked, indexOffset, indexType, indexCount, flags);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLBuildTriangleAccelerationStructure);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+void GL_APIENTRY GL_BuildAabbAccelerationStructure(GLuint structure,
+                                                   GLuint buffer,
+                                                   GLintptr offset,
+                                                   GLsizei stride,
+                                                   GLsizei count,
+                                                   GLbitfield flags)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLBuildAabbAccelerationStructure,
+          "context = %d, structure = %u, buffer = %u, offset = %llu, stride = %d, count = %d, "
+          "flags = %s",
+          CID(context), structure, buffer, static_cast<unsigned long long>(offset), stride, count,
+          GLbitfieldToString(GLESEnum::AllEnums, flags).c_str());
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        BufferID bufferPacked                   = PackParam<BufferID>(buffer);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateBuildAabbAccelerationStructure(
+                    context, angle::EntryPoint::GLBuildAabbAccelerationStructure, structurePacked,
+                    bufferPacked, offset, stride, count, flags);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context,
+                                        angle::EntryPoint::GLBuildAabbAccelerationStructure);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->buildAabbAccelerationStructure(structurePacked, bufferPacked, offset, stride,
+                                                    count, flags);
+        }
+        ANGLE_CAPTURE_GL(BuildAabbAccelerationStructure, isCallValid, context, structurePacked,
+                         bufferPacked, offset, stride, count, flags);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLBuildAabbAccelerationStructure);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+void GL_APIENTRY GL_SetAccelerationStructureInstance(GLuint structure,
+                                                     GLuint instance,
+                                                     GLuint blas,
+                                                     const GLfloat *transform,
+                                                     GLuint customIndex,
+                                                     GLuint mask,
+                                                     GLbitfield flags)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLSetAccelerationStructureInstance,
+          "context = %d, structure = %u, instance = %u, blas = %u, transform = 0x%016" PRIxPTR
+          ", customIndex = %u, mask = %u, flags = %s",
+          CID(context), structure, instance, blas, (uintptr_t)transform, customIndex, mask,
+          GLbitfieldToString(GLESEnum::AllEnums, flags).c_str());
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        AccelerationStructureID blasPacked      = PackParam<AccelerationStructureID>(blas);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateSetAccelerationStructureInstance(
+                    context, angle::EntryPoint::GLSetAccelerationStructureInstance, structurePacked,
+                    instance, blasPacked, transform, customIndex, mask, flags);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context,
+                                        angle::EntryPoint::GLSetAccelerationStructureInstance);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->setAccelerationStructureInstance(structurePacked, instance, blasPacked,
+                                                      transform, customIndex, mask, flags);
+        }
+        ANGLE_CAPTURE_GL(SetAccelerationStructureInstance, isCallValid, context, structurePacked,
+                         instance, blasPacked, transform, customIndex, mask, flags);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLSetAccelerationStructureInstance);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+void GL_APIENTRY GL_BuildTopLevelAccelerationStructure(GLuint structure,
+                                                       GLsizei instanceCount,
+                                                       GLbitfield flags)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLBuildTopLevelAccelerationStructure,
+          "context = %d, structure = %u, instanceCount = %d, flags = %s", CID(context), structure,
+          instanceCount, GLbitfieldToString(GLESEnum::AllEnums, flags).c_str());
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateBuildTopLevelAccelerationStructure(
+                    context, angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
+                    structurePacked, instanceCount, flags);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context,
+                                        angle::EntryPoint::GLBuildTopLevelAccelerationStructure);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->buildTopLevelAccelerationStructure(structurePacked, instanceCount, flags);
+        }
+        ANGLE_CAPTURE_GL(BuildTopLevelAccelerationStructure, isCallValid, context, structurePacked,
+                         instanceCount, flags);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLBuildTopLevelAccelerationStructure);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+void GL_APIENTRY GL_BindAccelerationStructure(GLuint binding, GLuint structure)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLBindAccelerationStructure, "context = %d, binding = %u, structure = %u",
+          CID(context), binding, structure);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        AccelerationStructureID structurePacked = PackParam<AccelerationStructureID>(structure);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().rayQueryNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateBindAccelerationStructure(
+                    context, angle::EntryPoint::GLBindAccelerationStructure, binding,
+                    structurePacked);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLBindAccelerationStructure);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->bindAccelerationStructure(binding, structurePacked);
+        }
+        ANGLE_CAPTURE_GL(BindAccelerationStructure, isCallValid, context, binding, structurePacked);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(
+            angle::EntryPoint::GLBindAccelerationStructure);
     }
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
 }
@@ -19259,6 +19743,64 @@ void GL_APIENTRY GL_TexStorage3DMultisampleOES(GLenum target,
     {
         GenerateContextLostErrorOnCurrentGlobalContext(
             angle::EntryPoint::GLTexStorage3DMultisampleOES);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
+// GL_OES_texture_view
+void GL_APIENTRY GL_TextureViewOES(GLuint texture,
+                                   GLenum target,
+                                   GLuint origtexture,
+                                   GLenum internalformat,
+                                   GLuint minlevel,
+                                   GLuint numlevels,
+                                   GLuint minlayer,
+                                   GLuint numlayers)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLTextureViewOES,
+          "context = %d, texture = %u, target = %s, origtexture = %u, internalformat = %s, "
+          "minlevel = %u, numlevels = %u, minlayer = %u, numlayers = %u",
+          CID(context), texture, GLenumToString(GLESEnum::TextureTarget, target), origtexture,
+          GLenumToString(GLESEnum::SizedInternalFormat, internalformat), minlevel, numlevels,
+          minlayer, numlayers);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        TextureID texturePacked = PackParam<TextureID>(texture);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().textureViewOES))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateTextureViewOES(
+                    context, angle::EntryPoint::GLTextureViewOES, texturePacked, target,
+                    origtexture, internalformat, minlevel, numlevels, minlayer, numlayers);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLTextureViewOES);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->textureView(texturePacked, target, origtexture, internalformat, minlevel,
+                                 numlevels, minlayer, numlayers);
+        }
+        ANGLE_CAPTURE_GL(TextureViewOES, isCallValid, context, texturePacked, target, origtexture,
+                         internalformat, minlevel, numlevels, minlayer, numlayers);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(angle::EntryPoint::GLTextureViewOES);
     }
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
 }

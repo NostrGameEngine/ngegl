@@ -8,11 +8,13 @@
 
 #include "libANGLE/renderer/metal/ProgramExecutableMtl.h"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 
 #include "common/span_util.h"
 #include "common/unsafe_buffers.h"
+#include "libANGLE/renderer/metal/AccelerationStructureMtl.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
 #include "libANGLE/renderer/metal/TextureMtl.h"
@@ -34,6 +36,168 @@ Serial GenerateProgramSerialId()
 bool CompareBlockInfo(const sh::BlockMemberInfo &a, const sh::BlockMemberInfo &b)
 {
     return a.offset < b.offset;
+}
+
+// Metal requires a single read/write argument for overlapping writable images.
+// Separate readonly arguments may share a texture.
+bool ImageBindingsOverlap(const gl::ImageUnit &a, const gl::ImageUnit &b)
+{
+    // A single full-mip view covers layered images and individual slices.
+    return a.texture.get() && a.texture.get() == b.texture.get() && a.level == b.level;
+}
+
+GLenum GetAliasedReadWriteFormat(id<MTLDevice> device, GLenum format)
+{
+    switch (format)
+    {
+        case GL_R32F:
+        case GL_R32I:
+        case GL_R32UI:
+        case GL_RGBA8_SNORM:
+        case GL_RGBA8:
+        case GL_RGBA8I:
+        case GL_RGBA8UI:
+            return device.readWriteTextureSupport >= MTLReadWriteTextureTier1 ? GL_R32UI : GL_NONE;
+        case GL_RGBA16F:
+        case GL_RGBA16I:
+        case GL_RGBA16UI:
+            return device.readWriteTextureSupport >= MTLReadWriteTextureTier2 ? GL_RGBA16UI : GL_NONE;
+        case GL_RGBA32F:
+        case GL_RGBA32I:
+        case GL_RGBA32UI:
+            return device.readWriteTextureSupport >= MTLReadWriteTextureTier2 ? GL_RGBA32UI : GL_NONE;
+        default:
+            return GL_NONE;
+    }
+}
+
+angle::Result CollectImageAliases(const gl::Context *glContext,
+                                          const gl::ProgramExecutable &executable,
+                                          const mtl::TranslatedShaderInfo &shaderInfo,
+                                          std::array<uint32_t, 4> *aliases)
+{
+    ContextMtl *context    = mtl::GetImpl(glContext);
+    const gl::State &state = glContext->getState();
+    struct ImageUse
+    {
+        const gl::ImageUnit *unit;
+        uint32_t slot;
+        bool readOnly;
+        bool readWrite;
+    };
+    std::array<ImageUse, 4> usedImages = {};
+    size_t usedImageCount = 0;
+    std::array<uint32_t, 4> roots = {0, 1, 2, 3};
+    aliases->fill(0);
+    auto findRoot = [&](uint32_t slot) {
+        while (roots[slot] != slot)
+        {
+            slot = roots[slot];
+        }
+        return slot;
+    };
+    const auto &bindings = executable.getImageBindings();
+    for (size_t imageIndex = 0; imageIndex < bindings.size(); ++imageIndex)
+    {
+        if (imageIndex >= shaderInfo.actualComputeImageBindings.size())
+        {
+            continue;
+        }
+        const uint32_t reflectedSlot = shaderInfo.actualComputeImageBindings[imageIndex];
+        const uint32_t firstSlot = reflectedSlot & ~angle::metal::kImageBindingFlags;
+        if (firstSlot >= mtl::kMaxComputeTextures)
+        {
+            continue;
+        }
+        const bool readOnly = (reflectedSlot & angle::metal::kReadOnlyImageBindingBit) != 0;
+        const bool readWrite = (reflectedSlot & angle::metal::kReadWriteImageBindingBit) != 0;
+        const auto &units = bindings[imageIndex].boundImageUnits;
+        for (size_t element = 0; element < units.size(); ++element)
+        {
+            const gl::ImageUnit &image = state.getImageUnit(units[element]);
+            if (!image.texture.get())
+            {
+                continue;
+            }
+            const uint32_t slot = firstSlot + static_cast<uint32_t>(element);
+            ANGLE_CHECK(context, slot < usedImages.size(), "Invalid Metal image slot",
+                        GL_INVALID_OPERATION);
+            for (size_t index = 0; index < usedImageCount; ++index)
+            {
+                const ImageUse &other = usedImages[index];
+                if (!ImageBindingsOverlap(image, *other.unit) || (readOnly && other.readOnly))
+                {
+                    continue;
+                }
+                const GLenum rawFormat = GetAliasedReadWriteFormat(
+                    context->getDisplay()->getMetalDevice(), image.format);
+                const bool sameView = rawFormat != GL_NONE &&
+                    rawFormat == GetAliasedReadWriteFormat(
+                        context->getDisplay()->getMetalDevice(), other.unit->format);
+                ANGLE_CHECK(context, sameView,
+                            "Incompatible overlapping writable Metal images",
+                            GL_INVALID_OPERATION);
+                const uint32_t a = findRoot(slot);
+                const uint32_t b = findRoot(other.slot);
+                roots[std::max(a, b)] = std::min(a, b);
+            }
+            ANGLE_CHECK(context, usedImageCount < usedImages.size(),
+                        "Too many Metal image arguments", GL_INVALID_OPERATION);
+            usedImages[usedImageCount++] = {&image, slot, readOnly, readWrite};
+            if (readOnly)
+            {
+                continue;
+            }
+            for (size_t samplerIndex = 0; samplerIndex < executable.getSamplerBindings().size();
+                 ++samplerIndex)
+            {
+                const auto &metalSampler = shaderInfo.actualSamplerBindings[samplerIndex];
+                if (metalSampler.samplerBinding >= mtl::kMaxShaderSamplers ||
+                    metalSampler.textureBinding >= mtl::kMaxComputeTextures)
+                {
+                    continue;
+                }
+                const auto &sampler = executable.getSamplerBindings()[samplerIndex];
+                for (uint32_t samplerElement = 0; samplerElement < sampler.textureUnitsCount;
+                     ++samplerElement)
+                {
+                    const GLuint unit = sampler.getTextureUnit(
+                        executable.getSamplerBoundTextureUnits(), samplerElement);
+                    ANGLE_CHECK(context, state.getActiveTexturesCache()[unit] != image.texture.get(),
+                                "Sampling a writable Metal image is not supported",
+                                GL_INVALID_OPERATION);
+                }
+            }
+        }
+    }
+    for (size_t index = 0; index < usedImageCount; ++index)
+    {
+        const uint32_t slot = usedImages[index].slot;
+        const uint32_t root = findRoot(slot);
+        bool shared = root != slot;
+        if (!shared)
+        {
+            for (size_t other = 0; other < usedImageCount; ++other)
+            {
+                if (usedImages[other].slot != slot && findRoot(usedImages[other].slot) == root)
+                {
+                    shared = true;
+                    break;
+                }
+            }
+        }
+        // A native read/write image also uses the shared raw view when it is
+        // the sole image: the other two handles then remain read-only/write-only,
+        // keeping the total within Metal's eight read/write texture arguments.
+        if (shared || usedImages[index].readWrite)
+        {
+            // The low byte stores a one-based native slot. The remaining bits
+            // carry this image unit's GL format for the shader conversion.
+            (*aliases)[slot] = (static_cast<uint32_t>(usedImages[index].unit->format) << 8) |
+                               (root + 1);
+        }
+    }
+    return angle::Result::Continue;
 }
 
 size_t GetAlignmentOfUniformGroup(sh::BlockLayoutMap *blockLayoutMap)
@@ -60,7 +224,8 @@ void InitDefaultUniformBlock(const std::vector<sh::Uniform> &uniforms,
     // default-uniform encoder must never assign them a native value layout.
     std::vector<sh::Uniform> defaultUniforms;
     std::copy_if(uniforms.begin(), uniforms.end(), std::back_inserter(defaultUniforms),
-                 [](const sh::Uniform &uniform) { return !gl::IsAtomicCounterType(uniform.type); });
+                 [](const sh::Uniform &uniform) { return !gl::IsAtomicCounterType(uniform.type) &&
+                        uniform.type != GL_ACCELERATION_STRUCTURE; });
     mtl::BlockLayoutEncoderMTL blockEncoder;
     sh::GetActiveUniformBlockInfo(defaultUniforms, "", &blockEncoder, blockLayoutMapOut);
     size_t blockAlign = GetAlignmentOfUniformGroup(blockLayoutMapOut);
@@ -455,6 +620,7 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
         var.reset(context);
     }
 
+    mComputeAccelerationStructureEncoder.reset(context);
     mComputeFunction = nil;
     mComputePipeline = nil;
     for (gl::ShaderType shaderType : gl::AllShaderTypes())
@@ -673,6 +839,8 @@ void ProgramExecutableMtl::loadShaderInternalInfo(gl::BinaryInputStream *stream)
             stream->readInt(&mMslXfbOnlyVertexShaderInfo.actualXFBBindings[xfbBindIndex]);
         }
         mMslXfbOnlyVertexShaderInfo.metalLibrary = nullptr;
+        mMslXfbOnlyVertexShaderInfo.actualComputeImageBindings =
+            mMslShaderTranslateInfo[gl::ShaderType::Vertex].actualComputeImageBindings;
     }
 
     mProgramHasFlatAttributes = stream->readBool();
@@ -785,7 +953,7 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
         {
             const gl::LinkedUniform &uniform = uniforms[location.index];
             if (uniform.isInDefaultBlock() && !uniform.isSampler() && !uniform.isImage() &&
-                !uniform.isAtomicCounter())
+                !uniform.isAtomicCounter() && !uniform.isAccelerationStructure())
             {
                 std::string uniformName = uniformNames[location.index];
                 if (uniform.isArray())
@@ -1018,6 +1186,8 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
                 "Compute local size exceeds this Metal pipeline's limit", GL_INVALID_OPERATION);
     const auto &glState = glContext->getState();
     const auto &info    = getComputeShaderInfo();
+    std::array<uint32_t, 4> imageAliases = {};
+    ANGLE_TRY(CollectImageAliases(glContext, *mExecutable, info, &imageAliases));
     mtl::ComputeDriverUniforms driver;
     std::array<mtl::BufferRef, mtl::kMaxComputeStorageBuffers> buffers;
     std::array<size_t, mtl::kMaxComputeStorageBuffers> offsets = {};
@@ -1118,11 +1288,12 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         uint32_t slot;
         bool planar;
     };
-    std::array<uint32_t, 4> imageLayers = {};
+    std::array<std::array<uint32_t, 2>, 4> imageMetadata = {};
     std::vector<StorageImage> storageImages;
     for (size_t i = 0; i < mExecutable->getImageBindings().size(); ++i)
     {
-        const uint32_t slot = info.actualComputeImageBindings[i];
+        const uint32_t slot = info.actualComputeImageBindings[i] &
+                              ~angle::metal::kImageBindingFlags;
         if (slot >= mtl::kMaxComputeTextures)
         {
             continue;
@@ -1132,8 +1303,11 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         {
             const auto &unit = glState.getImageUnit(binding.boundImageUnits[element]);
             const bool planar = binding.textureType == gl::TextureType::_2D;
-            ASSERT(slot + element < imageLayers.size());
-            imageLayers[slot + element] = static_cast<uint32_t>(unit.layer);
+            ASSERT(slot + element < imageMetadata.size());
+            imageMetadata[slot + element][0] = unit.texture.get() &&
+                    unit.texture->getType() == gl::TextureType::_2D
+                ? 0 : static_cast<uint32_t>(unit.layer);
+            imageMetadata[slot + element][1] = imageAliases[slot + element];
             if (!unit.texture.get())
             {
                 storageImages.push_back(
@@ -1188,14 +1362,39 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         ANGLE_TRY(texture.texture->bindToComputeShader(glContext, encoder, texture.sampler,
                                                        texture.textureSlot, texture.samplerSlot));
     }
-    encoder->setData(imageLayers, mtl::kComputeImageLayerBuffer);
+    encoder->setData(imageMetadata, mtl::kComputeImageLayerBuffer);
     for (const auto &image : storageImages)
     {
+        const uint32_t aliasSlot = angle::metal::kAliasImageSlot + image.slot;
+        const uint32_t aliasVolumeSlot = angle::metal::kAliasVolumeSlot + image.slot;
+        const bool aliased = imageAliases[image.slot] != 0;
+        const bool canonical = (imageAliases[image.slot] & 255u) == image.slot + 1;
+        const bool nativeVolume = image.texture &&
+                                  image.unit->texture->getType() == gl::TextureType::_3D;
+        const bool volume = image.planar && nativeVolume;
+        encoder->setTexture({}, aliasSlot);
+        encoder->setTexture({}, aliasVolumeSlot);
+        if (aliased)
+        {
+            encoder->setTexture({}, image.slot);
+            if (image.planar)
+            {
+                encoder->setTexture({}, mtl::kComputeImageVolumeSlot + image.slot);
+            }
+            if (canonical)
+            {
+                ASSERT(image.texture);
+                ANGLE_TRY(image.texture->bindToComputeAliasedImage(
+                    glContext, encoder, nativeVolume ? aliasVolumeSlot : aliasSlot,
+                    image.unit->level,
+                    GetAliasedReadWriteFormat(context->getDisplay()->getMetalDevice(),
+                                              image.unit->format)));
+            }
+            continue;
+        }
         if (image.planar)
         {
             const uint32_t volumeSlot = mtl::kComputeImageVolumeSlot + image.slot;
-            const bool volume =
-                image.texture && image.unit->texture->getType() == gl::TextureType::_3D;
             // Both handles are rebound for every dispatch, including null units.
             encoder->setTexture({}, volume ? image.slot : volumeSlot);
             if (volume)
@@ -1217,6 +1416,7 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
                                                     image.unit->level, image.unit->layered,
                                                     image.unit->layer, image.unit->format));
     }
+    ANGLE_TRY(encodeAccelerationStructures(context, gl::ShaderType::Compute, nullptr, encoder));
     *encoderOut = encoder;
     return angle::Result::Continue;
 }
@@ -1286,6 +1486,7 @@ angle::Result ProgramExecutableMtl::setupPipelineDraw(const gl::Context *glConte
         if (auto *owner = getGraphicsStageOwner(stage))
         {
             ANGLE_TRY(owner->encodeGraphicsStorageBuffers(glContext, stage, encoder));
+            ANGLE_TRY(owner->encodeAccelerationStructures(context, stage, encoder, nullptr));
             ANGLE_TRY(owner->commitUniforms(context, encoder, stage));
             ANGLE_TRY(owner->updateTextures(glContext, encoder, forceTexturesSetting, stage));
         }
@@ -1366,9 +1567,14 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
     }
 
     for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+    {
         ANGLE_TRY(encodeGraphicsStorageBuffers(glContext, stage, cmdEncoder));
-    ANGLE_TRY(commitUniforms(context, cmdEncoder));
-    ANGLE_TRY(updateTextures(glContext, cmdEncoder, forceTexturesSetting));
+        ANGLE_TRY(encodeAccelerationStructures(context, stage, cmdEncoder, nullptr));
+        // Image layer metadata and SSBO range sizes share the driver record.
+        // Upload both while the record still contains this stage's sizes.
+        ANGLE_TRY(commitUniforms(context, cmdEncoder, stage));
+        ANGLE_TRY(updateTextures(glContext, cmdEncoder, forceTexturesSetting, stage));
+    }
 
     if (uniformBuffersDirty || pipelineDescChanged)
     {
@@ -1588,8 +1794,7 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
         {
             continue;
         }
-        if ((!mSamplerBindingsDirty[shaderType] && !forceUpdate) ||
-            !mCurrentShaderVariants[shaderType])
+        if (!mCurrentShaderVariants[shaderType])
         {
             continue;
         }
@@ -1599,42 +1804,133 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
                 ? *mCurrentShaderVariants[shaderType]->translatedSrcInfo
                 : mMslShaderTranslateInfo[shaderType];
 
-        for (uint32_t textureIndex = 0; textureIndex < mExecutable->getSamplerBindings().size();
-             ++textureIndex)
+        std::array<uint32_t, 4> imageAliases = {};
+        ANGLE_TRY(CollectImageAliases(glContext, *mExecutable, shaderInfo, &imageAliases));
+
+        if (mSamplerBindingsDirty[shaderType] || forceUpdate)
         {
-            const gl::SamplerBinding &samplerBinding =
-                mExecutable->getSamplerBindings()[textureIndex];
-            const mtl::SamplerBinding &mslBinding = shaderInfo.actualSamplerBindings[textureIndex];
-            if (mslBinding.textureBinding >= mtl::kMaxShaderSamplers)
+            for (uint32_t textureIndex = 0; textureIndex < mExecutable->getSamplerBindings().size();
+                 ++textureIndex)
             {
-                // No binding assigned
+                const gl::SamplerBinding &samplerBinding =
+                    mExecutable->getSamplerBindings()[textureIndex];
+                const mtl::SamplerBinding &mslBinding = shaderInfo.actualSamplerBindings[textureIndex];
+                if (mslBinding.samplerBinding >= mtl::kMaxShaderSamplers ||
+                    mslBinding.textureBinding >= mtl::kMaxComputeTextures)
+                {
+                    // No binding assigned
+                    continue;
+                }
+
+                gl::TextureType textureType = samplerBinding.textureType;
+
+                for (uint32_t arrayElement = 0; arrayElement < samplerBinding.textureUnitsCount;
+                     ++arrayElement)
+                {
+                    GLuint textureUnit = samplerBinding.getTextureUnit(
+                        mExecutable->getSamplerBoundTextureUnits(), arrayElement);
+                    gl::Texture *texture = completeTextures[textureUnit];
+                    gl::Sampler *sampler = contextMtl->getState().getSampler(textureUnit);
+                    uint32_t textureSlot = mslBinding.textureBinding + arrayElement;
+                    uint32_t samplerSlot = mslBinding.samplerBinding + arrayElement;
+                    if (!texture)
+                    {
+                        ANGLE_TRY(contextMtl->getIncompleteTexture(glContext, textureType,
+                                                                   samplerBinding.format, &texture));
+                    }
+                    TextureMtl *textureMtl = mtl::GetImpl(texture);
+                    ANGLE_TRY(textureMtl->bindToShader(glContext, cmdEncoder, shaderType, sampler,
+                                                       textureSlot, samplerSlot));
+                }  // for array elements
+            }      // for sampler bindings
+        }
+
+        std::array<uint32_t, 4> imageLayers = {};
+        bool hasWrappedImages = false;
+        const auto &imageBindings = mExecutable->getImageBindings();
+        const bool stageUsesWrappedImages = std::any_of(
+            shaderInfo.actualComputeImageBindings.begin(),
+            shaderInfo.actualComputeImageBindings.end(),
+            [](uint32_t slot) {
+                return (slot & ~angle::metal::kImageBindingFlags) < mtl::kMaxComputeTextures;
+            });
+        for (size_t imageIndex = 0; imageIndex < imageBindings.size(); ++imageIndex)
+        {
+            const gl::ImageBinding &imageBinding = imageBindings[imageIndex];
+            const uint32_t slot = imageIndex < shaderInfo.actualComputeImageBindings.size()
+                                      ? shaderInfo.actualComputeImageBindings[imageIndex] &
+                                            ~angle::metal::kImageBindingFlags
+                                      : mtl::kMaxComputeTextures;
+            if (slot < mtl::kMaxComputeTextures)
+            {
+                hasWrappedImages = true;
+                for (size_t element = 0; element < imageBinding.boundImageUnits.size(); ++element)
+                {
+                    const uint32_t imageSlot = slot + static_cast<uint32_t>(element);
+                    ASSERT(imageSlot < imageLayers.size());
+                    const gl::ImageUnit &unit =
+                        glState.getImageUnit(imageBinding.boundImageUnits[element]);
+                    imageLayers[imageSlot] = unit.texture.get() &&
+                            unit.texture->getType() == gl::TextureType::_2D
+                        ? 0 : static_cast<uint32_t>(unit.layer);
+                    TextureMtl *texture = unit.texture.get() ? mtl::GetImpl(unit.texture.get()) : nullptr;
+                    const bool planar = imageBinding.textureType == gl::TextureType::_2D;
+                    const uint32_t aliasSlot = angle::metal::kAliasImageSlot + imageSlot;
+                    const uint32_t aliasVolumeSlot =
+                        angle::metal::kAliasVolumeSlot + imageSlot;
+                    const bool aliased = imageAliases[imageSlot] != 0;
+                    const bool canonical = (imageAliases[imageSlot] & 255u) == imageSlot + 1;
+                    const bool nativeVolume = texture &&
+                                              unit.texture->getType() == gl::TextureType::_3D;
+                    const bool volume = planar && nativeVolume;
+                    // Clear both modes on every draw. A rebinding may turn an
+                    // independent image into an alias, or the reverse.
+                    cmdEncoder->setTexture(shaderType, {}, aliasSlot);
+                    cmdEncoder->setTexture(shaderType, {}, aliasVolumeSlot);
+                    if (aliased)
+                    {
+                        cmdEncoder->setTexture(shaderType, {}, imageSlot);
+                        if (planar)
+                        {
+                            cmdEncoder->setTexture(shaderType, {},
+                                                   mtl::kComputeImageVolumeSlot + imageSlot);
+                        }
+                        if (canonical)
+                        {
+                            ASSERT(texture);
+                            ANGLE_TRY(texture->bindToGraphicsAliasedImage(
+                                glContext, cmdEncoder, shaderType,
+                                nativeVolume ? aliasVolumeSlot : aliasSlot, unit.level,
+                                GetAliasedReadWriteFormat(
+                                    contextMtl->getDisplay()->getMetalDevice(), unit.format)));
+                        }
+                        continue;
+                    }
+                    if (planar)
+                    {
+                        const uint32_t volumeSlot = mtl::kComputeImageVolumeSlot + imageSlot;
+                        cmdEncoder->setTexture(shaderType, {}, volume ? imageSlot : volumeSlot);
+                        if (volume)
+                        {
+                            ANGLE_TRY(texture->bindToGraphicsImage(glContext, cmdEncoder, shaderType,
+                                volumeSlot, unit.level, true, 0, unit.format));
+                            continue;
+                        }
+                    }
+                    if (!texture)
+                    {
+                        cmdEncoder->setTexture(shaderType, {}, imageSlot);
+                        continue;
+                    }
+                    ANGLE_TRY(texture->bindToGraphicsImage(glContext, cmdEncoder, shaderType,
+                        imageSlot, unit.level, unit.layered, unit.layer, unit.format));
+                }
                 continue;
             }
-
-            gl::TextureType textureType = samplerBinding.textureType;
-
-            for (uint32_t arrayElement = 0; arrayElement < samplerBinding.textureUnitsCount;
-                 ++arrayElement)
+            if (stageUsesWrappedImages)
             {
-                GLuint textureUnit = samplerBinding.getTextureUnit(
-                    mExecutable->getSamplerBoundTextureUnits(), arrayElement);
-                gl::Texture *texture = completeTextures[textureUnit];
-                gl::Sampler *sampler = contextMtl->getState().getSampler(textureUnit);
-                uint32_t textureSlot = mslBinding.textureBinding + arrayElement;
-                uint32_t samplerSlot = mslBinding.samplerBinding + arrayElement;
-                if (!texture)
-                {
-                    ANGLE_TRY(contextMtl->getIncompleteTexture(glContext, textureType,
-                                                               samplerBinding.format, &texture));
-                }
-                TextureMtl *textureMtl = mtl::GetImpl(texture);
-                ANGLE_TRY(textureMtl->bindToShader(glContext, cmdEncoder, shaderType, sampler,
-                                                   textureSlot, samplerSlot));
-            }  // for array elements
-        }      // for sampler bindings
-
-        for (const gl::ImageBinding &imageBinding : mExecutable->getImageBindings())
-        {
+                continue;  // This image uniform belongs to another shader stage.
+            }
             if (imageBinding.boundImageUnits.size() != 1)
             {
                 UNIMPLEMENTED();
@@ -1650,6 +1946,11 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
             }
 
             const gl::ImageUnit &imageUnit = glState.getImageUnit(glslImageBinding);
+            if (!imageUnit.texture.get())
+            {
+                cmdEncoder->setTexture(shaderType, {}, static_cast<uint32_t>(mtlRWTextureBinding));
+                continue;
+            }
             TextureMtl *textureMtl         = mtl::GetImpl(imageUnit.texture.get());
             if (imageUnit.layered)
             {
@@ -1659,6 +1960,10 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
             ANGLE_TRY(textureMtl->bindToShaderImage(
                 glContext, cmdEncoder, shaderType, static_cast<uint32_t>(mtlRWTextureBinding),
                 imageUnit.level, imageUnit.layer, imageUnit.format));
+        }
+        if (hasWrappedImages)
+        {
+            contextMtl->setGraphicsImageLayers(shaderType, imageLayers, imageAliases, cmdEncoder);
         }
     }  // for shader types
 
@@ -1982,6 +2287,55 @@ angle::Result ProgramExecutableMtl::encodeGraphicsStorageBuffers(
                                    static_cast<size_t>(binding.getOffset()),
                                    angle::metal::kGraphicsStorageEndBinding);
     }
+    return angle::Result::Continue;
+}
+
+angle::Result ProgramExecutableMtl::encodeAccelerationStructures(
+    ContextMtl *context, gl::ShaderType stage, mtl::RenderCommandEncoder *render,
+    mtl::ComputeCommandEncoder *compute)
+{
+    bool active = false;
+    for (const auto &uniform : mExecutable->getUniforms())
+        active |= uniform.isAccelerationStructure() && uniform.isActive(stage);
+    if (!active)
+        return angle::Result::Continue;
+    auto *variant = mCurrentShaderVariants[stage];
+    if (!compute && !variant)
+        return angle::Result::Continue;
+    auto &encoder = compute ? mComputeAccelerationStructureEncoder : variant->accelerationStructureEncoder;
+    if (!encoder.metalArgBufferEncoder)
+        InitArgumentBufferEncoder(context, compute ? mComputeFunction.get() : variant->metalShader.get(),
+                                   18, &encoder);
+    ANGLE_CHECK(context, encoder.metalArgBufferEncoder, "Missing acceleration structure argument encoder",
+                GL_INVALID_OPERATION);
+    mtl::BufferSlice arguments;
+    encoder.bufferPool.releaseInFlightBuffers(context);
+    const size_t bytes = encoder.metalArgBufferEncoder.get().encodedLength;
+    ANGLE_TRY(encoder.bufferPool.allocate(context, bytes, &arguments));
+    ANGLE_UNUSED_VARIABLE(arguments.buffer()->mapNoSync(context));
+    [encoder.metalArgBufferEncoder setArgumentBuffer:arguments.buffer()->get() offset:arguments.offset()];
+    for (const auto &uniform : mExecutable->getUniforms())
+    {
+        if (!uniform.isAccelerationStructure() || !uniform.isActive(stage))
+            continue;
+        for (uint32_t element = 0; element < uniform.getBasicTypeElementCount(); ++element)
+        {
+            auto *structure = context->getState().getAccelerationStructureBinding(uniform.getBinding() + uniform.getOuterArrayOffset() + element);
+            ANGLE_CHECK(context, structure && structure->isBuilt() &&
+                        structure->getKind() == gl::AccelerationStructure::Kind::Top,
+                        "Missing built top-level acceleration structure", GL_INVALID_OPERATION);
+            auto *native = static_cast<AccelerationStructureMtl *>(structure->getImplementation());
+            const auto &generation = native->getGeneration();
+            ANGLE_CHECK(context, generation, "Missing acceleration structure generation", GL_INVALID_OPERATION);
+            [encoder.metalArgBufferEncoder setAccelerationStructure:generation->get() atIndex:uniform.getBinding() + uniform.getOuterArrayOffset() + element];
+            native->useForRead(render, compute, stage);
+        }
+    }
+    arguments.buffer()->unmapAndFlushSubset(context, arguments.offset(), bytes);
+    if (compute)
+        compute->setBuffer(arguments.buffer(), arguments.offset(), 18);
+    else
+        render->setBuffer(stage, arguments.buffer(), arguments.offset(), 18);
     return angle::Result::Continue;
 }
 

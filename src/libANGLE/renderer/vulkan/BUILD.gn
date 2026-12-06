@@ -208,6 +208,15 @@ template("angle_vulkan_backend_template") {
       public_deps += [ "$angle_root/src/common/fuchsia_egl:backend" ]
     }
 
+    if (is_mac) {
+      # IOSurfaceSurfaceVkMac and WindowSurfaceVkMac use these frameworks even
+      # when ANGLE's Metal backend is not built.
+      frameworks = [
+        "IOSurface.framework",
+        "QuartzCore.framework",
+      ]
+    }
+
     # Include generated shaders.
     import("vk_internal_shaders_autogen.gni")
     sources += angle_vulkan_internal_shaders

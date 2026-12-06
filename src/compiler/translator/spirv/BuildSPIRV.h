@@ -325,8 +325,9 @@ enum class SPIRVExtensions
     // SPV_EXT_demote_to_helper_invocation
     DemoteToHelperInvocation = 3,
 
-    InvalidEnum = 4,
-    EnumCount   = 4,
+    RayQuery = 4,
+    InvalidEnum = 5,
+    EnumCount   = 5,
 };
 
 // Helper class to construct SPIR-V

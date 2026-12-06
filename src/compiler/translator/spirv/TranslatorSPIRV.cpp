@@ -28,6 +28,9 @@
 #include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "compiler/translator/tree_ops/RewriteDfdy.h"
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
+#include "compiler/translator/tree_ops/SimplifyLoopConditions.h"
+#include "compiler/translator/tree_ops/SplitSequenceOperator.h"
+#include "compiler/translator/tree_ops/hlsl/UnfoldShortCircuitToIf.h"
 #include "compiler/translator/tree_ops/spirv/ClampGLLayer.h"
 #include "compiler/translator/tree_ops/spirv/EmulateAdvancedBlendEquations.h"
 #include "compiler/translator/tree_ops/spirv/EmulateFragColorData.h"
@@ -43,6 +46,8 @@
 #include "compiler/translator/tree_util/FindMain.h"
 #include "compiler/translator/tree_util/FindSymbolNode.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
+#include "compiler/translator/tree_util/IntermNodePatternMatcher.h"
+#include "compiler/translator/tree_util/IntermTraverse.h"
 #include "compiler/translator/tree_util/ReplaceClipCullDistanceVariable.h"
 #include "compiler/translator/tree_util/ReplaceVariable.h"
 #include "compiler/translator/tree_util/RewriteSampleMaskVariable.h"
@@ -58,6 +63,61 @@ constexpr ImmutableString kFlippedPointCoordName    = ImmutableString("flippedPo
 constexpr ImmutableString kFlippedSamplePositionName = ImmutableString("flippedSamplePosition");
 constexpr ImmutableString kFlippedFragCoordName     = ImmutableString("flippedFragCoord");
 constexpr ImmutableString kDefaultUniformsBlockName = ImmutableString("defaultUniforms");
+
+// Query objects have invocation-private storage in SPIR-V. A Private OpAccessChain cannot be
+// passed to an OpFunctionCall, so make local arrays visible to function specialization while
+// preserving their per-invocation lifetime. GLSL forbids initializing or copying query objects.
+class HoistRayQueryArrays final : public TIntermTraverser
+{
+  public:
+    explicit HoistRayQueryArrays(TSymbolTable *symbols)
+        : TIntermTraverser(true, false, false, symbols)
+    {}
+
+    bool visitDeclaration(Visit, TIntermDeclaration *declaration) override
+    {
+        ASSERT(declaration->getSequence()->size() == 1u);
+        TIntermSymbol *symbol = declaration->getSequence()->front()->getAsSymbolNode();
+        if (!symbol || symbol->getBasicType() != EbtRayQueryNGE || !symbol->getType().isArray() ||
+            symbol->getQualifier() != EvqTemporary)
+        {
+            return true;
+        }
+
+        TVariable *global = CreateTempVariable(mSymbolTable, &symbol->getType(), EvqGlobal);
+        mReplaced[symbol->uniqueId()] = new TIntermSymbol(global);
+        mGlobals.push_back(global);
+        if (getParentNode()->getAsBlock())
+        {
+            TIntermSequence empty;
+            mMultiReplacements.emplace_back(getParentNode()->getAsBlock(), declaration,
+                                            std::move(empty));
+        }
+        else
+        {
+            ASSERT(getParentNode()->getAsLoopNode());
+            queueReplacement(nullptr, OriginalNode::IS_DROPPED);
+        }
+        return false;
+    }
+
+    bool apply(TCompiler *compiler, TIntermBlock *root)
+    {
+        root->traverse(this);
+        for (const TVariable *global : mGlobals)
+        {
+            DeclareGlobalVariable(root, global);
+        }
+        bool validateRefs = compiler->disableValidateVariableReferences();
+        bool ok = updateTree(compiler, root) && ReplaceVariables(compiler, root, mReplaced);
+        compiler->restoreValidateVariableReferences(validateRefs);
+        return ok && compiler->validateAST(root);
+    }
+
+  private:
+    VariableReplacementMap mReplaced;
+    TVector<const TVariable *> mGlobals;
+};
 
 // Replaces a builtin variable with a version that is rotated and corrects the X and Y coordinates.
 [[nodiscard]] bool RotateAndFlipBuiltinVariable(TCompiler *compiler,
@@ -696,6 +756,22 @@ bool TranslatorSPIRV::translateImpl(TIntermBlock *root,
                                            UnsupportedFunctionArgs::ArrayOfArrayOfSamplerOrImage,
                                            UnsupportedFunctionArgs::AtomicCounter,
                                            UnsupportedFunctionArgs::Image};
+        if (IsExtensionEnabled(getExtensionBehavior(), TExtension::NGE_ray_query))
+        {
+            // Specialization may lift index side effects into statements. First make conditional
+            // and loop evaluation explicit, so those statements execute in the same branch/loop.
+            if (!SimplifyLoopConditions(this, root, &getSymbolTable()) ||
+                !SplitSequenceOperator(this, root,
+                    IntermNodePatternMatcher::kUnfoldedShortCircuitExpression, &getSymbolTable()) ||
+                !UnfoldShortCircuitToIf(this, root, &getSymbolTable()) ||
+                !SplitSequenceOperator(this, root,
+                    IntermNodePatternMatcher::kRayQueryFunctionCall, &getSymbolTable()) ||
+                !HoistRayQueryArrays(&getSymbolTable()).apply(this, root))
+            {
+                return false;
+            }
+            args.set(UnsupportedFunctionArgs::RayQueryArray);
+        }
         if (!MonomorphizeUnsupportedFunctions(this, root, &getSymbolTable(), args))
         {
             return false;

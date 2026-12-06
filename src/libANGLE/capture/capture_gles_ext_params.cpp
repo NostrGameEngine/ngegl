@@ -2216,6 +2216,25 @@ void CaptureGetFragmentShadingRatesEXT_shadingRates(const State &glState,
     UNIMPLEMENTED();
 }
 
+// GL_NGE_ray_query
+void CaptureGenAccelerationStructures_structuresPacked(const State &glState, GLsizei n,
+    AccelerationStructureID *structures, ParamCapture *paramCapture)
+{
+    CaptureGenHandles(n, structures, paramCapture);
+}
+void CaptureDeleteAccelerationStructures_structuresPacked(const State &glState, GLsizei n,
+    const AccelerationStructureID *structures, ParamCapture *paramCapture)
+{
+    CaptureArray(structures, n, paramCapture);
+}
+void CaptureSetAccelerationStructureInstance_transform(const State &glState,
+    AccelerationStructureID structure, GLuint instance, AccelerationStructureID blas,
+    const GLfloat *transform, GLuint customIndex, GLuint mask, GLbitfield flags,
+    ParamCapture *paramCapture)
+{
+    CaptureArray(transform, 12, paramCapture);
+}
+
 // GL_EXT_memory_object
 void CaptureCreateMemoryObjectsEXT_memoryObjectsPacked(const State &glState,
                                                        GLsizei n,

@@ -277,6 +277,8 @@ O           [0-7]
 "coherent" { return ES3_reserved_ES3_1_keyword(context, COHERENT); }
 "restrict" { return ES3_reserved_ES3_1_keyword(context, RESTRICT); }
 "volatile" { return ES2_reserved_ES3_1_keyword(context, VOLATILE); }
+"accelerationStructureEXT" { return ACCELERATIONSTRUCTURENGE; }
+"rayQueryEXT" { return RAYQUERYNGE; }
 "atomic_uint" { return ES3_reserved_ES3_1_keyword(context, ATOMICUINT); }
 "sample" { return ES3_reserved_ES3_extension_ES3_2_keyword(context, TExtension::OES_shader_multisample_interpolation, SAMPLE); }
 "precise" { return ES3_1_reserved_ES3_1_extension_ES3_2_keyword_2(context, TExtension::EXT_gpu_shader5, TExtension::OES_gpu_shader5, PRECISE, PRECISE); }

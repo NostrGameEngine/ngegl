@@ -262,6 +262,8 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         return mDefaultUniformBlocks[shaderType];
     }
 
+    bool hasAccelerationStructures() const { return !mAccelerationStructureUniformIndices.empty(); }
+
     bool updateAndCheckDirtyUniforms()
     {
         if (ANGLE_LIKELY(!mExecutable->IsPPO()))
@@ -619,6 +621,7 @@ class ProgramExecutableVk : public ProgramExecutableImpl
 
     vk::DescriptorSetLayoutDesc mUniformBuffersSetDesc;
     vk::DescriptorSetLayoutDesc mShaderResourceSetDesc;
+    std::vector<uint32_t> mAccelerationStructureUniformIndices;
     vk::DescriptorSetLayoutDesc mTextureSetDesc;
     vk::DescriptorSetLayoutDesc mDefaultUniformAndXfbSetDesc;
 

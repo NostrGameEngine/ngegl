@@ -1281,6 +1281,19 @@ SpirvTypeData SPIRVBuilder::declareType(const SpirvType &type, const TSymbol *bl
         spirv::WriteTypeImage(&mSpirvTypeAndConstantDecls, typeId, sampledType, dim, depth, arrayed,
                               multisampled, sampled, imageFormat, nullptr);
     }
+    else if (type.type == EbtAccelerationStructureNGE || type.type == EbtRayQueryNGE)
+    {
+        addExtension(SPIRVExtensions::RayQuery);
+        addCapability(spv::CapabilityRayQueryKHR);
+        // Ray flags may be dynamic. The ray-query feature permits both skip
+        // primitive flags without enabling a ray-tracing pipeline.
+        addCapability(spv::CapabilityRayTraversalPrimitiveCullingKHR);
+        typeId = getNewId({});
+        if (type.type == EbtAccelerationStructureNGE)
+            spirv::WriteTypeAccelerationStructureKHR(&mSpirvTypeAndConstantDecls, typeId);
+        else
+            spirv::WriteTypeRayQueryKHR(&mSpirvTypeAndConstantDecls, typeId);
+    }
     else if (type.secondarySize > 1)
     {
         // Declaring a matrix.  Declare the column type first, then create a matrix out of it.
@@ -2174,7 +2187,8 @@ void SPIRVBuilder::writeInterfaceVariableDecorations(const TType &type, spirv::I
         (IsSampler(type.getBasicType()) ||
          (type.isInterfaceBlock() &&
           (type.getQualifier() == EvqUniform || type.getQualifier() == EvqBuffer)) ||
-         IsImage(type.getBasicType()) || IsSubpassInputType(type.getBasicType()));
+         IsImage(type.getBasicType()) || IsSubpassInputType(type.getBasicType()) ||
+         type.getBasicType() == EbtAccelerationStructureNGE);
     const bool needsLocation = type.getQualifier() == EvqAttribute ||
                                type.getQualifier() == EvqVertexIn ||
                                type.getQualifier() == EvqFragmentOut || isVarying;
@@ -2730,6 +2744,9 @@ void SPIRVBuilder::writeExtensions(spirv::Blob *blob)
             case SPIRVExtensions::FragmentShadingRate:
                 spirv::WriteExtension(blob, "SPV_KHR_fragment_shading_rate");
                 break;
+            case SPIRVExtensions::RayQuery:
+                spirv::WriteExtension(blob, "SPV_KHR_ray_query");
+                break;
             case SPIRVExtensions::DemoteToHelperInvocation:
                 spirv::WriteExtension(blob, "SPV_EXT_demote_to_helper_invocation");
                 break;
@@ -2753,6 +2770,9 @@ void SPIRVBuilder::writeSourceExtensions(spirv::Blob *blob)
                 break;
             case SPIRVExtensions::FragmentShadingRate:
                 spirv::WriteSourceExtension(blob, "GL_EXT_fragment_shading_rate");
+                break;
+            case SPIRVExtensions::RayQuery:
+                spirv::WriteSourceExtension(blob, "GL_NGE_ray_query");
                 break;
             case SPIRVExtensions::DemoteToHelperInvocation:
                 spirv::WriteSourceExtension(blob, "GL_EXT_demote_to_helper_invocation");

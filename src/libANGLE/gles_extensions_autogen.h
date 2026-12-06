@@ -80,6 +80,7 @@ struct Extensions
         return (textureCubeMapArrayEXT || textureCubeMapArrayOES);
     }
     bool textureLodBiasAny() const { return (textureLodBiasQCOM || textureLodBiasEXT); }
+    bool textureViewAny() const { return (textureViewEXT || textureViewOES); }
 
     // GLES 2.0+ extensions
     // --------------------
@@ -612,6 +613,12 @@ struct Extensions
     // GL_ANGLE_texture_usage
     bool textureUsageANGLE = false;
 
+    // GL_EXT_texture_view
+    bool textureViewEXT = false;
+
+    // GL_OES_texture_view
+    bool textureViewOES = false;
+
     // GL_QCOM_tiled_rendering
     bool tiledRenderingQCOM = false;
 
@@ -725,6 +732,9 @@ struct Extensions
 
     // GL_ANGLE_provoking_vertex
     bool provokingVertexANGLE = false;
+
+    // GL_NGE_ray_query
+    bool rayQueryNGE = false;
 
     // GL_ANGLE_read_only_depth_stencil_feedback_loops
     bool readOnlyDepthStencilFeedbackLoopsANGLE = false;

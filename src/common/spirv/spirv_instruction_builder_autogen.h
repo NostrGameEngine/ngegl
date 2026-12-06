@@ -1126,10 +1126,114 @@ void WritePtrNotEqual(Blob *blob,
                       IdResult idResult2,
                       IdRef operand1,
                       IdRef operand2);
+void WriteTypeRayQueryKHR(Blob *blob, IdResult idResult1);
+void WriteRayQueryInitializeKHR(Blob *blob,
+                                IdRef rayQuery,
+                                IdRef accel,
+                                IdRef rayFlags,
+                                IdRef cullMask,
+                                IdRef rayOrigin,
+                                IdRef rayTMin,
+                                IdRef rayDirection,
+                                IdRef rayTMax);
+void WriteRayQueryTerminateKHR(Blob *blob, IdRef rayQuery);
+void WriteRayQueryGenerateIntersectionKHR(Blob *blob, IdRef rayQuery, IdRef hitT);
+void WriteRayQueryConfirmIntersectionKHR(Blob *blob, IdRef rayQuery);
+void WriteRayQueryProceedKHR(Blob *blob,
+                             IdResultType idResultType1,
+                             IdResult idResult2,
+                             IdRef rayQuery);
+void WriteRayQueryGetIntersectionTypeKHR(Blob *blob,
+                                         IdResultType idResultType1,
+                                         IdResult idResult2,
+                                         IdRef rayQuery,
+                                         IdRef intersection);
+void WriteTypeAccelerationStructureKHR(Blob *blob, IdResult idResult1);
 void WriteBeginInvocationInterlockEXT(Blob *blob);
 void WriteEndInvocationInterlockEXT(Blob *blob);
 void WriteDemoteToHelperInvocation(Blob *blob);
 void WriteIsHelperInvocationEXT(Blob *blob, IdResultType idResultType1, IdResult idResult2);
+void WriteRayQueryGetRayTMinKHR(Blob *blob,
+                                IdResultType idResultType1,
+                                IdResult idResult2,
+                                IdRef rayQuery);
+void WriteRayQueryGetRayFlagsKHR(Blob *blob,
+                                 IdResultType idResultType1,
+                                 IdResult idResult2,
+                                 IdRef rayQuery);
+void WriteRayQueryGetIntersectionTKHR(Blob *blob,
+                                      IdResultType idResultType1,
+                                      IdResult idResult2,
+                                      IdRef rayQuery,
+                                      IdRef intersection);
+void WriteRayQueryGetIntersectionInstanceCustomIndexKHR(Blob *blob,
+                                                        IdResultType idResultType1,
+                                                        IdResult idResult2,
+                                                        IdRef rayQuery,
+                                                        IdRef intersection);
+void WriteRayQueryGetIntersectionInstanceIdKHR(Blob *blob,
+                                               IdResultType idResultType1,
+                                               IdResult idResult2,
+                                               IdRef rayQuery,
+                                               IdRef intersection);
+void WriteRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR(
+    Blob *blob,
+    IdResultType idResultType1,
+    IdResult idResult2,
+    IdRef rayQuery,
+    IdRef intersection);
+void WriteRayQueryGetIntersectionGeometryIndexKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection);
+void WriteRayQueryGetIntersectionPrimitiveIndexKHR(Blob *blob,
+                                                   IdResultType idResultType1,
+                                                   IdResult idResult2,
+                                                   IdRef rayQuery,
+                                                   IdRef intersection);
+void WriteRayQueryGetIntersectionBarycentricsKHR(Blob *blob,
+                                                 IdResultType idResultType1,
+                                                 IdResult idResult2,
+                                                 IdRef rayQuery,
+                                                 IdRef intersection);
+void WriteRayQueryGetIntersectionFrontFaceKHR(Blob *blob,
+                                              IdResultType idResultType1,
+                                              IdResult idResult2,
+                                              IdRef rayQuery,
+                                              IdRef intersection);
+void WriteRayQueryGetIntersectionCandidateAABBOpaqueKHR(Blob *blob,
+                                                        IdResultType idResultType1,
+                                                        IdResult idResult2,
+                                                        IdRef rayQuery);
+void WriteRayQueryGetIntersectionObjectRayDirectionKHR(Blob *blob,
+                                                       IdResultType idResultType1,
+                                                       IdResult idResult2,
+                                                       IdRef rayQuery,
+                                                       IdRef intersection);
+void WriteRayQueryGetIntersectionObjectRayOriginKHR(Blob *blob,
+                                                    IdResultType idResultType1,
+                                                    IdResult idResult2,
+                                                    IdRef rayQuery,
+                                                    IdRef intersection);
+void WriteRayQueryGetWorldRayDirectionKHR(Blob *blob,
+                                          IdResultType idResultType1,
+                                          IdResult idResult2,
+                                          IdRef rayQuery);
+void WriteRayQueryGetWorldRayOriginKHR(Blob *blob,
+                                       IdResultType idResultType1,
+                                       IdResult idResult2,
+                                       IdRef rayQuery);
+void WriteRayQueryGetIntersectionObjectToWorldKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection);
+void WriteRayQueryGetIntersectionWorldToObjectKHR(Blob *blob,
+                                                  IdResultType idResultType1,
+                                                  IdResult idResult2,
+                                                  IdRef rayQuery,
+                                                  IdRef intersection);
 
 }  // namespace spirv
 }  // namespace angle

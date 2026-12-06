@@ -35,7 +35,7 @@ namespace rx
 namespace
 {
 constexpr uint32_t kMetalProgramBinaryVersion =
-    0x4d43503c;  // Graphics shader storage buffer driver uniforms and bindings
+    0x4d43503e;  // Shared image alias bindings and metadata
 inline std::map<std::string, std::string> GetDefaultSubstitutionDictionary()
 {
     return {};
@@ -238,6 +238,7 @@ void ProgramShaderObjVariantMtl::reset(ContextMtl *contextMtl)
     metalShader = nil;
 
     uboArgBufferEncoder.reset(contextMtl);
+    accelerationStructureEncoder.reset(contextMtl);
 
     translatedSrcInfo = nullptr;
 }

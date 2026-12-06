@@ -265,7 +265,22 @@ void InitDefaultUniformBlock(const std::vector<sh::ShaderVariable> &uniforms,
                              size_t *blockSizeOut,
                              const bool usePackedLayoutForDefaultUniform)
 {
-    if (uniforms.empty())
+    // Acceleration structures have no scalar layout and never occupy the
+    // default uniform buffer. Filter them before invoking a block encoder.
+    std::vector<sh::ShaderVariable> filteredUniforms;
+    const auto *layoutUniforms = &uniforms;
+    if (std::any_of(uniforms.begin(), uniforms.end(), [](const auto &uniform) {
+            return uniform.type == GL_ACCELERATION_STRUCTURE;
+        }))
+    {
+        for (const auto &uniform : uniforms)
+        {
+            if (uniform.type != GL_ACCELERATION_STRUCTURE)
+                filteredUniforms.push_back(uniform);
+        }
+        layoutUniforms = &filteredUniforms;
+    }
+    if (layoutUniforms->empty())
     {
         *blockSizeOut = 0;
         return;
@@ -274,13 +289,13 @@ void InitDefaultUniformBlock(const std::vector<sh::ShaderVariable> &uniforms,
     if (usePackedLayoutForDefaultUniform)
     {
         VulkanDefaultBlockPackedEncoder packedBlockEncoder;
-        sh::GetActiveUniformBlockInfo(uniforms, "", &packedBlockEncoder, blockLayoutMapOut);
+        sh::GetActiveUniformBlockInfo(*layoutUniforms, "", &packedBlockEncoder, blockLayoutMapOut);
         *blockSizeOut = packedBlockEncoder.getCurrentOffset();
     }
     else
     {
         VulkanDefaultBlockEncoder blockEncoder;
-        sh::GetActiveUniformBlockInfo(uniforms, "", &blockEncoder, blockLayoutMapOut);
+        sh::GetActiveUniformBlockInfo(*layoutUniforms, "", &blockEncoder, blockLayoutMapOut);
         *blockSizeOut = blockEncoder.getCurrentOffset();
     }
     return;
@@ -325,7 +340,7 @@ void LinkTaskVk::initDefaultUniformLayoutMapping(gl::ShaderMap<sh::BlockLayoutMa
         {
             const auto &uniform = uniforms[location.index];
             if (uniform.isInDefaultBlock() && !uniform.isSampler() && !uniform.isImage() &&
-                !uniform.isFragmentInOut())
+                !uniform.isAccelerationStructure() && !uniform.isFragmentInOut())
             {
                 std::string uniformName = mExecutable->getUniformNameByIndex(location.index);
                 if (uniform.isArray())

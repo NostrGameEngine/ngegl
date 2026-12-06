@@ -183,6 +183,7 @@ extern void yyerror(YYLTYPE* yylloc, TParseContext* context, void *scanner, cons
 %token <lex> IMAGECUBEARRAYOES IIMAGECUBEARRAYOES UIMAGECUBEARRAYOES
 %token <lex> IMAGECUBEARRAYEXT IIMAGECUBEARRAYEXT UIMAGECUBEARRAYEXT
 %token <lex> IMAGEBUFFER IIMAGEBUFFER UIMAGEBUFFER
+%token <lex> ACCELERATIONSTRUCTURENGE RAYQUERYNGE
 %token <lex> ATOMICUINT
 %token <lex> PIXELLOCALANGLE IPIXELLOCALANGLE UPIXELLOCALANGLE
 %token <lex> LAYOUT
@@ -1426,6 +1427,16 @@ type_specifier_nonarray
             context->error(@1, "unsupported type", "__uimageBuffer");
         }
         $$.initialize(EbtUImageBuffer, @1);
+    }
+    | ACCELERATIONSTRUCTURENGE {
+        if (!context->checkCanUseExtension(@1, TExtension::NGE_ray_query))
+            context->error(@1, "unsupported type", "accelerationStructureEXT");
+        $$.initialize(EbtAccelerationStructureNGE, @1);
+    }
+    | RAYQUERYNGE {
+        if (!context->checkCanUseExtension(@1, TExtension::NGE_ray_query))
+            context->error(@1, "unsupported type", "rayQueryEXT");
+        $$.initialize(EbtRayQueryNGE, @1);
     }
     | ATOMICUINT {
         $$.initialize(EbtAtomicCounter, @1);

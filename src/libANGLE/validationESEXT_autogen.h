@@ -1929,6 +1929,18 @@ bool ValidateTexStorageAttribs3DEXT(const Context *context,
 
 // GL_EXT_texture_type_2_10_10_10_REV
 
+// GL_EXT_texture_view
+bool ValidateTextureViewEXT(const Context *context,
+                            angle::EntryPoint entryPoint,
+                            TextureID texturePacked,
+                            GLenum target,
+                            GLuint origtexture,
+                            GLenum internalformat,
+                            GLuint minlevel,
+                            GLuint numlevels,
+                            GLuint minlayer,
+                            GLuint numlayers);
+
 // GL_EXT_unpack_subimage
 
 // GL_IMG_texture_compression_pvrtc
@@ -2055,6 +2067,57 @@ bool ValidateGetFramebufferParameterivMESA(const Context *context,
                                            GLenum target,
                                            FramebufferParameter pnamePacked,
                                            const GLint *params);
+
+// GL_NGE_ray_query
+bool ValidateGenAccelerationStructures(const Context *context,
+                                       angle::EntryPoint entryPoint,
+                                       GLsizei n,
+                                       const AccelerationStructureID *structuresPacked);
+bool ValidateDeleteAccelerationStructures(const Context *context,
+                                          angle::EntryPoint entryPoint,
+                                          GLsizei n,
+                                          const AccelerationStructureID *structuresPacked);
+bool ValidateIsAccelerationStructure(const Context *context,
+                                     angle::EntryPoint entryPoint,
+                                     AccelerationStructureID structurePacked);
+bool ValidateBuildTriangleAccelerationStructure(const Context *context,
+                                                angle::EntryPoint entryPoint,
+                                                AccelerationStructureID structurePacked,
+                                                BufferID vertexBufferPacked,
+                                                GLintptr vertexOffset,
+                                                GLsizei vertexStride,
+                                                GLsizei vertexCount,
+                                                BufferID indexBufferPacked,
+                                                GLintptr indexOffset,
+                                                GLenum indexType,
+                                                GLsizei indexCount,
+                                                GLbitfield flags);
+bool ValidateBuildAabbAccelerationStructure(const Context *context,
+                                            angle::EntryPoint entryPoint,
+                                            AccelerationStructureID structurePacked,
+                                            BufferID bufferPacked,
+                                            GLintptr offset,
+                                            GLsizei stride,
+                                            GLsizei count,
+                                            GLbitfield flags);
+bool ValidateSetAccelerationStructureInstance(const Context *context,
+                                              angle::EntryPoint entryPoint,
+                                              AccelerationStructureID structurePacked,
+                                              GLuint instance,
+                                              AccelerationStructureID blasPacked,
+                                              const GLfloat *transform,
+                                              GLuint customIndex,
+                                              GLuint mask,
+                                              GLbitfield flags);
+bool ValidateBuildTopLevelAccelerationStructure(const Context *context,
+                                                angle::EntryPoint entryPoint,
+                                                AccelerationStructureID structurePacked,
+                                                GLsizei instanceCount,
+                                                GLbitfield flags);
+bool ValidateBindAccelerationStructure(const Context *context,
+                                       angle::EntryPoint entryPoint,
+                                       GLuint binding,
+                                       AccelerationStructureID structurePacked);
 
 // GL_NV_fence
 bool ValidateDeleteFencesNV(const Context *context,
@@ -2648,6 +2711,18 @@ bool ValidateTexStorage3DMultisampleOES(const Context *context,
                                         GLsizei height,
                                         GLsizei depth,
                                         GLboolean fixedsamplelocations);
+
+// GL_OES_texture_view
+bool ValidateTextureViewOES(const Context *context,
+                            angle::EntryPoint entryPoint,
+                            TextureID texturePacked,
+                            GLenum target,
+                            GLuint origtexture,
+                            GLenum internalformat,
+                            GLuint minlevel,
+                            GLuint numlevels,
+                            GLuint minlayer,
+                            GLuint numlayers);
 
 // GL_OES_vertex_array_object
 bool ValidateBindVertexArrayOES(const Context *context,

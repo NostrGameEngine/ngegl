@@ -8808,7 +8808,8 @@ angle::Result ImageHelper::stageSubresourceUpdate(ContextVk *contextVk,
                                                   const GLuint inputDepthPitch,
                                                   const GLuint inputSkipBytes,
                                                   ApplyImageUpdate applyUpdate,
-                                                  bool *updateAppliedImmediatelyOut)
+                                                  bool *updateAppliedImmediatelyOut,
+                                                  angle::FormatID copyFormatOverride)
 {
     *updateAppliedImmediatelyOut = false;
 
@@ -9105,7 +9106,8 @@ angle::Result ImageHelper::stageSubresourceUpdate(ContextVk *contextVk,
         appendSubresourceUpdate(
             updateLevelGL, SubresourceUpdate(stagingBuffer.get(), currentBuffer, copy,
                                              useComputeTransCoding ? vkFormat.getIntendedFormatID()
-                                                                   : storageFormatID));
+                                             : copyFormatOverride != angle::FormatID::NONE
+                                                   ? copyFormatOverride : storageFormatID));
         pruneSupersededUpdatesForLevel(contextVk, updateLevelGL, PruneReason::MemoryOptimization);
     }
 
@@ -12796,6 +12798,7 @@ ImageViewHelper::ImageViewHelper(ImageViewHelper &&other)
     std::swap(mReadColorspace, other.mReadColorspace);
     std::swap(mWriteColorspace, other.mWriteColorspace);
     std::swap(mColorspaceState, other.mColorspaceState);
+    std::swap(mDrawFormatOverride, other.mDrawFormatOverride);
 
     std::swap(mPerLevelRangeLinearReadImageViews, other.mPerLevelRangeLinearReadImageViews);
     std::swap(mPerLevelRangeSRGBReadImageViews, other.mPerLevelRangeSRGBReadImageViews);
@@ -12975,7 +12978,8 @@ angle::Result ImageViewHelper::initReadViews(ContextVk *contextVk,
                                              uint32_t layerCount,
                                              bool requiresSRGBViews,
                                              VkImageUsageFlags imageUsageFlags,
-                                             GLenum astcDecodePrecision)
+                                             GLenum astcDecodePrecision,
+                                             angle::FormatID reinterpretFormat)
 {
     ASSERT(levelCount > 0);
 
@@ -13014,7 +13018,7 @@ angle::Result ImageViewHelper::initReadViews(ContextVk *contextVk,
         // Initialize image view for image's format's colorspace
         ANGLE_TRY(initReadViewsImpl(contextVk, viewType, image, formatSwizzle, readSwizzle,
                                     baseLevel, levelCount, baseLayer, layerCount, imageUsageFlags,
-                                    astcDecodePrecision));
+                                    astcDecodePrecision, reinterpretFormat));
     }
 
     return angle::Result::Continue;
@@ -13030,7 +13034,8 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
                                                  LayerIndex baseLayer,
                                                  uint32_t layerCount,
                                                  VkImageUsageFlags imageUsageFlags,
-                                                 GLenum astcDecodePrecision)
+                                                 GLenum astcDecodePrecision,
+                                                 angle::FormatID reinterpretFormat)
 {
     ASSERT(mImageViewSerial.valid());
     ASSERT(mReadColorspace != ImageViewColorspace::Invalid);
@@ -13049,9 +13054,19 @@ angle::Result ImageViewHelper::initReadViewsImpl(ContextVk *contextVk,
     }
     else
     {
-        ANGLE_TRY(image.initLayerImageViewWithUsage(
-            contextVk, viewType, aspectFlags, readSwizzle, &getReadImageView(), baseLevel,
-            levelCount, baseLayer, layerCount, imageUsageFlags, astcDecodePrecision));
+        if (reinterpretFormat != angle::FormatID::NONE)
+        {
+            ANGLE_TRY(image.initReinterpretedLayerImageView(
+                contextVk, viewType, aspectFlags, readSwizzle, &getReadImageView(), baseLevel,
+                levelCount, baseLayer, layerCount, imageUsageFlags, reinterpretFormat,
+                astcDecodePrecision));
+        }
+        else
+        {
+            ANGLE_TRY(image.initLayerImageViewWithUsage(
+                contextVk, viewType, aspectFlags, readSwizzle, &getReadImageView(), baseLevel,
+                levelCount, baseLayer, layerCount, imageUsageFlags, astcDecodePrecision));
+        }
 
         if (image.hasImmutableSampler())
         {
@@ -13180,6 +13195,7 @@ angle::Result ImageViewHelper::getLevelStorageImageView(ContextVk *contextVk,
                                                         const ImageHelper &image,
                                                         LevelIndex levelVk,
                                                         LayerIndex layer,
+                                                        uint32_t layerCount,
                                                         VkImageUsageFlags imageUsageFlags,
                                                         angle::FormatID formatID,
                                                         const ImageView **imageViewOut)
@@ -13207,7 +13223,7 @@ angle::Result ImageViewHelper::getLevelStorageImageView(ContextVk *contextVk,
     // Create the view.  Note that storage images are not affected by swizzle parameters.
     return image.initReinterpretedLayerImageView(
         contextVk, viewType, image.getAspectFlags(), gl::SwizzleState(), imageView, levelVk, 1,
-        layer, image.getLayerCount(), imageUsageFlags, formatID, GL_NONE);
+        layer, layerCount, imageUsageFlags, formatID, GL_NONE);
 }
 
 angle::Result ImageViewHelper::getLevelLayerStorageImageView(ContextVk *contextVk,
@@ -13261,7 +13277,8 @@ angle::Result ImageViewHelper::getLevelLayerDrawImageViewImpl(ContextVk *context
     // If we are initializing an imageview for use with EXT_srgb_write_control, we need to override
     // the format to its linear counterpart. Formats that cannot be reinterpreted are exempt from
     // this requirement.
-    angle::FormatID actualFormat = image.getActualFormatID();
+    angle::FormatID actualFormat = mDrawFormatOverride != angle::FormatID::NONE
+                                       ? mDrawFormatOverride : image.getActualFormatID();
     angle::FormatID linearFormat = ConvertToLinear(actualFormat);
     angle::FormatID sRGBFormat   = ConvertToSRGB(actualFormat);
     if (mWriteColorspace == ImageViewColorspace::Linear && linearFormat != angle::FormatID::NONE)

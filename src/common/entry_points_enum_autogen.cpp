@@ -516,6 +516,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glBeginQueryEXT";
         case EntryPoint::GLBeginTransformFeedback:
             return "glBeginTransformFeedback";
+        case EntryPoint::GLBindAccelerationStructure:
+            return "glBindAccelerationStructure";
         case EntryPoint::GLBindAttribLocation:
             return "glBindAttribLocation";
         case EntryPoint::GLBindBuffer:
@@ -614,6 +616,12 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glBufferStorageMemEXT";
         case EntryPoint::GLBufferSubData:
             return "glBufferSubData";
+        case EntryPoint::GLBuildAabbAccelerationStructure:
+            return "glBuildAabbAccelerationStructure";
+        case EntryPoint::GLBuildTopLevelAccelerationStructure:
+            return "glBuildTopLevelAccelerationStructure";
+        case EntryPoint::GLBuildTriangleAccelerationStructure:
+            return "glBuildTriangleAccelerationStructure";
         case EntryPoint::GLCheckFramebufferStatus:
             return "glCheckFramebufferStatus";
         case EntryPoint::GLCheckFramebufferStatusOES:
@@ -734,6 +742,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glDebugMessageInsert";
         case EntryPoint::GLDebugMessageInsertKHR:
             return "glDebugMessageInsertKHR";
+        case EntryPoint::GLDeleteAccelerationStructures:
+            return "glDeleteAccelerationStructures";
         case EntryPoint::GLDeleteBuffers:
             return "glDeleteBuffers";
         case EntryPoint::GLDeleteFencesNV:
@@ -982,6 +992,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glFrustumf";
         case EntryPoint::GLFrustumx:
             return "glFrustumx";
+        case EntryPoint::GLGenAccelerationStructures:
+            return "glGenAccelerationStructures";
         case EntryPoint::GLGenBuffers:
             return "glGenBuffers";
         case EntryPoint::GLGenFencesNV:
@@ -1402,6 +1414,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glInvalidateFramebuffer";
         case EntryPoint::GLInvalidateSubFramebuffer:
             return "glInvalidateSubFramebuffer";
+        case EntryPoint::GLIsAccelerationStructure:
+            return "glIsAccelerationStructure";
         case EntryPoint::GLIsBuffer:
             return "glIsBuffer";
         case EntryPoint::GLIsEnabled:
@@ -1846,6 +1860,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glSelectPerfMonitorCountersAMD";
         case EntryPoint::GLSemaphoreParameterui64vEXT:
             return "glSemaphoreParameterui64vEXT";
+        case EntryPoint::GLSetAccelerationStructureInstance:
+            return "glSetAccelerationStructureInstance";
         case EntryPoint::GLSetFenceNV:
             return "glSetFenceNV";
         case EntryPoint::GLShadeModel:
@@ -2002,6 +2018,10 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glTexSubImage3DRobustANGLE";
         case EntryPoint::GLTextureFoveationParametersQCOM:
             return "glTextureFoveationParametersQCOM";
+        case EntryPoint::GLTextureViewEXT:
+            return "glTextureViewEXT";
+        case EntryPoint::GLTextureViewOES:
+            return "glTextureViewOES";
         case EntryPoint::GLTransformFeedbackVaryings:
             return "glTransformFeedbackVaryings";
         case EntryPoint::GLTranslatef:

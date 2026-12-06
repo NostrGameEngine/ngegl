@@ -1346,6 +1346,16 @@ ANGLE_EXPORT void GL_APIENTRY GL_TexStorageAttribs3DEXT(GLenum target,
 
 // GL_EXT_texture_type_2_10_10_10_REV
 
+// GL_EXT_texture_view
+ANGLE_EXPORT void GL_APIENTRY GL_TextureViewEXT(GLuint texture,
+                                                GLenum target,
+                                                GLuint origtexture,
+                                                GLenum internalformat,
+                                                GLuint minlevel,
+                                                GLuint numlevels,
+                                                GLuint minlayer,
+                                                GLuint numlayers);
+
 // GL_EXT_unpack_subimage
 
 // GL_IMG_texture_compression_pvrtc
@@ -1446,6 +1456,38 @@ ANGLE_EXPORT void GL_APIENTRY GL_FramebufferParameteriMESA(GLenum target,
 ANGLE_EXPORT void GL_APIENTRY GL_GetFramebufferParameterivMESA(GLenum target,
                                                                GLenum pname,
                                                                GLint *params);
+
+// GL_NGE_ray_query
+ANGLE_EXPORT void GL_APIENTRY GL_GenAccelerationStructures(GLsizei n, GLuint *structures);
+ANGLE_EXPORT void GL_APIENTRY GL_DeleteAccelerationStructures(GLsizei n, const GLuint *structures);
+ANGLE_EXPORT GLboolean GL_APIENTRY GL_IsAccelerationStructure(GLuint structure);
+ANGLE_EXPORT void GL_APIENTRY GL_BuildTriangleAccelerationStructure(GLuint structure,
+                                                                    GLuint vertexBuffer,
+                                                                    GLintptr vertexOffset,
+                                                                    GLsizei vertexStride,
+                                                                    GLsizei vertexCount,
+                                                                    GLuint indexBuffer,
+                                                                    GLintptr indexOffset,
+                                                                    GLenum indexType,
+                                                                    GLsizei indexCount,
+                                                                    GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_BuildAabbAccelerationStructure(GLuint structure,
+                                                                GLuint buffer,
+                                                                GLintptr offset,
+                                                                GLsizei stride,
+                                                                GLsizei count,
+                                                                GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_SetAccelerationStructureInstance(GLuint structure,
+                                                                  GLuint instance,
+                                                                  GLuint blas,
+                                                                  const GLfloat *transform,
+                                                                  GLuint customIndex,
+                                                                  GLuint mask,
+                                                                  GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_BuildTopLevelAccelerationStructure(GLuint structure,
+                                                                    GLsizei instanceCount,
+                                                                    GLbitfield flags);
+ANGLE_EXPORT void GL_APIENTRY GL_BindAccelerationStructure(GLuint binding, GLuint structure);
 
 // GL_NV_fence
 ANGLE_EXPORT void GL_APIENTRY GL_DeleteFencesNV(GLsizei n, const GLuint *fences);
@@ -1819,6 +1861,16 @@ ANGLE_EXPORT void GL_APIENTRY GL_TexStorage3DMultisampleOES(GLenum target,
                                                             GLsizei height,
                                                             GLsizei depth,
                                                             GLboolean fixedsamplelocations);
+
+// GL_OES_texture_view
+ANGLE_EXPORT void GL_APIENTRY GL_TextureViewOES(GLuint texture,
+                                                GLenum target,
+                                                GLuint origtexture,
+                                                GLenum internalformat,
+                                                GLuint minlevel,
+                                                GLuint numlevels,
+                                                GLuint minlayer,
+                                                GLuint numlayers);
 
 // GL_OES_vertex_array_object
 ANGLE_EXPORT void GL_APIENTRY GL_BindVertexArrayOES(GLuint array);

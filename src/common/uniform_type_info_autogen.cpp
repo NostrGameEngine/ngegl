@@ -16,7 +16,7 @@ using namespace angle;
 namespace gl
 {
 
-extern const std::array<UniformTypeInfo, 76> kUniformInfoTable = {
+extern const std::array<UniformTypeInfo, 77> kUniformInfoTable = {
     {{GL_NONE, GL_NONE, GL_NONE, GL_NONE, GL_NONE, SamplerFormat::InvalidEnum, 0, 0, 0, 0, 0 * 0,
       0 * 0, false, false, false},
      {GL_BOOL, GL_BOOL, GL_NONE, GL_NONE, GL_NONE, SamplerFormat::InvalidEnum, 1, 1, 1,
@@ -197,7 +197,9 @@ extern const std::array<UniformTypeInfo, 76> kUniformInfoTable = {
       SamplerFormat::InvalidEnum, 1, 4, 4, sizeof(GLuint), sizeof(GLuint) * 4, sizeof(GLuint) * 4,
       false, false, false},
      {GL_SAMPLER_EXTERNAL_2D_Y2Y_EXT, GL_INT, GL_NONE, GL_NONE, GL_NONE, SamplerFormat::Float, 1, 1,
-      1, sizeof(GLint), sizeof(GLint) * 4, sizeof(GLint) * 1, true, false, false}}};
+      1, sizeof(GLint), sizeof(GLint) * 4, sizeof(GLint) * 1, true, false, false},
+     {GL_ACCELERATION_STRUCTURE, GL_INT, GL_NONE, GL_NONE, GL_NONE, SamplerFormat::InvalidEnum, 1,
+      1, 1, sizeof(GLint), sizeof(GLint) * 4, sizeof(GLint) * 1, false, false, false}}};
 
 namespace
 {
@@ -357,6 +359,8 @@ uint16_t GetIndex(GLenum uniformType)
             return 74;
         case GL_SAMPLER_EXTERNAL_2D_Y2Y_EXT:
             return 75;
+        case GL_ACCELERATION_STRUCTURE:
+            return 76;
         default:
             UNREACHABLE();
             return 0;

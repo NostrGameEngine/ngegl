@@ -18,6 +18,18 @@ TextureImpl::~TextureImpl() {}
 
 void TextureImpl::onDestroy(const gl::Context *context) {}
 
+angle::Result TextureImpl::setTextureView(const gl::Context *context,
+                                          const gl::Texture *source,
+                                          GLenum internalFormat,
+                                          GLuint minLevel,
+                                          GLuint numLevels,
+                                          GLuint minLayer,
+                                          GLuint numLayers)
+{
+    UNIMPLEMENTED();
+    return angle::Result::Stop;
+}
+
 const gl::InternalFormat &TextureImpl::getCopyImageInternalFormat(const gl::Context *context,
                                                                   GLenum internalFormat,
                                                                   gl::Framebuffer *source) const
