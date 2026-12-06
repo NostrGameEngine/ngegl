@@ -239,17 +239,14 @@ class LowerArrayLength : public TIntermRebuild
             mValid = false;
             return node;
         }
-        auto *length = new TIntermBinary(
-            EOpDiv,
-            new TIntermBinary(EOpSub, size->deepCopy(),
-                              CreateUIntNode(static_cast<unsigned int>(access.offset))),
-            CreateUIntNode(static_cast<unsigned int>(stride)));
-        auto *clamped = new TIntermTernary(
-            new TIntermBinary(EOpGreaterThanEqual, size,
-                              CreateUIntNode(static_cast<unsigned int>(access.offset))),
-            length, CreateUIntNode(0));
-        return *TIntermAggregate::CreateConstructor(TType(EbtInt, EbpHigh),
-                                                    new TIntermSequence{clamped});
+        // A buffer's bound range can exceed 4 GiB even on devices where the
+        // maximum declared block size is smaller. Preserve both halves of its
+        // length until after the offset and array stride have been applied.
+        auto *args = new TIntermSequence{
+            size, CreateUIntNode(static_cast<unsigned int>(access.offset)),
+            CreateUIntNode(static_cast<unsigned int>(stride))};
+        return mEnv.callFunctionOverload(Name("storageArrayLength"), TType(EbtInt, EbpHigh),
+                                         *args);
     }
     bool mValid = true;
     SymbolEnv &mEnv;
@@ -383,7 +380,8 @@ class WrapStorageArguments : public TIntermRebuild
             return node;
         }
         auto &arguments = *node.getSequence();
-        if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+        // Metal 3.2 supports device memory fences in render and compute functions.
+        // The GLES 3.1 Metal profile is already gated on this language version.
         {
             const char *fence = nullptr;
             switch (function->getBuiltInOp())

@@ -576,6 +576,9 @@ enum class RenderPipelineRasterization : uint32_t
     // simulate the discard.
     EmulatedDiscard,
 
+    // Rasterize and write transform feedback from the same vertex invocation.
+    EnabledWithTransformFeedback,
+
     EnumCount,
 };
 

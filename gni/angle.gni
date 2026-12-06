@@ -253,6 +253,9 @@ declare_args() {
 
   angle_enable_metal = is_apple
 
+  # Explicit macOS/iOS GLES 3.1/MDI profile. The baseline stays GLES 3.0.
+  angle_metal_enable_gles31 = false
+
   # Internal integration tests only. Never use for distributed native packages.
   angle_metal_enable_compute_tests = false
 

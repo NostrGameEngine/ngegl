@@ -9,6 +9,7 @@
 #include "libANGLE/renderer/metal/ProgramExecutableMtl.h"
 
 #include <array>
+#include <limits>
 
 #include "common/span_util.h"
 #include "common/unsafe_buffers.h"
@@ -412,6 +413,7 @@ ProgramExecutableMtl::ProgramExecutableMtl(const gl::ProgramExecutable *executab
         mMslShaderTranslateInfo[shaderType].reset();
     }
     mMslXfbOnlyVertexShaderInfo.reset();
+    mMslXfbRasterVertexShaderInfo.reset();
 }
 
 ProgramExecutableMtl::~ProgramExecutableMtl() {}
@@ -439,6 +441,7 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
         mCurrentShaderVariants[shaderType] = nullptr;
     }
     mMslXfbOnlyVertexShaderInfo.reset();
+    mMslXfbRasterVertexShaderInfo.reset();
 
     for (auto &specialization : mVertexShaderVariants)
     {
@@ -470,6 +473,8 @@ angle::Result ProgramExecutableMtl::load(ContextMtl *contextMtl, gl::BinaryInput
     mComputePipeline = nil;
     loadTranslatedShaders(stream);
     loadShaderInternalInfo(stream);
+    mMslXfbRasterVertexShaderInfo = mMslShaderTranslateInfo[gl::ShaderType::Vertex];
+    mMslXfbRasterVertexShaderInfo.metalLibrary = nullptr;
     ANGLE_TRY(loadDefaultUniformBlocksInfo(contextMtl, stream));
     return loadInterfaceBlockInfo(stream);
 }
@@ -923,6 +928,8 @@ void ProgramExecutableMtl::installLinkedShaders(gl::ShaderMap<mtl::TranslatedSha
 {
     mMslShaderTranslateInfo     = std::move(shaders);
     mMslXfbOnlyVertexShaderInfo = mMslShaderTranslateInfo[gl::ShaderType::Vertex];
+    mMslXfbRasterVertexShaderInfo = mMslShaderTranslateInfo[gl::ShaderType::Vertex];
+    mMslXfbRasterVertexShaderInfo.metalLibrary = nullptr;
     mComputeFunction            = nil;
     mComputePipeline            = nil;
 }
@@ -1028,7 +1035,7 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         buffers[slot] = mtl::GetImpl(binding.get())->getCurrentBuffer();
         offsets[slot] = static_cast<size_t>(binding.getOffset());
         driver.storageBufferSizes[slot] =
-            static_cast<uint32_t>(gl::GetBoundBufferAvailableSize(binding));
+            mtl::EncodeStorageBufferSize(gl::GetBoundBufferAvailableSize(binding));
     }
     // Resource classes share the same allocation and dependency tracking used by
     // graphics. MarkShaderStorageUsage in the frontend invalidates GL caches.
@@ -1278,6 +1285,7 @@ angle::Result ProgramExecutableMtl::setupPipelineDraw(const gl::Context *glConte
     {
         if (auto *owner = getGraphicsStageOwner(stage))
         {
+            ANGLE_TRY(owner->encodeGraphicsStorageBuffers(glContext, stage, encoder));
             ANGLE_TRY(owner->commitUniforms(context, encoder, stage));
             ANGLE_TRY(owner->updateTextures(glContext, encoder, forceTexturesSetting, stage));
         }
@@ -1357,6 +1365,8 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
                 : nullptr;
     }
 
+    for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+        ANGLE_TRY(encodeGraphicsStorageBuffers(glContext, stage, cmdEncoder));
     ANGLE_TRY(commitUniforms(context, cmdEncoder));
     ANGLE_TRY(updateTextures(glContext, cmdEncoder, forceTexturesSetting));
 
@@ -1387,8 +1397,8 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
 
     if (shaderType == gl::ShaderType::Vertex)
     {
-        // For vertex shader, we need to create 3 variants, one with emulated rasterization
-        // discard, one with true rasterization discard and one without.
+        // Cache vertex variants for normal rasterization, emulated or real discard,
+        // and transform feedback captured together with rasterization.
         shaderVariant = &mVertexShaderVariants[renderPipelineDesc.getArrayDrawEmulation()]
                                               [renderPipelineDesc.getRasterizationType()];
         if (shaderVariant->metalShader)
@@ -1398,17 +1408,24 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
             return angle::Result::Continue;
         }
 
-        if (renderPipelineDesc.getRasterizationType() == mtl::RenderPipelineRasterization::Disabled)
+        const bool xfbOnly = renderPipelineDesc.getRasterizationType() ==
+                             mtl::RenderPipelineRasterization::Disabled;
+        const bool xfbWithRaster = renderPipelineDesc.getRasterizationType() ==
+                                   mtl::RenderPipelineRasterization::EnabledWithTransformFeedback;
+        if (xfbOnly || xfbWithRaster)
         {
-            // Special case: XFB output only vertex shader.
             ASSERT(!mExecutable->getLinkedTransformFeedbackVaryings().empty());
-            translatedMslInfo = &mMslXfbOnlyVertexShaderInfo;
+            translatedMslInfo = xfbOnly ? &mMslXfbOnlyVertexShaderInfo
+                                        : &mMslXfbRasterVertexShaderInfo;
             if (!translatedMslInfo->metalLibrary)
             {
-                // Lazily compile XFB only shader
+                std::map<std::string, std::string> macros = {{"TRANSFORM_FEEDBACK_ENABLED", "1"}};
+                if (xfbWithRaster)
+                    macros["TRANSFORM_FEEDBACK_WITH_RASTERIZATION"] = "1";
+                if (mMslShaderTranslateInfo[gl::ShaderType::Vertex].requiresComputeMemoryFences)
+                    macros["ANGLE_METAL_COMPUTE_MEMORY_FENCES"] = "1";
                 gl::InfoLog infoLog;
-                ANGLE_TRY(CreateMslShaderLib(context, infoLog, &mMslXfbOnlyVertexShaderInfo,
-                                             {{"TRANSFORM_FEEDBACK_ENABLED", "1"}}));
+                ANGLE_TRY(CreateMslShaderLib(context, infoLog, translatedMslInfo, macros));
                 translatedMslInfo->metalLibrary.get().label = @"TransformFeedback";
             }
         }
@@ -1914,6 +1931,60 @@ angle::Result ProgramExecutableMtl::encodeUniformBuffersInfoArgumentBuffer(
     return angle::Result::Continue;
 }
 
+angle::Result ProgramExecutableMtl::encodeGraphicsStorageBuffers(
+    const gl::Context *glContext, gl::ShaderType stage, mtl::RenderCommandEncoder *encoder)
+{
+    auto *context = mtl::GetImpl(glContext);
+    if (!mCurrentShaderVariants[stage])
+    {
+        return angle::Result::Continue;
+    }
+    const auto &info = mMslShaderTranslateInfo[stage];
+    const auto &blocks = mExecutable->getShaderStorageBlocks();
+    std::array<mtl::StorageBufferSize, mtl::kGraphicsStorageSizeSlots> sizes = {};
+    bool active = false;
+    for (size_t block = 0; block < blocks.size(); ++block)
+    {
+        if (block >= info.actualSSBOBindings.size())
+        {
+            continue;
+        }
+        const uint32_t slot = info.actualSSBOBindings[block];
+        if (slot < mtl::kGraphicsStorageBufferBindingStart ||
+            slot >= mtl::kGraphicsStorageBufferBindingStart + mtl::kMaxGraphicsStorageBuffers)
+        {
+            continue;
+        }
+        const auto &binding = glContext->getState().getIndexedShaderStorageBuffer(
+            mExecutable->getShaderStorageBlockBinding(block));
+        ANGLE_CHECK(context, binding.get(), "Missing shader storage buffer", GL_INVALID_OPERATION);
+        auto *buffer = mtl::GetImpl(binding.get());
+        encoder->setBufferForWrite(stage, buffer->getCurrentBuffer(),
+                                   static_cast<size_t>(binding.getOffset()), slot);
+        sizes[slot] = mtl::EncodeStorageBufferSize(gl::GetBoundBufferAvailableSize(binding));
+        active = true;
+    }
+    if (active)
+    {
+        context->setGraphicsStorageBufferSizes(stage, sizes, encoder);
+    }
+    for (const auto &counter : mExecutable->getAtomicCounterBuffers())
+    {
+        if (!counter.isActive(stage))
+        {
+            continue;
+        }
+        const auto &binding = glContext->getState().getIndexedAtomicCounterBuffer(
+            counter.pod.inShaderBinding);
+        ANGLE_CHECK(context, binding.get(), "Missing graphics atomic counter buffer",
+                    GL_INVALID_OPERATION);
+        encoder->setBufferForWrite(stage, mtl::GetImpl(binding.get())->getCurrentBuffer(),
+                                   static_cast<size_t>(binding.getOffset()),
+                                   angle::metal::kGraphicsStorageEndBinding);
+    }
+    return angle::Result::Continue;
+}
+
 angle::Result ProgramExecutableMtl::updateXfbBuffers(ContextMtl *context,
                                                      mtl::RenderCommandEncoder *cmdEncoder,
                                                      const mtl::RenderPipelineDesc &pipelineDesc)
@@ -1921,10 +1992,12 @@ angle::Result ProgramExecutableMtl::updateXfbBuffers(ContextMtl *context,
     const gl::State &glState                 = context->getState();
     gl::TransformFeedback *transformFeedback = glState.getCurrentTransformFeedback();
 
-    if (pipelineDesc.rasterizationEnabled() || !glState.isTransformFeedbackActiveUnpaused() ||
+    const bool writesXfb = !pipelineDesc.rasterizationEnabled() ||
+        pipelineDesc.getRasterizationType() ==
+            mtl::RenderPipelineRasterization::EnabledWithTransformFeedback;
+    if (!writesXfb || !glState.isTransformFeedbackActiveUnpaused() ||
         ANGLE_UNLIKELY(!transformFeedback))
     {
-        // XFB output can only be used with rasterization disabled.
         return angle::Result::Continue;
     }
 

@@ -882,13 +882,6 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     {
         return false;
     }
-    if (getShaderType() != GL_COMPUTE_SHADER && atomicCounters)
-    {
-        // These optional graphics-stage limits are zero. Reject the shader
-        // cleanly before reaching MSL's compute-only atomic-counter lowering.
-        getInfoSink().info << "Metal graphics atomic counters are not supported.\n";
-        return false;
-    }
 
     TSymbolTable &symbolTable = getSymbolTable();
     IdGen idGen;
@@ -988,16 +981,17 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     else if (getShaderType() == GL_COMPUTE_SHADER)
     {
         driverUniforms->addComputeDriverUniformsToShader(root, &getSymbolTable());
-        if (atomicCounters &&
-            !RewriteAtomicCounters(this, root, &getSymbolTable(),
-                                   driverUniforms->getAcbBufferOffsets(), nullptr, 1))
-        {
-            return false;
-        }
     }
     else
     {
         driverUniforms->addGraphicsDriverUniformsToShader(root, &getSymbolTable());
+    }
+
+    if (!compileOptions.useIR && atomicCounters &&
+        !RewriteAtomicCounters(this, root, &getSymbolTable(),
+                               driverUniforms->getAcbBufferOffsets(), nullptr, 1))
+    {
+        return false;
     }
 
     if (getShaderType() != GL_COMPUTE_SHADER &&
@@ -1385,23 +1379,20 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                 const bool atomic  = oldVar.symbolType() == SymbolType::AngleInternal &&
                                      type.getInterfaceBlock()->name() == "ANGLEAtomicCounters";
                 const size_t count = type.getArraySizeProduct();
-                if (getShaderType() != GL_COMPUTE_SHADER)
-                {
-                    getInfoSink().info << "Metal graphics storage blocks are not supported.\n";
-                    storageSupported = false;
-                    return;
-                }
+                const bool compute = getShaderType() == GL_COMPUTE_SHADER;
+                const size_t storageLimit = compute ? kMetalComputeStorageBuffers
+                                                    : kMetalGraphicsStorageBuffers;
                 if (!atomic && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
-                                        : storageIndex + count > kMetalComputeStorageBuffers))
+                                        : storageIndex + count > storageLimit))
                 {
-                    getInfoSink().info << "Metal compute supports at most eight storage block "
-                                          "elements and twelve uniform block elements.\n";
+                    getInfoSink().info << "Metal shader buffer binding limit exceeded.\n";
                     storageSupported = false;
                     return;
                 }
-                const size_t index = atomic    ? 22
+                const size_t index = atomic    ? (compute ? 22 : angle::metal::kGraphicsStorageEndBinding)
                                      : uniform ? kMetalComputeUniformSlots[computeUniformIndex]
-                                               : storageIndex;
+                                     : compute ? storageIndex
+                                               : kMetalGraphicsStorageBufferStart + storageIndex;
                 StorageBufferInfo info{index, type.getLayoutQualifier().blockStorage,
                                        type.getLayoutQualifier().matrixPacking,
                                        type.getMemoryQualifier().readonly,
@@ -1446,7 +1437,7 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                             static_cast<size_t>(compileOptions.metal.UBOArgumentBufferBindingIndex))
                     {
                         getInfoSink().info
-                            << "Metal compute buffer bindings overlap reserved uniform slots.\n";
+                            << "Metal shader buffer bindings overlap reserved uniform slots.\n";
                         storageSupported = false;
                         return;
                     }
@@ -1472,7 +1463,8 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         return false;
     }
 
-    if (storageIndex && (compileOptions.metal.defaultUniformsBindingIndex <
+    if (getShaderType() == GL_COMPUTE_SHADER && storageIndex &&
+        (compileOptions.metal.defaultUniformsBindingIndex <
                              static_cast<int>(kMetalComputeStorageBuffers) ||
                          compileOptions.metal.driverUniformsBindingIndex <
                              static_cast<int>(kMetalComputeStorageBuffers) ||

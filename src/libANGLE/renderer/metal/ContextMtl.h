@@ -13,6 +13,8 @@
 #import <Metal/Metal.h>
 #import <mach/mach_types.h>
 
+#include <array>
+
 #include "common/Optional.h"
 #include "image_util/loadimage.h"
 #include "libANGLE/Context.h"
@@ -321,6 +323,10 @@ class ContextMtl : public ContextImpl, public mtl::Context
     void serverWaitEvent(id<MTLEvent> event, uint64_t value);
 
     void markResourceWrittenByCommandBuffer(const mtl::ResourceRef &resource);
+    void setGraphicsStorageBufferSizes(
+        gl::ShaderType stage,
+        const std::array<mtl::StorageBufferSize, mtl::kGraphicsStorageSizeSlots> &sizes,
+        mtl::RenderCommandEncoder *encoder);
 
     const mtl::ClearColorValue &getClearColorValue() const;
     const mtl::WriteMaskArray &getWriteMaskArray() const;
@@ -599,6 +605,7 @@ class ContextMtl : public ContextImpl, public mtl::Context
         int32_t xfbVerticesPerInstance;
         uint32_t coverageMask;  // Metal specific
         uint32_t unused2[2];
+        std::array<mtl::StorageBufferSize, mtl::kGraphicsStorageSizeSlots> storageBufferSizes;
     };
     static_assert(sizeof(DriverUniforms) % (sizeof(uint32_t) * 4) == 0,
                   "DriverUniforms should be 16 bytes aligned");

@@ -297,6 +297,7 @@ class ProgramPrelude : public TIntermTraverser
     void imageStore();
     void memoryBarrierImage();
     void storageArgument();
+    void storageArrayLength();
     void storageAtomics();
     void computeMemoryFences();
     void barrier();
@@ -331,7 +332,7 @@ class ProgramPrelude : public TIntermTraverser
 ////////////////////////////////////////////////////////////////////////////////
 
 PROGRAM_PRELUDE_DECLARE(transform_feedback_guard, R"(
-#if TRANSFORM_FEEDBACK_ENABLED
+#if TRANSFORM_FEEDBACK_ENABLED && !TRANSFORM_FEEDBACK_WITH_RASTERIZATION
     #define __VERTEX_OUT(args) void
 #else
     #define __VERTEX_OUT(args) args
@@ -3433,6 +3434,16 @@ ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Acc
 )",
                         imageSize())
 
+// Runtime SSBO lengths use a 64-bit byte range even though GLSL returns int.
+PROGRAM_PRELUDE_DECLARE(storageArrayLength, R"(
+ANGLE_ALWAYS_INLINE int ANGLE_storageArrayLength(metal::uint2 size, uint offset, uint stride)
+{
+    ulong bytes = (ulong(size.y) << 32) | ulong(size.x);
+    ulong elements = bytes >= ulong(offset) ? (bytes - ulong(offset)) / ulong(stride) : 0ul;
+    return int(metal::min(elements, ulong(0x7fffffffu)));
+}
+)")
+
 // Memory-only GLSL barriers must be legal in divergent control flow. A Metal
 // threadgroup_barrier or simdgroup_barrier would add an execution rendezvous.
 PROGRAM_PRELUDE_DECLARE(computeMemoryFences, R"(
@@ -3610,6 +3621,7 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
     putAngle("flatten", EMIT_METHOD(flattenArray));
     putAngle("inout", EMIT_METHOD(inout));
     putAngle("out", EMIT_METHOD(out));
+    putAngle("storageArrayLength", EMIT_METHOD(storageArrayLength));
     putAngle("computeMemoryBarrier", EMIT_METHOD(computeMemoryFences));
     putAngle("computeGroupMemoryBarrier", EMIT_METHOD(computeMemoryFences));
     putAngle("computeMemoryBarrierBuffer", EMIT_METHOD(computeMemoryFences));

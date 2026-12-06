@@ -58,13 +58,19 @@ TFieldList *DriverUniformMetal::createUniformFields(TSymbolTable *symbolTable)
         driverFieldList->push_back(driverUniformField);
     }
 
+    // Physical Metal buffer slots are reflected into the graphics executable.
+    // Keep each slot's GL-bound range size for runtime array length().
+    auto *sizes = new TType(EbtUInt, EbpHigh, EvqGlobal, 2);
+    sizes->makeArray(kMetalGraphicsStorageSizeSlots);
+    driverFieldList->push_back(new TField(sizes, ImmutableString("storageBufferSizes"),
+                                         TSourceLoc(), SymbolType::AngleInternal));
     return driverFieldList;
 }
 
 TFieldList *DriverUniformMetal::createComputeUniformFields(TSymbolTable *symbolTable)
 {
     auto *fields = DriverUniform::createComputeUniformFields(symbolTable);
-    auto *sizes  = new TType(EbtUInt, EbpHigh, EvqGlobal);
+    auto *sizes  = new TType(EbtUInt, EbpHigh, EvqGlobal, 2);
     sizes->makeArray(kMetalComputeStorageBuffers);
     fields->push_back(new TField(sizes, ImmutableString("storageBufferSizes"), TSourceLoc(),
                                  SymbolType::AngleInternal));

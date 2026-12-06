@@ -14,9 +14,14 @@ if (metal_internal_shader_compilation_supported) {
 assert(is_mac || is_ios)
 assert(angle_enable_metal)
 assert(!angle_metal_enable_compute_tests || (is_mac && angle_build_tests))
+assert(!angle_metal_enable_gles31 || is_mac || is_ios)
+assert(!angle_metal_enable_gles31 || !angle_metal_enable_compute_tests)
 
 config("angle_metal_backend_config") {
   defines = [ "ANGLE_ENABLE_METAL" ]
+  if (angle_metal_enable_gles31 || angle_metal_enable_compute_tests) {
+    defines += [ "ANGLE_METAL_GLES31" ]
+  }
   if (angle_metal_enable_compute_tests) {
     defines += [ "ANGLE_METAL_COMPUTE_TESTS" ]
   }
@@ -96,10 +101,17 @@ if (metal_internal_shader_compilation_supported) {
         "-mmacosx-version-min=10.14",
       ]
     } else if (is_ios) {
-      args += [
-        "--std=ios-metal2.1",
-        "-mios-version-min=12",
-      ]
+      args += [ "--std=ios-metal2.1" ]
+      if (target_environment == "simulator") {
+        # Device AIR cannot identify an iOS Simulator library. Match the
+        # framework's simulator platform and deployment target explicitly.
+        args += [
+          "-target",
+          "air64-apple-ios${ios_deployment_target}-simulator",
+        ]
+      } else {
+        args += [ "-mios-version-min=12" ]
+      }
     }
   }
 

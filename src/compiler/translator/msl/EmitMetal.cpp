@@ -3639,7 +3639,7 @@ bool GenMetalTraverser::visitBranch(Visit, TIntermBranch *branchNode)
         {
             if (isTraversingVertexMain)
             {
-                mOut << "#if TRANSFORM_FEEDBACK_ENABLED\n";
+                mOut << "#if TRANSFORM_FEEDBACK_ENABLED && !TRANSFORM_FEEDBACK_WITH_RASTERIZATION\n";
                 emitIndentation();
                 mOut << "return;\n";
                 emitIndentation();

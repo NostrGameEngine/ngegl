@@ -63,11 +63,16 @@ constexpr uint32_t kMaxTriFanLineLoopBuffersPerFrame = 10;
         /* Normal draw call */                                                              \
         DRAW_PROC(false);                                                                   \
     }                                                                                       \
+    else if (getDisplay()->supportsMetalGLES31() && !mState.isRasterizerDiscardEnabled())   \
+    {                                                                                       \
+        /* Modern Apple GPUs can capture and rasterize in one vertex invocation. */         \
+        invalidateRenderPipeline();                                                         \
+        DRAW_PROC(false);                                                                   \
+    }                                                                                       \
     else                                                                                    \
     {                                                                                       \
         /* First pass: write to XFB buffers in vertex shader, fragment shader inactive */   \
-        bool rasterizationEnabled = mRenderPipelineDesc.getRasterizationType() !=           \
-                                    mtl::RenderPipelineRasterization::Disabled;             \
+        bool rasterizationEnabled = !mState.isRasterizerDiscardEnabled();                  \
         if (rasterizationEnabled)                                                           \
         {                                                                                   \
             invalidateRenderPipeline();                                                     \
@@ -3132,7 +3137,10 @@ angle::Result ContextMtl::setupDrawImpl(const gl::Context *context,
         }
     }
 
-    if (xfbPass && !mDirtyBits.test(DIRTY_BIT_DRIVER_UNIFORMS))
+    const bool captureWithRaster = getDisplay()->supportsMetalGLES31() &&
+                                   mState.isTransformFeedbackActiveUnpaused() &&
+                                   !mState.isRasterizerDiscardEnabled();
+    if ((xfbPass || captureWithRaster) && !mDirtyBits.test(DIRTY_BIT_DRIVER_UNIFORMS))
     {
         // If handleDirtyDriverUniforms() was not called and this is XFB pass, we still need to
         // update XFB related uniforms
@@ -3262,6 +3270,15 @@ angle::Result ContextMtl::handleDirtyDefaultAttribs(const gl::Context *context)
 
     mDirtyDefaultAttribsMask.reset();
     return angle::Result::Continue;
+}
+
+void ContextMtl::setGraphicsStorageBufferSizes(
+    gl::ShaderType stage,
+    const std::array<mtl::StorageBufferSize, mtl::kGraphicsStorageSizeSlots> &sizes,
+    mtl::RenderCommandEncoder *encoder)
+{
+    mDriverUniforms.storageBufferSizes = sizes;
+    encoder->setData(stage, mDriverUniforms, mtl::kDriverUniformsBindingIndex);
 }
 
 angle::Result ContextMtl::handleDirtyDriverUniforms(const gl::Context *context,
@@ -3417,10 +3434,15 @@ angle::Result ContextMtl::checkIfPipelineChanged(const gl::Context *context,
         renderPassDesc.populateRenderPipelineOutputDesc(mBlendDescArray,
                                                         &mRenderPipelineDesc.outputDescriptor);
 
-        if (xfbPass)
+        const bool captureWithRaster = getDisplay()->supportsMetalGLES31() &&
+                                       mState.isTransformFeedbackActiveUnpaused() &&
+                                       !mState.isRasterizerDiscardEnabled();
+        if (xfbPass || captureWithRaster)
         {
-            // In XFB pass, we disable fragment shader.
-            mRenderPipelineDesc.setRasterizationType(mtl::RenderPipelineRasterization::Disabled);
+            mRenderPipelineDesc.setRasterizationType(
+                captureWithRaster
+                    ? mtl::RenderPipelineRasterization::EnabledWithTransformFeedback
+                    : mtl::RenderPipelineRasterization::Disabled);
         }
         else if (mState.isRasterizerDiscardEnabled())
         {

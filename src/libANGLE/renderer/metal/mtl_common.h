@@ -18,6 +18,7 @@
 #include <string>
 
 #include "common/Optional.h"
+#include "common/metal_shader_bindings.h"
 #include "common/PackedEnums.h"
 #include "common/angleutils.h"
 #include "common/apple/ObjCPtr.h"
@@ -89,12 +90,17 @@ namespace mtl
 // Must match DriverUniformMetal::createComputeUniformFields. Sizes describe
 // GL-visible storage ranges, not the remaining bytes in a Metal allocation.
 constexpr size_t kMaxComputeStorageBuffers = 8;
+using StorageBufferSize = std::array<uint32_t, 2>;
+inline StorageBufferSize EncodeStorageBufferSize(uint64_t size)
+{
+    return {static_cast<uint32_t>(size), static_cast<uint32_t>(size >> 32)};
+}
 struct alignas(16) ComputeDriverUniforms
 {
-    std::array<uint32_t, 4> acbBufferOffsets                           = {};
-    std::array<uint32_t, kMaxComputeStorageBuffers> storageBufferSizes = {};
+    std::array<uint32_t, 4> acbBufferOffsets = {};
+    std::array<StorageBufferSize, kMaxComputeStorageBuffers> storageBufferSizes = {};
 };
-static_assert(sizeof(ComputeDriverUniforms) == 48);
+static_assert(sizeof(ComputeDriverUniforms) == 80);
 
 constexpr uint32_t kMaxVertexAttribs = gl::MAX_VERTEX_ATTRIBS;
 // Note: This is the max number of render targets the backend supports.
@@ -122,7 +128,7 @@ constexpr size_t kSharedMemBufferMaxBufSizeHint = 256 * 1024;
 constexpr size_t kDefaultAttributeSize = 4 * sizeof(float);
 
 // Metal limits
-constexpr uint32_t kMaxShaderBuffers     = 31;
+constexpr uint32_t kMaxShaderBuffers     = angle::metal::kBufferArgumentCount;
 constexpr uint32_t kMaxShaderSamplers    = 16;
 constexpr size_t kInlineConstDataMaxSize = 4 * 1024;
 constexpr size_t kDefaultUniformsMaxSize = 16 * 1024;
@@ -175,6 +181,12 @@ constexpr uint32_t kTransformFeedbackBindingIndex = kDefaultUniformsBindingIndex
 // Binding index for UBO's argument buffer
 constexpr uint32_t kUBOArgumentBufferBindingIndex = kTransformFeedbackBindingIndex + 4;
 constexpr uint32_t kArrayDrawCommandBufferBindingIndex = 25;
+// These binding indices are ANGLE's reservation within Metal's per-stage table.
+constexpr uint32_t kGraphicsStorageBufferBindingStart =
+    angle::metal::kGraphicsStorageFirstBinding;
+constexpr uint32_t kMaxGraphicsStorageBuffers = angle::metal::kGraphicsStorageBindingCount;
+constexpr uint32_t kGraphicsStorageSizeSlots = angle::metal::kGraphicsStorageSizeSlots;
+static_assert(kGraphicsStorageBufferBindingStart == kArrayDrawCommandBufferBindingIndex + 1);
 
 constexpr uint32_t kStencilMaskAll = 0xff;  // Only 8 bits stencil is supported
 

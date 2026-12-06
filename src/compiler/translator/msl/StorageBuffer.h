@@ -5,6 +5,7 @@
 #ifndef COMPILER_TRANSLATOR_MSL_STORAGEBUFFER_H_
 #define COMPILER_TRANSLATOR_MSL_STORAGEBUFFER_H_
 
+#include "common/metal_shader_bindings.h"
 #include "compiler/translator/IntermNode.h"
 #include "compiler/translator/msl/Layout.h"
 
@@ -17,6 +18,9 @@ class DriverUniformMetal;
 // Compute reserves slots 0..7 for storage, 19/17 for default/driver uniforms,
 // and 24 for the UBO argument buffer. GL binding points are resolved at link time.
 constexpr size_t kMetalComputeStorageBuffers = 8;
+constexpr size_t kMetalGraphicsStorageBufferStart = angle::metal::kGraphicsStorageFirstBinding;
+constexpr size_t kMetalGraphicsStorageBuffers = angle::metal::kGraphicsStorageBindingCount;
+constexpr size_t kMetalGraphicsStorageSizeSlots = angle::metal::kGraphicsStorageSizeSlots;
 // Compute does not use vertex attributes or transform feedback. Keep the driver
 // and default uniform slots fixed so program stages retain their existing ABI.
 constexpr size_t kMetalComputeUniformBuffers                            = 12;

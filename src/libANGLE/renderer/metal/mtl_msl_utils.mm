@@ -562,9 +562,11 @@ void GenerateTransformFeedbackEmulationOutputs(
         std::string bufferName = GetXfbBufferNameMtl(bufferIndex);
 
         xfbBindings += ", ";
-        // TODO: offset from last used buffer binding from front end
-        // XFB buffer is allocated slot starting from last discrete Metal buffer slot.
-        uint32_t bindingPoint               = kMaxShaderBuffers - 1 - bufferIndex;
+        // Keep transform feedback in its reserved range, separate from the
+        // graphics SSBO and atomic-counter slots at the end of the table.
+        static_assert(kTransformFeedbackBindingIndex + kMaxShaderXFBs <=
+                      kUBOArgumentBufferBindingIndex);
+        uint32_t bindingPoint               = kTransformFeedbackBindingIndex + bufferIndex;
         xfbBindingRemapOut->at(bufferIndex) = bindingPoint;
         xfbBindings +=
             "device float* ANGLE_" + bufferName + " [[buffer(" + Str(bindingPoint) + ")]]";

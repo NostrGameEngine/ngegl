@@ -35,7 +35,7 @@ namespace rx
 namespace
 {
 constexpr uint32_t kMetalProgramBinaryVersion =
-    0x4d43503b;  // MCP11: procedural array instance and clipping specialization
+    0x4d43503c;  // Graphics shader storage buffer driver uniforms and bindings
 inline std::map<std::string, std::string> GetDefaultSubstitutionDictionary()
 {
     return {};

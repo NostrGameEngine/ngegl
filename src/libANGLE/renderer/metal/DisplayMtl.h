@@ -143,6 +143,7 @@ class DisplayMtl : public DisplayImpl, public ThreadSafeDisplayMtl
 
     // Check whether either of the specified iOS or Mac GPU family is supported
     bool supportsEitherGPUFamily(uint8_t iOSFamily, uint8_t macFamily) const;
+    bool supportsMetalGLES31() const;
     bool supportsAppleGPUFamily(uint8_t iOSFamily) const;
     bool supportsMacGPUFamily(uint8_t macFamily) const;
     bool supportsDepth24Stencil8PixelFormat() const;

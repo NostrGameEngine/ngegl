@@ -267,6 +267,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
                                  bool forceUpdate,
                                  gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
 
+    angle::Result encodeGraphicsStorageBuffers(const gl::Context *glContext,
+                                               gl::ShaderType stage,
+                                               mtl::RenderCommandEncoder *encoder);
     angle::Result updateUniformBuffers(ContextMtl *context,
                                        mtl::RenderCommandEncoder *cmdEncoder,
                                        const mtl::RenderPipelineDesc &pipelineDesc,
@@ -299,11 +302,10 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::ObjCPtr<id<MTLFunction>> mComputeFunction;
     angle::ObjCPtr<id<MTLComputePipelineState>> mComputePipeline;
 
-    // Translated metal version for transform feedback only vertex shader:
-    // - Metal doesn't allow vertex shader to write to both buffers and to stage output
-    // (gl_Position). Need a special version of vertex shader that only writes to transform feedback
-    // buffers.
+    // Separate translated variants capture with rasterization disabled or enabled.
+    // The combined variant is used only by the supported Metal GLES 3.1 profile.
     mtl::TranslatedShaderInfo mMslXfbOnlyVertexShaderInfo;
+    mtl::TranslatedShaderInfo mMslXfbRasterVertexShaderInfo;
 
     // Compiled native shader object variants:
     // - Vertex shader: One with emulated rasterization discard, one with true rasterization
