@@ -66,7 +66,7 @@ __eglMustCastToProperFunctionPointerType GetProcAddress(Thread *thread, const ch
 
     if (entry == std::end(g_procTable) || strcmp(entry->name, procname) != 0)
     {{
-        return nullptr;
+        return GetNGECompositorProcAddress(procname);
     }}
 
     return entry->func;
@@ -118,6 +118,7 @@ template_map = """/* GENERATED FILE - DO NOT EDIT.
 """
 
 includes_gles = """#include "libANGLE/Thread.h"
+#include "libGLESv2/composer/Composer.h"
 #include "libGLESv2/entry_points_egl_autogen.h"
 #include "libGLESv2/entry_points_egl_ext_autogen.h"
 #include "libGLESv2/entry_points_gles_1_0_autogen.h"

@@ -241,6 +241,7 @@ libangle_includes = [
   "include/EGL/egl.h",
   "include/EGL/eglext.h",
   "include/EGL/eglext_angle.h",
+  "include/EGL/eglext_nge.h",
   "include/EGL/eglplatform.h",
   "include/GLES/gl.h",
   "include/GLES/glplatform.h",
@@ -652,6 +653,10 @@ if (angle_enable_cl) {
 }
 
 libglesv2_entry_point_sources = [
+  "src/libGLESv2/composer/Composer.cpp",
+  "src/libGLESv2/composer/Composer.h",
+  "src/libGLESv2/composer/SGSR1.h",
+  "src/libGLESv2/composer/Shaders.h",
   "src/libGLESv2/egl_context_lock_autogen.h",
   "src/libGLESv2/egl_context_lock_impl.h",
   "src/libGLESv2/egl_ext_stubs.cpp",

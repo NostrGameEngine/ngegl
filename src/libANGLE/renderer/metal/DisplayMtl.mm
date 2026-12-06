@@ -492,6 +492,9 @@ egl::Error ThreadSafeDisplayMtl::makeCurrent(egl::Surface *drawSurface,
 
 void DisplayMtl::generateExtensions(egl::DisplayExtensions *outExtensions) const
 {
+#if TARGET_OS_OSX
+    outExtensions->ngeCompositor = getMaxSupportedESVersion() >= gl::Version(3, 0);
+#endif
     outExtensions->pixelFormatFloat = true;
     outExtensions->glColorspace     = true;
 #if TARGET_OS_OSX || TARGET_OS_MACCATALYST

@@ -531,6 +531,7 @@ ExternalImageSiblingImpl *DisplayVk::createExternalImageSibling(const gl::Contex
 
 void DisplayVk::generateExtensions(egl::DisplayExtensions *outExtensions) const
 {
+    outExtensions->ngeCompositor = getMaxSupportedESVersion() >= gl::Version(3, 0);
     outExtensions->createContextRobustness  = getRenderer()->getNativeExtensions().robustnessAny();
     outExtensions->surfaceOrientation       = true;
     outExtensions->displayTextureShareGroup = true;

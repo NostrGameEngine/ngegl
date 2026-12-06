@@ -10,6 +10,8 @@
 #ifndef INCLUDE_EGL_EGLEXT_ANGLE_
 #define INCLUDE_EGL_EGLEXT_ANGLE_
 
+#include "eglext_nge.h"
+
 // clang-format off
 
 #ifndef EGL_ANGLE_robust_resource_initialization

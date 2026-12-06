@@ -1,0 +1,827 @@
+//
+// Copyright 2026 Nostr Game Engine contributors.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+//
+
+#include "libGLESv2/composer/Composer.h"
+
+#include <EGL/eglext.h>
+
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string_view>
+#include <utility>
+
+#include "anglebase/no_destructor.h"
+#include "libANGLE/Error.h"
+#include "libANGLE/Thread.h"
+#include "libGLESv2/composer/SGSR1.h"
+#include "libGLESv2/composer/Shaders.h"
+#include "libGLESv2/entry_points_egl_autogen.h"
+#include "libGLESv2/entry_points_gles_2_0_autogen.h"
+#include "libGLESv2/entry_points_gles_3_0_autogen.h"
+#include "libGLESv2/global_state.h"
+
+namespace egl
+{
+namespace
+{
+
+constexpr EGLint kStorageFlags =
+    EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE | EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE;
+constexpr EGLint kLayerFlags = EGL_COMPOSITOR_SOURCE_ANTIALIASED_BIT_NGE |
+                               EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE |
+                               EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE;
+
+enum class ImageState
+{
+    Available,
+    Acquired,
+    Released
+};
+
+struct LayerImage
+{
+    GLuint color        = 0;
+    GLuint depth        = 0;
+    EGLint width        = 0;
+    EGLint height       = 0;
+    EGLint storageFlags = 0;
+    ImageState state    = ImageState::Available;
+};
+
+struct Composer
+{
+    EGLDisplay display    = EGL_NO_DISPLAY;
+    EGLSurface surface    = EGL_NO_SURFACE;
+    EGLContext owner      = EGL_NO_CONTEXT;
+    EGLContext worker     = EGL_NO_CONTEXT;
+    EGLint maxTextureSize = 0;
+    bool surfaceHasDepth  = false;
+    bool frameOpen        = false;
+    bool destroyed        = false;
+    std::mutex mutex;
+    std::map<EGLuint64KHR, LayerImage> images;
+
+    // These are only touched with the worker context current.
+    GLuint program            = 0;
+    GLuint vertices           = 0;
+    GLuint samplers[2]        = {};
+    GLint filterLocation      = -1;
+    GLint blendLocation       = -1;
+    GLint depthLocation       = -1;
+    GLint colorRangeLocation  = -1;
+    GLuint scratchFramebuffer = 0;
+    LayerImage scratch;
+};
+
+struct Registry
+{
+    std::mutex mutex;
+    EGLCompositorNGE nextId = 1;
+    std::map<EGLCompositorNGE, std::shared_ptr<Composer>> composers;
+};
+
+Registry &GetRegistry()
+{
+    static angle::base::NoDestructor<Registry> registry;
+    return *registry;
+}
+
+EGLBoolean ReportError(EGLint code, const char *entryPoint, const char *message)
+{
+    GetCurrentThread()->setError(code, entryPoint, nullptr, message);
+    return EGL_FALSE;
+}
+
+std::shared_ptr<Composer> FindComposer(EGLDisplay display, EGLCompositorNGE id)
+{
+    Registry &registry = GetRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    auto item = registry.composers.find(id);
+    return item != registry.composers.end() && item->second->display == display ? item->second
+                                                                                : nullptr;
+}
+
+bool HasOwnerCurrent(const Composer &composer)
+{
+    return !composer.destroyed && EGL_GetCurrentDisplay() == composer.display &&
+           EGL_GetCurrentContext() == composer.owner &&
+           EGL_GetCurrentSurface(EGL_DRAW) == composer.surface &&
+           EGL_GetCurrentSurface(EGL_READ) == composer.surface;
+}
+
+// The private GLES context has its own program, bindings and render state. Both contexts use
+// the same ANGLE backend and share the layer textures and GPU synchronization objects.
+template <typename Operation>
+EGLint WithWorker(const Composer &composer, Operation &&operation)
+{
+    if (!EGL_MakeCurrent(composer.display, composer.surface, composer.surface, composer.worker))
+    {
+        EGLint error = EGL_GetError();
+        EGL_MakeCurrent(composer.display, composer.surface, composer.surface, composer.owner);
+        return error;
+    }
+    EGLint error = operation();
+    if (!EGL_MakeCurrent(composer.display, composer.surface, composer.surface, composer.owner))
+    {
+        return EGL_GetError();
+    }
+    return error;
+}
+
+void DeleteImage(LayerImage &image)
+{
+    const GLuint textures[] = {image.color, image.depth};
+    GL_DeleteTextures(2, textures);
+    image = {};
+}
+
+EGLint AllocateImage(LayerImage &image, EGLint width, EGLint height, EGLint flags)
+{
+    LayerImage replacement;
+    replacement.width        = width;
+    replacement.height       = height;
+    replacement.storageFlags = flags;
+    const bool depth         = (flags & EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE) != 0;
+    GLuint textures[2]       = {};
+    GL_GenTextures(depth ? 2 : 1, textures);
+    replacement.color = textures[0];
+    replacement.depth = textures[1];
+
+    GL_ActiveTexture(GL_TEXTURE0);
+    GL_BindTexture(GL_TEXTURE_2D, replacement.color);
+    GL_TexStorage2D(GL_TEXTURE_2D, 1,
+                    (flags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE) != 0 ? GL_RGBA16F : GL_RGBA8,
+                    width, height);
+    if (depth)
+    {
+        GL_BindTexture(GL_TEXTURE_2D, replacement.depth);
+        GL_TexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT24, width, height);
+    }
+    GLuint framebuffer = 0;
+    GL_GenFramebuffers(1, &framebuffer);
+    GL_BindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, replacement.color,
+                            0);
+    if (depth)
+    {
+        GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D,
+                                replacement.depth, 0);
+    }
+    const GLenum completeness = GL_CheckFramebufferStatus(GL_FRAMEBUFFER);
+    GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    GL_DeleteFramebuffers(1, &framebuffer);
+    GL_BindTexture(GL_TEXTURE_2D, 0);
+
+    const GLenum error = GL_GetError();
+    if (error != GL_NO_ERROR || completeness != GL_FRAMEBUFFER_COMPLETE)
+    {
+        DeleteImage(replacement);
+        return error == GL_OUT_OF_MEMORY ? EGL_BAD_ALLOC : EGL_BAD_MATCH;
+    }
+    DeleteImage(image);
+    image = replacement;
+    return EGL_SUCCESS;
+}
+
+GLuint CompileShader(GLenum type, GLsizei count, const char *const *source)
+{
+    GLuint shader = GL_CreateShader(type);
+    if (shader == 0)
+    {
+        return 0;
+    }
+    GL_ShaderSource(shader, count, source, nullptr);
+    GL_CompileShader(shader);
+
+    GLint compiled = 0;
+    GL_GetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled == 0)
+    {
+        GL_DeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+EGLint InitializeRenderer(Composer &composer)
+{
+    if (composer.program != 0)
+    {
+        return EGL_SUCCESS;
+    }
+    const char *vertexSource      = egl::composer::kVertexShader;
+    const char *fragmentSources[] = {egl::composer::kFragmentPreamble, egl::composer::kSgsr1Kernel,
+                                     egl::composer::kFragmentBody};
+    GLuint vertex                 = CompileShader(GL_VERTEX_SHADER, 1, &vertexSource);
+    GLuint fragment               = CompileShader(GL_FRAGMENT_SHADER, 3, fragmentSources);
+    GLuint program                = 0;
+    GLint linked                  = 0;
+    if (vertex != 0 && fragment != 0)
+    {
+        program = GL_CreateProgram();
+        if (program != 0)
+        {
+            GL_AttachShader(program, vertex);
+            GL_AttachShader(program, fragment);
+            GL_LinkProgram(program);
+            GL_GetProgramiv(program, GL_LINK_STATUS, &linked);
+        }
+    }
+    GL_DeleteShader(vertex);
+    GL_DeleteShader(fragment);
+    if (linked == 0)
+    {
+        GL_DeleteProgram(program);
+        return EGL_BAD_ALLOC;
+    }
+
+    GL_GenVertexArrays(1, &composer.vertices);
+    GL_GenSamplers(2, composer.samplers);
+    GL_GenFramebuffers(1, &composer.scratchFramebuffer);
+    for (GLuint sampler : composer.samplers)
+    {
+        GL_SamplerParameteri(sampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        GL_SamplerParameteri(sampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    GL_SamplerParameteri(composer.samplers[0], GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    GL_SamplerParameteri(composer.samplers[0], GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    GL_SamplerParameteri(composer.samplers[1], GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    GL_SamplerParameteri(composer.samplers[1], GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    GL_UseProgram(program);
+    GL_Uniform1i(GL_GetUniformLocation(program, "colorTex"), 0);
+    GL_Uniform1i(GL_GetUniformLocation(program, "depthTex"), 1);
+    composer.filterLocation     = GL_GetUniformLocation(program, "filterMode");
+    composer.blendLocation      = GL_GetUniformLocation(program, "blendMode");
+    composer.depthLocation      = GL_GetUniformLocation(program, "useDepth");
+    composer.colorRangeLocation = GL_GetUniformLocation(program, "colorRange");
+
+    if (GL_GetError() != GL_NO_ERROR)
+    {
+        GL_DeleteFramebuffers(1, &composer.scratchFramebuffer);
+        GL_DeleteSamplers(2, composer.samplers);
+        GL_DeleteVertexArrays(1, &composer.vertices);
+        GL_UseProgram(0);
+        GL_DeleteProgram(program);
+        return EGL_BAD_ALLOC;
+    }
+    composer.program = program;
+    return EGL_SUCCESS;
+}
+
+EGLint DrawLayers(Composer &composer,
+                  const EGLCompositorLayerNGE *layers,
+                  EGLint count,
+                  EGLint outputWidth,
+                  EGLint outputHeight)
+{
+    EGLint error = InitializeRenderer(composer);
+    if (error != EGL_SUCCESS)
+    {
+        return error;
+    }
+    GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    GL_BindVertexArray(composer.vertices);
+    GL_BindSampler(0, composer.samplers[0]);
+    GL_BindSampler(1, composer.samplers[1]);
+    GL_DepthMask(GL_TRUE);
+    const GLfloat black[] = {0, 0, 0, 0};
+    GL_ClearBufferfv(GL_COLOR, 0, black);
+    if (composer.surfaceHasDepth)
+    {
+        const GLfloat farDepth = 1;
+        GL_ClearBufferfv(GL_DEPTH, 0, &farDepth);
+    }
+    GL_BlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+    for (EGLint i = 0; i < count; ++i)
+    {
+        const EGLCompositorLayerNGE &layer = layers[i];
+        const LayerImage &image            = composer.images.at(layer.layer);
+        const auto x0 = static_cast<EGLint>(std::lround(layer.x * outputWidth));
+        const auto y0 = static_cast<EGLint>(std::lround(layer.y * outputHeight));
+        const auto x1 = static_cast<EGLint>(std::lround((layer.x + layer.width) * outputWidth));
+        const auto y1 = static_cast<EGLint>(std::lround((layer.y + layer.height) * outputHeight));
+        const EGLint width  = x1 - x0;
+        const EGLint height = y1 - y0;
+        if (width <= 0 || height <= 0)
+        {
+            continue;
+        }
+        // Quality also uses the spatial path until a temporal provider is available.
+        const bool filtering = layer.filter != EGL_COMPOSITOR_FILTER_LINEAR_NGE;
+        const bool upscale   = filtering && image.width <= width && image.height <= height &&
+                               (image.width != width || image.height != height);
+        const bool needsAA =
+            filtering && (layer.flags & EGL_COMPOSITOR_SOURCE_ANTIALIASED_BIT_NGE) == 0;
+        GLuint color = image.color;
+        if (upscale && needsAA)
+        {
+            const EGLint scratchFormat =
+                image.storageFlags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
+            if (composer.scratch.width != image.width || composer.scratch.height != image.height ||
+                composer.scratch.storageFlags != scratchFormat)
+            {
+                error = AllocateImage(composer.scratch, image.width, image.height, scratchFormat);
+                if (error != EGL_SUCCESS)
+                {
+                    return error;
+                }
+            }
+            GL_BindFramebuffer(GL_FRAMEBUFFER, composer.scratchFramebuffer);
+            GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                    composer.scratch.color, 0);
+            GL_Disable(GL_BLEND);
+            GL_Disable(GL_DEPTH_TEST);
+            GL_Viewport(0, 0, image.width, image.height);
+            GL_Uniform1i(composer.filterLocation, 2);
+            GL_Uniform1i(composer.blendLocation, EGL_COMPOSITOR_BLEND_PREMULTIPLIED_NGE);
+            GL_Uniform1i(composer.depthLocation, 0);
+            GL_ActiveTexture(GL_TEXTURE1);
+            GL_BindTexture(GL_TEXTURE_2D, image.color);
+            GL_ActiveTexture(GL_TEXTURE0);
+            GL_BindTexture(GL_TEXTURE_2D, image.color);
+            GL_DrawArrays(GL_TRIANGLES, 0, 3);
+            GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+            color = composer.scratch.color;
+        }
+
+        const bool depthTest  = (layer.flags & EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE) != 0;
+        const bool depthWrite = (layer.flags & EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE) != 0;
+        const bool useDepth   = depthTest || depthWrite;
+        if (useDepth)
+        {
+            GL_Enable(GL_DEPTH_TEST);
+            GL_DepthFunc(depthTest ? GL_LEQUAL : GL_ALWAYS);
+        }
+        else
+        {
+            GL_Disable(GL_DEPTH_TEST);
+        }
+        GL_DepthMask(depthWrite ? GL_TRUE : GL_FALSE);
+        if (layer.blend == EGL_COMPOSITOR_BLEND_OPAQUE_NGE)
+        {
+            GL_Disable(GL_BLEND);
+        }
+        else
+        {
+            GL_Enable(GL_BLEND);
+        }
+
+        GL_Viewport(x0, y0, width, height);
+        GL_Uniform1i(composer.filterLocation, upscale ? 1 : (needsAA ? 2 : 0));
+        GL_Uniform1i(composer.blendLocation, layer.blend);
+        GL_Uniform1i(composer.depthLocation, useDepth);
+        GL_Uniform1f(composer.colorRangeLocation, layer.colorRange > 0 ? layer.colorRange : 1);
+        GL_ActiveTexture(GL_TEXTURE1);
+        GL_BindTexture(GL_TEXTURE_2D, useDepth ? image.depth : color);
+        GL_ActiveTexture(GL_TEXTURE0);
+        GL_BindTexture(GL_TEXTURE_2D, color);
+        GL_DrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    GL_BindTexture(GL_TEXTURE_2D, 0);
+    GL_ActiveTexture(GL_TEXTURE1);
+    GL_BindTexture(GL_TEXTURE_2D, 0);
+    if (GL_GetError() != GL_NO_ERROR)
+    {
+        return EGL_BAD_ALLOC;
+    }
+    return EGL_SUCCESS;
+}
+
+EGLCompositorNGE EGLAPIENTRY CreateCompositor(EGLDisplay display,
+                                              EGLSurface surface,
+                                              EGLConfig config)
+{
+    constexpr char kEntryPoint[] = "eglCreateCompositorNGE";
+    if (display == EGL_NO_DISPLAY || EGL_GetCurrentDisplay() != display)
+    {
+        return ReportError(EGL_BAD_DISPLAY, kEntryPoint, "The display must be current");
+    }
+    if (surface == EGL_NO_SURFACE || EGL_GetCurrentSurface(EGL_DRAW) != surface ||
+        EGL_GetCurrentSurface(EGL_READ) != surface)
+    {
+        return ReportError(EGL_BAD_SURFACE, kEntryPoint,
+                           "Bind the presentation surface for drawing and reading");
+    }
+    const char *extensions = EGL_QueryString(display, EGL_EXTENSIONS);
+    EGLContext owner       = EGL_GetCurrentContext();
+    EGLint version         = 0;
+    EGLint surfaceConfig   = 0;
+    EGLint requestedConfig = 0;
+    EGLint depthBits       = 0;
+    if (!extensions ||
+        std::string_view(extensions).find("EGL_NGE_compositor") == std::string_view::npos ||
+        EGL_QueryAPI() != EGL_OPENGL_ES_API)
+    {
+        return ReportError(EGL_BAD_MATCH, kEntryPoint,
+                           "The display must support the compositor and use GLES");
+    }
+    if (!EGL_QueryContext(display, owner, EGL_CONTEXT_CLIENT_VERSION, &version) ||
+        !EGL_QuerySurface(display, surface, EGL_CONFIG_ID, &surfaceConfig) ||
+        !EGL_GetConfigAttrib(display, config, EGL_CONFIG_ID, &requestedConfig) ||
+        !EGL_GetConfigAttrib(display, config, EGL_DEPTH_SIZE, &depthBits))
+    {
+        return 0;
+    }
+    if (version < 3 || surfaceConfig != requestedConfig)
+    {
+        return ReportError(EGL_BAD_MATCH, kEntryPoint,
+                           "The compositor requires GLES 3 and the surface's EGLConfig");
+    }
+
+    const EGLint attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    EGLContext worker         = EGL_CreateContext(display, config, owner, attributes);
+    if (worker == EGL_NO_CONTEXT)
+    {
+        return 0;
+    }
+    auto composer             = std::make_shared<Composer>();
+    composer->display         = display;
+    composer->surface         = surface;
+    composer->owner           = owner;
+    composer->worker          = worker;
+    composer->surfaceHasDepth = depthBits > 0;
+    GL_GetIntegerv(GL_MAX_TEXTURE_SIZE, &composer->maxTextureSize);
+
+    Registry &registry  = GetRegistry();
+    EGLCompositorNGE id = 0;
+    {
+        std::lock_guard<std::mutex> lock(registry.mutex);
+        bool hasComposer = false;
+        for (const auto &item : registry.composers)
+        {
+            hasComposer |= item.second->display == display && item.second->surface == surface;
+        }
+        if (!hasComposer && registry.nextId != 0)
+        {
+            id = registry.nextId++;
+            registry.composers.emplace(id, std::move(composer));
+        }
+    }
+    if (id == 0)
+    {
+        EGL_DestroyContext(display, worker);
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint, "Only one compositor can own a surface");
+    }
+    GetCurrentThread()->setSuccess();
+    return id;
+}
+
+EGLBoolean EGLAPIENTRY DestroyCompositor(EGLDisplay display, EGLCompositorNGE id)
+{
+    constexpr char kEntryPoint[] = "eglDestroyCompositorNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown compositor");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer))
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "The owner context and surface must be current");
+    }
+    for (auto &item : composer->images)
+    {
+        DeleteImage(item.second);
+    }
+    DeleteImage(composer->scratch);
+    if (composer->program)
+    {
+        GL_DeleteProgram(composer->program);
+    }
+    if (!EGL_DestroyContext(display, composer->worker))
+    {
+        return EGL_FALSE;
+    }
+    composer->destroyed = true;
+    Registry &registry  = GetRegistry();
+    std::lock_guard<std::mutex> registryLock(registry.mutex);
+    registry.composers.erase(id);
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY BeginFrame(EGLDisplay display, EGLCompositorNGE id)
+{
+    constexpr char kEntryPoint[] = "eglBeginCompositorFrameNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown compositor");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || composer->frameOpen)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "Bind the owner context and finish the previous frame");
+    }
+    composer->frameOpen = true;
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
+                                    EGLCompositorNGE id,
+                                    EGLuint64KHR layer,
+                                    EGLint width,
+                                    EGLint height,
+                                    EGLint flags,
+                                    EGLCompositorLayerImageNGE *result)
+{
+    constexpr char kEntryPoint[] = "eglAcquireCompositorLayerNGE";
+    auto composer                = FindComposer(display, id);
+    const bool matchSurface      = width == 0 && height == 0;
+    if (!composer || !result || layer == 0 || (!matchSurface && (width < 1 || height < 1)) ||
+        (flags & ~kStorageFlags))
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Invalid layer or storage description");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || !composer->frameOpen)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "An open frame and current owner are required");
+    }
+    if (matchSurface && (!EGL_QuerySurface(display, composer->surface, EGL_WIDTH, &width) ||
+                         !EGL_QuerySurface(display, composer->surface, EGL_HEIGHT, &height)))
+    {
+        return EGL_FALSE;
+    }
+    if (width <= 0 || height <= 0)
+    {
+        return ReportError(EGL_BAD_SURFACE, kEntryPoint,
+                           "The surface currently has no drawable size");
+    }
+    if (width > composer->maxTextureSize || height > composer->maxTextureSize)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "The layer exceeds GL_MAX_TEXTURE_SIZE");
+    }
+    LayerImage &image = composer->images[layer];
+    if (image.state != ImageState::Available)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "A layer may only be acquired once per frame");
+    }
+    if (image.width != width || image.height != height || image.storageFlags != flags)
+    {
+        EGLint error =
+            WithWorker(*composer, [&] { return AllocateImage(image, width, height, flags); });
+        if (error != EGL_SUCCESS)
+        {
+            if (image.color == 0)
+            {
+                composer->images.erase(layer);
+            }
+            return ReportError(error, kEntryPoint, "Unable to allocate the requested layer");
+        }
+    }
+    image.state = ImageState::Acquired;
+    *result     = {image.color, image.depth, image.width, image.height};
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY ReleaseLayer(EGLDisplay display, EGLCompositorNGE id, EGLuint64KHR layer)
+{
+    constexpr char kEntryPoint[] = "eglReleaseCompositorLayerNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown compositor");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    auto item = composer->images.find(layer);
+    if (!HasOwnerCurrent(*composer) || !composer->frameOpen || item == composer->images.end() ||
+        item->second.state != ImageState::Acquired)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "Release an acquired layer in its owner frame");
+    }
+    item->second.state = ImageState::Released;
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY DestroyLayer(EGLDisplay display, EGLCompositorNGE id, EGLuint64KHR layer)
+{
+    constexpr char kEntryPoint[] = "eglDestroyCompositorLayerNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown compositor");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || composer->frameOpen)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint, "Destroy layers between frames");
+    }
+    auto item = composer->images.find(layer);
+    if (item == composer->images.end())
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown layer");
+    }
+    DeleteImage(item->second);
+    composer->images.erase(item);
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY CancelFrame(EGLDisplay display, EGLCompositorNGE id)
+{
+    constexpr char kEntryPoint[] = "eglCancelCompositorFrameNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer)
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Unknown compositor");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || !composer->frameOpen)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "An open frame and current owner are required");
+    }
+    composer->frameOpen = false;
+    for (auto &item : composer->images)
+    {
+        item.second.state = ImageState::Available;
+    }
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
+                                EGLCompositorNGE id,
+                                const EGLCompositorLayerNGE *layers,
+                                EGLint count)
+{
+    constexpr char kEntryPoint[] = "eglEndCompositorFrameNGE";
+    auto composer                = FindComposer(display, id);
+    if (!composer || count < 0 || (count > 0 && !layers))
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Invalid compositor or layer list");
+    }
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || !composer->frameOpen)
+    {
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                           "An open frame and current owner are required");
+    }
+    for (const auto &item : composer->images)
+    {
+        if (item.second.state == ImageState::Acquired)
+        {
+            return ReportError(EGL_BAD_ACCESS, kEntryPoint,
+                               "Release all acquired layers before presenting");
+        }
+    }
+    if (static_cast<size_t>(count) > composer->images.size())
+    {
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Invalid layer count");
+    }
+    std::set<EGLuint64KHR> selected;
+    for (EGLint i = 0; i < count; ++i)
+    {
+        const EGLCompositorLayerNGE &layer = layers[i];
+        auto image                         = composer->images.find(layer.layer);
+        if (image == composer->images.end() || image->second.state != ImageState::Released ||
+            !selected.insert(layer.layer).second || !std::isfinite(layer.x) ||
+            !std::isfinite(layer.y) || !std::isfinite(layer.width) ||
+            !std::isfinite(layer.height) || layer.x < 0 || layer.y < 0 || layer.width <= 0 ||
+            layer.height <= 0 || layer.x + layer.width > 1 || layer.y + layer.height > 1 ||
+            (layer.flags & ~kLayerFlags) != 0 || layer.filter < EGL_COMPOSITOR_FILTER_LINEAR_NGE ||
+            layer.filter > EGL_COMPOSITOR_FILTER_QUALITY_NGE ||
+            layer.blend < EGL_COMPOSITOR_BLEND_OPAQUE_NGE ||
+            layer.blend > EGL_COMPOSITOR_BLEND_STRAIGHT_NGE || !std::isfinite(layer.colorRange) ||
+            layer.colorRange < 0)
+        {
+            return ReportError(EGL_BAD_PARAMETER, kEntryPoint,
+                               "Invalid or duplicated submitted layer");
+        }
+        if ((layer.flags &
+             (EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE | EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE)) &&
+            (!composer->surfaceHasDepth || image->second.depth == 0))
+        {
+            return ReportError(EGL_BAD_MATCH, kEntryPoint,
+                               "Depth composition requires depth on the layer and surface");
+        }
+    }
+
+    EGLint width  = 0;
+    EGLint height = 0;
+    if (!EGL_QuerySurface(display, composer->surface, EGL_WIDTH, &width) ||
+        !EGL_QuerySurface(display, composer->surface, EGL_HEIGHT, &height))
+    {
+        return EGL_FALSE;
+    }
+
+    // Only the GPU waits for the application's writes and for the compositor's reads.
+    GLsync renderFinished      = GL_FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    GLsync compositionFinished = nullptr;
+    EGLint error               = EGL_BAD_ALLOC;
+    if (renderFinished)
+    {
+        GL_Flush();
+        error = WithWorker(*composer, [&] {
+            GL_WaitSync(renderFinished, 0, GL_TIMEOUT_IGNORED);
+            EGLint drawError = EGL_SUCCESS;
+            if (width > 0 && height > 0)
+            {
+                drawError = DrawLayers(*composer, layers, count, width, height);
+            }
+            compositionFinished = GL_FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            if (!compositionFinished)
+            {
+                // In the rare allocation failure, retire the reads before returning the textures.
+                GL_Finish();
+                return EGL_BAD_ALLOC;
+            }
+            GL_Flush();
+            if (drawError == EGL_SUCCESS && width > 0 && height > 0 &&
+                !EGL_SwapBuffers(display, composer->surface))
+            {
+                return EGL_GetError();
+            }
+            return drawError;
+        });
+        if (HasOwnerCurrent(*composer))
+        {
+            if (compositionFinished)
+            {
+                GL_WaitSync(compositionFinished, 0, GL_TIMEOUT_IGNORED);
+                GL_DeleteSync(compositionFinished);
+            }
+            GL_DeleteSync(renderFinished);
+        }
+    }
+    composer->frameOpen = false;
+    for (auto &item : composer->images)
+    {
+        item.second.state = ImageState::Available;
+    }
+    if (error != EGL_SUCCESS)
+    {
+        return ReportError(error, kEntryPoint, "Composition or presentation failed");
+    }
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+}  // namespace
+
+__eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char *name)
+{
+    struct Entry
+    {
+        const char *name;
+        __eglMustCastToProperFunctionPointerType function;
+    };
+#define NGE_PROC(Name, Function)                                                   \
+    {                                                                              \
+        Name, reinterpret_cast<__eglMustCastToProperFunctionPointerType>(Function) \
+    }
+    static const Entry entries[] = {
+        NGE_PROC("eglCreateCompositorNGE", CreateCompositor),
+        NGE_PROC("eglDestroyCompositorNGE", DestroyCompositor),
+        NGE_PROC("eglBeginCompositorFrameNGE", BeginFrame),
+        NGE_PROC("eglAcquireCompositorLayerNGE", AcquireLayer),
+        NGE_PROC("eglReleaseCompositorLayerNGE", ReleaseLayer),
+        NGE_PROC("eglDestroyCompositorLayerNGE", DestroyLayer),
+        NGE_PROC("eglEndCompositorFrameNGE", EndFrame),
+        NGE_PROC("eglCancelCompositorFrameNGE", CancelFrame),
+    };
+#undef NGE_PROC
+    for (const Entry &entry : entries)
+    {
+        if (std::strcmp(entry.name, name) == 0)
+        {
+            return entry.function;
+        }
+    }
+    return nullptr;
+}
+
+void ForgetNGECompositors(EGLDisplay display)
+{
+    Registry &registry = GetRegistry();
+    std::lock_guard<std::mutex> lock(registry.mutex);
+    for (auto it = registry.composers.begin(); it != registry.composers.end();)
+    {
+        if (it->second->display == display)
+        {
+            it = registry.composers.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+
+}  // namespace egl

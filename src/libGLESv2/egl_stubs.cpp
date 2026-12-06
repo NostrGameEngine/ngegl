@@ -17,6 +17,7 @@
 #include "libANGLE/Thread.h"
 #include "libANGLE/queryutils.h"
 #include "libANGLE/validationEGL.h"
+#include "libGLESv2/composer/Composer.h"
 #include "libGLESv2/global_state.h"
 
 namespace egl
@@ -684,6 +685,7 @@ EGLBoolean Terminate(Thread *thread, Display *display)
 
     ANGLE_EGL_TRY_RETURN(thread, display->terminate(thread, Display::TerminateReason::Api),
                          "eglTerminate", display, EGL_FALSE);
+    ForgetNGECompositors(static_cast<EGLDisplay>(display));
 
     thread->setSuccess();
     return EGL_TRUE;
