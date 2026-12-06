@@ -6,6 +6,7 @@
 #define COMPILER_TRANSLATOR_MSL_STORAGEBUFFER_H_
 
 #include "common/metal_shader_bindings.h"
+#include "common/SoftwareRayQuerySceneABI.h"
 #include "compiler/translator/IntermNode.h"
 #include "compiler/translator/msl/Layout.h"
 
@@ -24,8 +25,22 @@ constexpr size_t kMetalGraphicsStorageSizeSlots = angle::metal::kGraphicsStorage
 // Compute does not use vertex attributes or transform feedback. Keep the driver
 // and default uniform slots fixed so program stages retain their existing ABI.
 constexpr size_t kMetalComputeUniformBuffers                            = 12;
-constexpr size_t kMetalComputeUniformSlots[kMetalComputeUniformBuffers] = {8,  9,  10, 11, 12, 13,
-                                                                           14, 15, 16, 18, 20, 21};
+constexpr size_t kMetalComputeUniformSlots[kMetalComputeUniformBuffers] = {
+    8, 9, 10, 11, 12, 13, 14, 15, 16, angle::metal::kComputeUniformBufferExtraBinding, 20, 21};
+constexpr bool ComputeUniformSlotsAreValid()
+{
+    for (size_t i = 0; i < kMetalComputeUniformBuffers; ++i)
+    {
+        if (kMetalComputeUniformSlots[i] >= angle::metal::kBufferArgumentCount ||
+            kMetalComputeUniformSlots[i] == angle::metal::kRayQueryArgumentBufferBinding)
+            return false;
+        for (size_t j = 0; j < i; ++j)
+            if (kMetalComputeUniformSlots[i] == kMetalComputeUniformSlots[j])
+                return false;
+    }
+    return true;
+}
+static_assert(ComputeUniformSlotsAreValid(), "Compute UBO slots must be unique and avoid ray queries");
 
 enum class StorageBufferKind
 {
@@ -45,11 +60,17 @@ struct StorageBufferInfo
     size_t descriptorCount = 1;
     bool descriptorArray   = false;
     size_t uniformIndex    = 0;
+    // Private ray-query resources are fields in the scene argument buffer,
+    // rather than ordinary stage buffer arguments.
+    bool softwareScene     = false;
+    bool sceneMetadata     = false;
 };
 
 inline size_t StorageBufferSlot(const StorageBufferInfo &info, size_t element)
 {
-    return info.kind == StorageBufferKind::Uniform
+    return info.softwareScene
+               ? info.index + element * angle::software_ray::kScenePartCount
+           : info.kind == StorageBufferKind::Uniform
                ? kMetalComputeUniformSlots[info.uniformIndex + element]
                : info.index + element;
 }

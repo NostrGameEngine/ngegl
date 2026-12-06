@@ -1515,6 +1515,7 @@ void Renderer::ensureCapsInitialized() const
     // Limits for texture and buffer allocations
     mNativeLimitations.maxBufferBytes  = static_cast<size_t>(mMaxMemoryAllocationSize);
     mNativeLimitations.maxTextureBytes = static_cast<size_t>(mMaxMemoryAllocationSize);
+    mNativeLimitations.rayQueryRequiresGLES31 = !supportsNativeRayQuery();
 
     // Ask the front-end to handle robust-init when copying between mips of the same texture via
     // glCopyTexImage2D.

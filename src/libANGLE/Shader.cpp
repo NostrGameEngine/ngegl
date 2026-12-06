@@ -1027,6 +1027,9 @@ void Shader::setShaderKey(const Context *context,
     // Include the shader program version hash.
     hasher.Update(angle::GetANGLEShaderProgramVersion(),
                   angle::GetANGLEShaderProgramVersionHashSize());
+    // Compiler reflection and serialized shader state are versioned separately
+    // from the source revision; do not reuse stale cache entries across them.
+    angle::UpdateHashWithValue(hasher, angle::GetANGLESHVersion());
 
     angle::UpdateHashWithValue(hasher, Compiler::SelectShaderSpec(context->getState()));
     // If using passthrough shaders, use SH_NULL_OUTPUT as key just to differentiate between them

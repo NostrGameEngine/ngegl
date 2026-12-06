@@ -40,7 +40,7 @@ class BuildBuffers
         VkBufferCreateInfo info = {};
         info.sType              = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size               = size;
-        info.usage              = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        info.usage              = usage;
         info.sharingMode        = VK_SHARING_MODE_EXCLUSIVE;
         return (*out)->init(mContext, info, memory);
     }
@@ -59,7 +59,7 @@ class BuildBuffers
         auto &src                  = vk::GetImpl(source)->getBuffer();
         ASSERT(alignedOffset + copyBytes <= src.getSize());
         ANGLE_TRY(allocate(copyBytes,
-                           VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                           VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
                                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, out));
         vk::CommandResources resources;
@@ -77,6 +77,38 @@ class BuildBuffers
     ContextVk *mContext;
     std::vector<std::unique_ptr<vk::BufferHelper>> mBuffers;
 };
+
+angle::Result CheckSoftwareBuildStatus(const gl::Context *glContext,
+                                       angle::EntryPoint entryPoint,
+                                       vk::BufferHelper *nodes)
+{
+    auto *context = vk::GetImpl(glContext);
+    BuildBuffers buffers(context);
+    vk::BufferHelper *readback;
+    ANGLE_TRY(buffers.allocate(sizeof(float), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, &readback));
+    vk::CommandResources resources;
+    resources.onBufferTransferRead(nodes);
+    resources.onBufferTransferWrite(readback);
+    vk::OutsideRenderPassCommandBuffer *commands;
+    ANGLE_TRY(context->getOutsideRenderPassCommandBuffer(resources, &commands));
+    const VkBufferCopy copy = {nodes->getOffset() + software_bvh::kRootStatusOffset,
+                               readback->getOffset(), sizeof(float)};
+    commands->copyBuffer(nodes->getBuffer(), readback->getBuffer(), 1, &copy);
+    ANGLE_TRY(readback->waitForIdle(context, nullptr, QueueSubmitReason::DeviceLocalBufferMap));
+    uint8_t *mapped;
+    ANGLE_TRY(readback->map(context, &mapped));
+    ANGLE_TRY(readback->invalidate(context->getRenderer()));
+    float status;
+    memcpy(&status, mapped, sizeof(status));
+    if (!(status >= 0.0f))
+    {
+        glContext->getMutableErrorSetForValidation()->validationError(
+            entryPoint, GL_INVALID_OPERATION, "Software BVH construction failed");
+        return angle::Result::Stop;
+    }
+    return angle::Result::Continue;
+}
 }  // namespace
 
 SoftwareAccelerationStructureGenerationVk::~SoftwareAccelerationStructureGenerationVk()
@@ -116,6 +148,7 @@ SoftwareBvhTopGenerationVk::~SoftwareBvhTopGenerationVk()
 {
     world.release(mRenderer);
     instanceInput.release(mRenderer);
+    shaderMetadata.release(mRenderer);
 }
 
 void SoftwareBvhTopGenerationVk::addReadResources(vk::CommandResources *resources,
@@ -124,6 +157,47 @@ void SoftwareBvhTopGenerationVk::addReadResources(vk::CommandResources *resource
 {
     resources->onBufferReadAccess(access, stage, &world);
     arena->addReadResources(resources, access, stage);
+    resources->onBufferReadAccess(access, stage, &shaderMetadata);
+}
+
+void SoftwareBvhTopGenerationVk::useForShaderRead(ContextVk *context,
+                                                    vk::CommandBufferHelperCommon *commands,
+                                                    const gl::ShaderBitSet &stages)
+{
+    for (gl::ShaderType stage : stages)
+    {
+        const auto vkStage = vk::GetPipelineStage(stage);
+        commands->bufferRead(context, VK_ACCESS_SHADER_READ_BIT, vkStage, &world);
+        commands->bufferRead(context, VK_ACCESS_SHADER_READ_BIT, vkStage, &arena->nodes);
+        commands->bufferRead(context, VK_ACCESS_SHADER_READ_BIT, vkStage, &arena->geometry);
+        commands->bufferRead(context, VK_ACCESS_SHADER_READ_BIT, vkStage, &arena->indices);
+        commands->bufferRead(context, VK_ACCESS_SHADER_READ_BIT, vkStage, &shaderMetadata);
+    }
+}
+
+std::array<VkDescriptorBufferInfo, 4> SoftwareBvhTopGenerationVk::getShaderBuffers() const
+{
+    ASSERT(arena && world.valid() && arena->nodes.valid() && arena->geometry.valid() && arena->indices.valid());
+    return {{{world.getBuffer().getHandle(), world.getOffset(),
+              layout.boundsBytes + uint64_t(layout.primitiveCount) * 144},
+             {arena->nodes.getBuffer().getHandle(), arena->nodes.getOffset(), arena->nodeBytes},
+             {arena->geometry.getBuffer().getHandle(), arena->geometry.getOffset(), arena->geometryBytes},
+             {arena->indices.getBuffer().getHandle(), arena->indices.getOffset(),
+              std::max(VkDeviceSize{4}, arena->indexBytes)}}};
+}
+
+std::array<VkDescriptorBufferInfo, 5> SoftwareBvhTopGenerationVk::getShaderDescriptors() const
+{
+    ASSERT(shaderMetadata.valid());
+    const auto buffers = getShaderBuffers();
+    return {{buffers[0], buffers[1], buffers[2], buffers[3],
+             {shaderMetadata.getBuffer().getHandle(), shaderMetadata.getOffset(),
+              sizeof(uint32_t) * 4}}};
+}
+
+std::array<uint32_t, 4> SoftwareBvhTopGenerationVk::getShaderMetadata() const
+{
+    return {layout.leafBase, layout.primitiveCount, recordOffsetWords, 0};
 }
 
 AccelerationStructureGenerationVk::~AccelerationStructureGenerationVk()
@@ -200,7 +274,8 @@ angle::Result AccelerationStructureVk::build(
     VkDeviceSize alignment = renderer->getAccelerationStructureProperties()
                                  .minAccelerationStructureScratchOffsetAlignment;
     ANGLE_TRY(transient.allocate(sizes.buildScratchSize + alignment - 1,
-                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &scratch));
     VkDeviceAddress scratchAddress = scratch->getDeviceAddress(context) + scratch->getOffset();
     info.scratchData.deviceAddress = (scratchAddress + alignment - 1) & ~(alignment - 1);
@@ -243,6 +318,8 @@ angle::Result AccelerationStructureVk::stageSoftwareTriangles(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareTriangles(context, triangles, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTriangleAccelerationStructure,
+                                      &candidate->nodes));
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -253,6 +330,8 @@ angle::Result AccelerationStructureVk::stageSoftwareAabbs(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareAabbs(context, aabbs, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildAabbAccelerationStructure,
+                                      &candidate->nodes));
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -278,6 +357,8 @@ angle::Result AccelerationStructureVk::stageSoftwareTopLevel(
     }
     std::shared_ptr<SoftwareBvhTopGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareTopLevel(context, resolved, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
+                                      &candidate->world));
     mStagedSoftwareTop = std::move(candidate);
     mStagedSoftwareBottom.reset();
     return angle::Result::Continue;
@@ -457,11 +538,22 @@ angle::Result AccelerationStructureVk::buildSoftwareTopLevel(
     info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     ANGLE_TRY(candidate->world.init(context, info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
     candidate->recordOffsetWords = candidate->layout.nodeCount * 2;
+    // Metadata is owned by the same immutable generation and can be read by
+    // all shader stages, without per-draw push-constant state or host readback.
+    info.size = sizeof(uint32_t) * 4;
+    info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    ANGLE_TRY(candidate->shaderMetadata.init(context, info, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
+    uint8_t *metadataMapped;
+    ANGLE_TRY(candidate->shaderMetadata.map(context, &metadataMapped));
+    const auto metadata = candidate->getShaderMetadata();
+    ANGLE_UNSAFE_TODO(memcpy(metadataMapped, metadata.data(), sizeof(metadata)));
+    ANGLE_TRY(candidate->shaderMetadata.flush(renderer));
     ANGLE_TRY(context->getUtils().buildSoftwareBvhInstances(
         context, &candidate->arena->nodes, &candidate->instanceInput, &candidate->world,
         static_cast<uint32_t>(candidate->arena->nodeBytes / 32), count,
         candidate->layout.leafCount));
-    // This is only a candidate: root status and shader integration are pending.
+    // The caller validates the GPU-produced root before publishing.
     *out = std::move(candidate);
     return angle::Result::Continue;
 }
@@ -500,22 +592,41 @@ angle::Result AccelerationStructureVk::buildSoftwareBottomLevel(
         const VkDeviceSize alignedOffset = offset & ~VkDeviceSize(3);
         const VkDeviceSize prefix = offset - alignedOffset;
         ANGLE_VK_CHECK(context, bytes <= UINT64_MAX - prefix - 3, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-        const VkDeviceSize copyBytes = (prefix + bytes + 3) & ~VkDeviceSize(3);
+        const VkDeviceSize written = prefix + bytes;
+        const VkDeviceSize allocationBytes = (written + 3) & ~VkDeviceSize(3);
+        // The Vulkan allocation can be larger than the GL buffer. It must not
+        // make an out-of-range application request appear valid.
+        const GLint64 logicalSize = source->getSize();
+        ANGLE_VK_CHECK(context, logicalSize >= 0 && offset <= uint64_t(logicalSize) &&
+                                    bytes <= uint64_t(logicalSize) - offset,
+                       VK_ERROR_INITIALIZATION_FAILED);
         auto &src = vk::GetImpl(source)->getBuffer();
-        ANGLE_VK_CHECK(context, copyBytes && alignedOffset <= src.getSize() &&
-                                    copyBytes <= src.getSize() - alignedOffset &&
-                                    copyBytes <= limits.maxStorageBlockBytes &&
-                                    copyBytes <= limits.maxAllocationBytes,
+        ANGLE_VK_CHECK(context, written && alignedOffset <= src.getSize() &&
+                                    written <= src.getSize() - alignedOffset &&
+                                    allocationBytes <= limits.maxStorageBlockBytes &&
+                                    allocationBytes <= limits.maxAllocationBytes,
                        VK_ERROR_OUT_OF_DEVICE_MEMORY);
-        ANGLE_TRY(allocate(destination, copyBytes,
+        ANGLE_TRY(allocate(destination, allocationBytes,
                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                VK_BUFFER_USAGE_TRANSFER_SRC_BIT));
+        if (allocationBytes != written)
+        {
+            // Index data can end halfway through a word. The GL buffer may end
+            // there too, so do not copy bytes from the backing allocation beyond
+            // the requested range. Initialize the shader-readable padding first.
+            vk::CommandResources clearResources;
+            clearResources.onBufferTransferWrite(destination);
+            vk::OutsideRenderPassCommandBuffer *clearCommands;
+            ANGLE_TRY(context->getOutsideRenderPassCommandBuffer(clearResources, &clearCommands));
+            clearCommands->fillBuffer(destination->getBuffer(), destination->getOffset(),
+                                      allocationBytes, 0);
+        }
         vk::CommandResources resources;
         resources.onBufferTransferRead(&src);
         resources.onBufferTransferWrite(destination);
         vk::OutsideRenderPassCommandBuffer *commands;
         ANGLE_TRY(context->getOutsideRenderPassCommandBuffer(resources, &commands));
-        VkBufferCopy copy = {src.getOffset() + alignedOffset, destination->getOffset(), copyBytes};
+        VkBufferCopy copy = {src.getOffset() + alignedOffset, destination->getOffset(), written};
         commands->copyBuffer(src.getBuffer(), destination->getBuffer(), 1, &copy);
         *prefixOut = static_cast<uint32_t>(prefix);
         return angle::Result::Continue;
@@ -551,8 +662,7 @@ angle::Result AccelerationStructureVk::buildSoftwareBottomLevel(
     ANGLE_TRY(context->getUtils().buildSoftwareBvhGeometry(
         context, &candidate->nodes, &candidate->geometry,
         indexBuffer ? &candidate->indices : nullptr, params));
-    // Root status remains GPU-resident and unconsumed. The caller must not
-    // publish this candidate until the complete fallback handles that status.
+    // The caller validates the GPU-produced root before publishing.
     *out = std::move(candidate);
     return angle::Result::Continue;
 }
@@ -724,7 +834,8 @@ angle::Result AccelerationStructureVk::buildTopLevel(
     vk::BufferHelper *buffer;
     ANGLE_TRY(transient.allocate(
         descriptors.size() * sizeof(descriptors[0]),
-        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, &buffer));
     uint8_t *mapped;
     ANGLE_TRY(buffer->map(context, &mapped));

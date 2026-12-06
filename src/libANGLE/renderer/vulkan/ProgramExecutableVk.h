@@ -19,6 +19,7 @@
 #include "libANGLE/renderer/ProgramExecutableImpl.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/ShaderInterfaceVariableInfoMap.h"
+#include "libANGLE/renderer/vulkan/SoftwareRayQuerySceneMap.h"
 #include "libANGLE/renderer/vulkan/spv_utils.h"
 #include "libANGLE/renderer/vulkan/vk_cache_utils.h"
 #include "libANGLE/renderer/vulkan/vk_helpers.h"
@@ -263,6 +264,10 @@ class ProgramExecutableVk : public ProgramExecutableImpl
     }
 
     bool hasAccelerationStructures() const { return !mAccelerationStructureUniformIndices.empty(); }
+    uint64_t getSoftwareRayQueryFragmentResources() const
+    {
+        return mSoftwareRayQueryFragmentResources;
+    }
 
     bool updateAndCheckDirtyUniforms()
     {
@@ -375,13 +380,19 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         return mOriginalShaderInfo.initShaders(context, linkedShaderStages, spirvBlobs,
                                                mVariableInfoMap, isGLES1);
     }
-    void assignAllSpvLocations(vk::ErrorContext *context,
+    angle::Result assignAllSpvLocations(vk::ErrorContext *context,
                                const gl::ProgramState &programState,
                                const gl::ProgramLinkedResources &resources)
     {
         SpvSourceOptions options = SpvCreateSourceOptions(
             context->getFeatures(), context->getRenderer()->getMaxColorInputAttachmentCount());
+        options.softwareRayQueryNGE = !context->getRenderer()->supportsNativeRayQuery();
         SpvAssignAllLocations(options, programState, resources, &mVariableInfoMap);
+        ANGLE_VK_CHECK(context,
+                       !options.softwareRayQueryNGE ||
+                           SpvAssignSoftwareRayQueryResources(programState, &mVariableInfoMap),
+                       VK_ERROR_INITIALIZATION_FAILED);
+        return angle::Result::Continue;
     }
 
   private:
@@ -622,6 +633,9 @@ class ProgramExecutableVk : public ProgramExecutableImpl
     vk::DescriptorSetLayoutDesc mUniformBuffersSetDesc;
     vk::DescriptorSetLayoutDesc mShaderResourceSetDesc;
     std::vector<uint32_t> mAccelerationStructureUniformIndices;
+    software_bvh::VulkanSceneMap mSoftwareRayQuerySceneMap;
+    // Recomputed from the linked layout, including application descriptors.
+    uint64_t mSoftwareRayQueryFragmentResources = 0;
     vk::DescriptorSetLayoutDesc mTextureSetDesc;
     vk::DescriptorSetLayoutDesc mDefaultUniformAndXfbSetDesc;
 

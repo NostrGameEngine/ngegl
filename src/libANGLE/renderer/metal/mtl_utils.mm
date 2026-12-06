@@ -305,6 +305,7 @@ void GetSliceAndDepth(const ImageNativeIndex &index, GLint *layer, GLint *startD
             *layer = index.cubeMapFaceIndex();
             break;
         case gl::TextureType::_2DArray:
+        case gl::TextureType::_2DMultisampleArray:
             *layer = index.getLayerIndex();
             break;
         case gl::TextureType::_3D:

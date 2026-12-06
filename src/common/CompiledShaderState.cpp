@@ -9,6 +9,7 @@
 //
 
 #include "common/CompiledShaderState.h"
+#include "common/SoftwareRayQuerySceneABI.h"
 #include "common/unsafe_buffers.h"
 
 #include <cstring>
@@ -282,6 +283,7 @@ void CompiledShaderState::buildCompiledShaderState(const ShHandle compilerHandle
     uniforms            = GetShaderVariables(sh::GetUniforms(compilerHandle));
     uniformBlocks       = GetShaderVariables(sh::GetUniformBlocks(compilerHandle));
     shaderStorageBlocks = GetShaderVariables(sh::GetShaderStorageBlocks(compilerHandle));
+    softwareRayQueryResources = sh::GetSoftwareRayQueryResources(compilerHandle);
     metadataFlags       = sh::CompilerMetadataFlags(sh::GetMetadataFlags(compilerHandle));
 
     switch (shaderType)
@@ -394,7 +396,24 @@ void CompiledShaderState::serialize(gl::BinaryOutputStream &stream) const
         WriteShInterfaceBlock(&stream, interfaceBlock);
     }
 
-    stream.writeInt(metadataFlags.bits());
+    // The high bit marks an optional extension to the shader-state encoding.
+    // Without private resources, keep the previous binary format byte-for-byte.
+    constexpr uint32_t kSoftwareRayQueryMetadata = 0x80000000u;
+    static_assert(static_cast<uint32_t>(sh::MetadataFlags::EnumCount) < 31);
+    const uint32_t flags = metadataFlags.bits() |
+                           (softwareRayQueryResources.empty() ? 0u : kSoftwareRayQueryMetadata);
+    stream.writeInt(flags);
+    if (!softwareRayQueryResources.empty())
+    {
+        stream.writeInt(static_cast<uint32_t>(softwareRayQueryResources.size()));
+        for (const auto &resource : softwareRayQueryResources)
+        {
+            stream.writeInt(resource.first);
+            stream.writeInt(resource.count);
+            stream.writeInt(resource.part);
+            stream.writeInt(resource.spirvId);
+        }
+    }
 
     switch (shaderType)
     {
@@ -559,7 +578,36 @@ void CompiledShaderState::deserialize(gl::BinaryInputStream &stream)
         LoadShInterfaceBlock(&stream, &interfaceBlock);
     }
 
-    metadataFlags      = sh::CompilerMetadataFlags(stream.readInt<uint32_t>());
+    constexpr uint32_t kSoftwareRayQueryMetadata = 0x80000000u;
+    const uint32_t flags = stream.readInt<uint32_t>();
+    metadataFlags = sh::CompilerMetadataFlags(flags & ~kSoftwareRayQueryMetadata);
+    softwareRayQueryResources.clear();
+    if ((flags & kSoftwareRayQueryMetadata) != 0)
+    {
+        const uint32_t count = stream.readInt<uint32_t>();
+        constexpr size_t kResourceBytes = 4 * sizeof(uint32_t);
+        if (count > stream.remainingSpan().size() / kResourceBytes)
+        {
+            // Mark the stream invalid without allocating from an untrusted count.
+            stream.skip(stream.remainingSpan().size() + 1);
+            return;
+        }
+        softwareRayQueryResources.resize(count);
+        for (auto &resource : softwareRayQueryResources)
+        {
+            resource.first = stream.readInt<uint32_t>();
+            resource.count = stream.readInt<uint32_t>();
+            resource.part = stream.readInt<uint32_t>();
+            resource.spirvId = stream.readInt<uint32_t>();
+            if (!resource.count || resource.part >= angle::software_ray::kScenePartCount ||
+                uint64_t{resource.first} + resource.count > uint64_t{UINT32_MAX} + 1)
+            {
+                stream.skip(stream.remainingSpan().size() + 1);
+                softwareRayQueryResources.clear();
+                return;
+            }
+        }
+    }
 
     switch (shaderType)
     {

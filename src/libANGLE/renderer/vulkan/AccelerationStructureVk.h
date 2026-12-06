@@ -110,11 +110,21 @@ class SoftwareBvhTopGenerationVk final
   public:
     explicit SoftwareBvhTopGenerationVk(vk::Renderer *renderer) : mRenderer(renderer) {}
     ~SoftwareBvhTopGenerationVk();
+    // Declare reads before obtaining a command buffer, then use these buffer
+    // descriptors and metadata with the future software shader layout.
     void addReadResources(vk::CommandResources *resources, VkAccessFlags access,
                           vk::PipelineStage stage);
+    std::array<VkDescriptorBufferInfo, 4> getShaderBuffers() const;
+    // Five storage descriptors per scene: world, nodes, geometry, indices,
+    // then immutable uint4 metadata. Resource reads must be declared first.
+    std::array<VkDescriptorBufferInfo, 5> getShaderDescriptors() const;
+    void useForShaderRead(ContextVk *context, vk::CommandBufferHelperCommon *commands,
+                          const gl::ShaderBitSet &stages);
+    std::array<uint32_t, 4> getShaderMetadata() const;
     std::shared_ptr<SoftwareBvhArenaGenerationVk> arena;
     vk::BufferHelper world;
     vk::BufferHelper instanceInput;
+    vk::BufferHelper shaderMetadata;
     software_bvh::Layout layout = {};
     uint32_t recordOffsetWords = 0;
   private:

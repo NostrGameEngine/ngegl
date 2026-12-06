@@ -1778,7 +1778,9 @@ void GenMetalTraverser::emitOrdinaryVariableDeclaration(
         {
             mOut << "metal::array<";
         }
-        mOut << (storage->readonly ? "const device uchar *" : "device uchar *");
+        mOut << (storage->sceneMetadata ? "constant uchar *"
+                                        : storage->readonly ? "const device uchar *"
+                                                            : "device uchar *");
         if (storage->descriptorArray)
         {
             mOut << ", " << storage->descriptorCount << ">";
@@ -2459,11 +2461,8 @@ bool GenMetalTraverser::emitStorageAccess(TIntermTyped *node)
         mOut << "(";
     }
     mOut << "(*reinterpret_cast<";
-    if (access.buffer->readonly)
-    {
-        mOut << "const ";
-    }
-    mOut << "device ";
+    mOut << (access.buffer->sceneMetadata ? "constant "
+                                         : access.buffer->readonly ? "const device " : "device ");
     TType memoryType(type);
     if (memoryType.getBasicType() == EbtBool)
     {
@@ -2824,19 +2823,35 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
 
     bool emitComma          = false;
     bool hasDriverUniforms  = false;
+    bool hasSoftwareScene   = false;
     const size_t paramCount = func.getParamCount();
     for (size_t i = 0; i < paramCount; ++i)
     {
+        const TVariable &param = *func.getParam(i);
+        const auto *storage = mSymbolEnv.getStorageBuffer(param);
+        if (isMain && storage && storage->softwareScene)
+        {
+            hasSoftwareScene = true;
+            continue;
+        }
         if (emitComma)
         {
             mOut << ", ";
         }
         emitComma = true;
 
-        const TVariable &param = *func.getParam(i);
         const TStructure *structure = param.getType().getStruct();
         hasDriverUniforms |= structure && mPipelineStructs.angleUniforms.matches(*structure);
         emitFunctionParameter(func, param);
+    }
+
+    if (isMain && hasSoftwareScene)
+    {
+        if (emitComma)
+            mOut << ", ";
+        mOut << "constant ANGLE_SoftwareSceneArguments &ANGLE_softwareScenes [[buffer("
+             << angle::metal::kRayQueryArgumentBufferBinding << ")]]";
+        emitComma = true;
     }
 
     if (isMain && mCompiler.getShaderType() != GL_COMPUTE_SHADER && useWrappedImages() &&
@@ -2966,7 +2981,7 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
             }
             else if (mPipelineStructs.accelerationStructures.matches(*structure))
             {
-                mOut << " [[buffer(18)]]";
+                mOut << " [[buffer(" << angle::metal::kRayQueryArgumentBufferBinding << ")]]";
             }
             else if (mPipelineStructs.uniformBuffers.matches(*structure))
             {
@@ -3047,6 +3062,31 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
             }
         }
     }
+    bool hasSoftwareScene = false;
+    if (func.isMain())
+    {
+        for (size_t i = 0; i < func.getParamCount(); ++i)
+        {
+            const auto *info = mSymbolEnv.getStorageBuffer(*func.getParam(i));
+            hasSoftwareScene |= info && info->softwareScene;
+        }
+    }
+    if (hasSoftwareScene)
+    {
+        mOut << "struct ANGLE_SoftwareSceneArguments {\n";
+        std::map<size_t, bool> fields;
+        for (size_t i = 0; i < func.getParamCount(); ++i)
+        {
+            const auto *info = mSymbolEnv.getStorageBuffer(*func.getParam(i));
+            if (info && info->softwareScene &&
+                !fields.emplace(info->index, info->sceneMetadata).second)
+                mStorageAccessSupported = false;
+        }
+        for (const auto &field : fields)
+            mOut << "    " << (field.second ? "uint4 " : "const device uchar *")
+                 << "field" << field.first << " [[id(" << field.first << ")]];\n";
+        mOut << "};\n";
+    }
     emitIndentation();
     emitFunctionSignature(func);
     mOut << "\n";
@@ -3068,13 +3108,34 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
             }
         }
     }
-    if (images)
+    if (images || hasSoftwareScene)
     {
         emitOpenBrace();
-        emitImageInitialization(*images, driverUniforms);
+        if (hasSoftwareScene)
+        {
+            for (size_t i = 0; i < func.getParamCount(); ++i)
+            {
+                const TVariable &param = *func.getParam(i);
+                const auto *info = mSymbolEnv.getStorageBuffer(param);
+                if (!info || !info->softwareScene)
+                    continue;
+                emitIndentation();
+                mOut << (info->sceneMetadata ? "constant uchar *" : "const device uchar *");
+                emitNameOf(param);
+                mOut << " = ";
+                if (info->sceneMetadata)
+                    mOut << "reinterpret_cast<constant uchar *>(&";
+                mOut << "ANGLE_softwareScenes.field" << info->index;
+                if (info->sceneMetadata)
+                    mOut << ")";
+                mOut << ";\n";
+            }
+        }
+        if (images)
+            emitImageInitialization(*images, driverUniforms);
     }
     body.traverse(this);
-    if (images)
+    if (images || hasSoftwareScene)
     {
         emitCloseBrace();
     }

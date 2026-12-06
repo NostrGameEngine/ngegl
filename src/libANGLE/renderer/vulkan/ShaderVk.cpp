@@ -24,6 +24,8 @@ std::shared_ptr<ShaderTranslateTask> ShaderVk::compile(const gl::Context *contex
                                                        ShCompileOptions *options)
 {
     ContextVk *contextVk = vk::GetImpl(context);
+    options->softwareRayQueryNGE = context->getExtensions().rayQueryNGE &&
+                                    !contextVk->getRenderer()->supportsNativeRayQuery();
 
     if (context->isHardenedContext())
     {

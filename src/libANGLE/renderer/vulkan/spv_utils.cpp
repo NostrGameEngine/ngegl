@@ -8,11 +8,14 @@
 //
 
 #include "libANGLE/renderer/vulkan/spv_utils.h"
+#include "common/SoftwareRayQuerySceneABI.h"
 #include "common/unsafe_buffers.h"
 
 #include <array>
 #include <cctype>
 #include <numeric>
+#include <map>
+#include <set>
 
 #include "common/FixedVector.h"
 #include "common/mathutil.h"
@@ -882,9 +885,11 @@ void AssignNonTextureBindings(const SpvSourceOptions &options,
         if (!uniform.isAccelerationStructure() || uniform.getOuterArrayOffset() != 0) continue;
         gl::ShaderBitSet stages = programExecutable.getLinkedShaderStages() & uniform.activeShaders();
         if (stages.none()) continue;
+        const uint32_t firstBinding = programInterfaceInfo->currentShaderResourceBindingIndex;
+        programInterfaceInfo->currentShaderResourceBindingIndex += options.softwareRayQueryNGE ? angle::software_ray::kScenePartCount : 1;
         variableInfoMapOut->addResource(stages, uniform.getIds(),
                                         ToUnderlying(DescriptorSetIndex::ShaderResource),
-                                        programInterfaceInfo->currentShaderResourceBindingIndex++);
+                                        firstBinding);
     }
 }
 
@@ -6171,6 +6176,147 @@ void SpvAssignAllLocations(const SpvSourceOptions &options,
 
     SpvAssignLocations(options, programExecutable, resources.varyingPacking, xfbStage,
                        &spvProgramInterfaceInfo, variableInfoMapOut);
+}
+
+bool SpvAssignSoftwareRayQueryResources(const gl::ProgramState &programState,
+                                        ShaderInterfaceVariableInfoMap *variableInfoMapOut)
+{
+    if (!variableInfoMapOut)
+        return false;
+    const gl::ProgramExecutable &executable = programState.getExecutable();
+    for (gl::ShaderType stage : executable.getLinkedShaderStages())
+    {
+        const gl::SharedCompiledShaderState &shader = programState.getAttachedShader(stage);
+        if (!shader || shader->softwareRayQueryResources.empty())
+            continue;
+        const auto &binary = shader->compiledBinary;
+        if (binary.size() < 5)
+            return false;
+        std::set<uint32_t> variables;
+        for (size_t offset = 5; offset < binary.size();)
+        {
+            const uint32_t instruction = binary[offset];
+            const uint32_t words = instruction >> 16;
+            if (!words || words > binary.size() - offset)
+                return false;
+            if ((instruction & 0xffffu) == 59u && words >= 4)
+                variables.insert(binary[offset + 2]);  // OpVariable result ID
+            offset += words;
+        }
+        std::map<uint32_t, uint32_t> partMasks;
+        for (const auto &resource : shader->softwareRayQueryResources)
+        {
+            if (!resource.count || resource.part >= angle::software_ray::kScenePartCount ||
+                resource.spirvId < sh::vk::spirv::kIdShaderVariablesBegin ||
+                resource.spirvId >= binary[3] || variables.count(resource.spirvId) != 1)
+                return false;
+            uint32_t &mask = partMasks[resource.first];
+            const uint32_t bit = 1u << resource.part;
+            if ((mask & bit) != 0)
+                return false;
+            mask |= bit;
+            const gl::LinkedUniform *scene = nullptr;
+            for (const auto &uniform : executable.getUniforms())
+                if (uniform.isAccelerationStructure() && uniform.isActive(stage) &&
+                    uniform.getBinding() >= 0 &&
+                    static_cast<uint32_t>(uniform.getBinding()) == resource.first)
+                {
+                    scene = &uniform;
+                    break;
+                }
+            if (!scene || scene->getId(stage) < sh::vk::spirv::kIdShaderVariablesBegin ||
+                uint64_t{scene->getBasicTypeElementCount()} *
+                              scene->getOuterArraySizeProduct() != resource.count ||
+                !variableInfoMapOut->hasVariable(stage, scene->getId(stage)))
+                return false;
+            // Save the binding before addResource, which can reallocate the map.
+            const uint32_t firstBinding =
+                variableInfoMapOut->getVariableById(stage, scene->getId(stage)).binding;
+            if (uint64_t{firstBinding} + resource.part > UINT32_MAX)
+                return false;
+            if (resource.part == static_cast<uint32_t>(angle::software_ray::ScenePart::World))
+            {
+                if (resource.spirvId != scene->getId(stage))
+                    return false;
+                continue;
+            }
+            if (variableInfoMapOut->hasVariable(stage, resource.spirvId))
+                return false;
+            gl::ShaderBitSet stages;
+            stages.set(stage);
+            gl::ShaderMap<uint32_t> ids{};
+            ids[stage] = resource.spirvId;
+            variableInfoMapOut->addResource(stages, ids,
+                                            ToUnderlying(DescriptorSetIndex::ShaderResource),
+                                            firstBinding + resource.part);
+        }
+        for (const auto &entry : partMasks)
+            if (entry.second != ((1u << angle::software_ray::kScenePartCount) - 1u))
+                return false;
+    }
+    return true;
+}
+
+bool SpvAssignSoftwareRayQueryPipelineResources(
+    const gl::ProgramExecutable &programExecutable,
+    gl::ShaderType shaderType,
+    const ShaderInterfaceVariableInfoMap &sourceMap,
+    ShaderInterfaceVariableInfoMap *variableInfoMapOut)
+{
+    if (!variableInfoMapOut)
+        return false;
+    constexpr uint32_t kFirstId = sh::vk::spirv::kIdShaderVariablesBegin;
+    constexpr uint32_t kPartCount = angle::software_ray::kScenePartCount;
+    const auto &sourceIds = sourceMap.getIdToIndexMap()[shaderType];
+    if (sourceIds.size() > uint64_t{UINT32_MAX} - kFirstId)
+        return false;
+    for (const gl::LinkedUniform &uniform : programExecutable.getUniforms())
+    {
+        if (!uniform.isAccelerationStructure() || !uniform.isActive(shaderType) ||
+            uniform.getOuterArrayOffset() != 0)
+            continue;
+        const uint32_t worldId = uniform.getId(shaderType);
+        if (worldId < kFirstId || !sourceMap.hasVariable(shaderType, worldId) ||
+            !variableInfoMapOut->hasVariable(shaderType, worldId))
+            return false;
+        const auto &oldWorld = sourceMap.getVariableById(shaderType, worldId);
+        const auto &newWorld = variableInfoMapOut->getVariableById(shaderType, worldId);
+        const uint32_t descriptorSet = ToUnderlying(DescriptorSetIndex::ShaderResource);
+        if (oldWorld.descriptorSet != descriptorSet || newWorld.descriptorSet != descriptorSet ||
+            uint64_t{oldWorld.binding} + kPartCount - 1 > UINT32_MAX ||
+            uint64_t{newWorld.binding} + kPartCount - 1 > UINT32_MAX)
+            return false;
+        const uint32_t oldFirst = oldWorld.binding;
+        const uint32_t newFirst = newWorld.binding;
+        std::array<uint32_t, kPartCount> ids{};
+        for (size_t index = 0; index < sourceIds.size(); ++index)
+        {
+            const uint32_t id = kFirstId + static_cast<uint32_t>(index);
+            if (!sourceMap.hasVariable(shaderType, id))
+                continue;
+            const auto &info = sourceMap.getVariableById(shaderType, id);
+            if (info.descriptorSet != descriptorSet || info.binding < oldFirst ||
+                info.binding - oldFirst >= kPartCount)
+                continue;
+            uint32_t &slot = ids[info.binding - oldFirst];
+            if (slot != 0)
+                return false;
+            slot = id;
+        }
+        if (ids[0] != worldId)
+            return false;
+        for (uint32_t part = 1; part < kPartCount; ++part)
+        {
+            if (ids[part] == 0 || variableInfoMapOut->hasVariable(shaderType, ids[part]))
+                return false;
+            gl::ShaderBitSet stages;
+            stages.set(shaderType);
+            gl::ShaderMap<uint32_t> stageIds{};
+            stageIds[shaderType] = ids[part];
+            variableInfoMapOut->addResource(stages, stageIds, descriptorSet, newFirst + part);
+        }
+    }
+    return true;
 }
 
 angle::Result SpvTransformSpirvCode(const SpvTransformOptions &options,

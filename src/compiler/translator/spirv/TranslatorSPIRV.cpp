@@ -1356,6 +1356,43 @@ void TranslatorSPIRV::assignSpirvIds(TIntermBlock *root)
             continue;
         }
 
+        // Software scene buffers are private compiler resources, not GLES
+        // interface blocks. Assign each emitted block its own SPIR-V ID and
+        // retain the association for the backend linker without exposing it
+        // in mShaderStorageBlocks. The ordinary reflection path remains intact.
+        bool isSoftwareSceneBlock = false;
+        if (type.isInterfaceBlock() && IsStorageBuffer(qualifier))
+        {
+            for (auto &resource : getSoftwareRayQueryResourceMappings())
+            {
+                if (resource.blockId == uniqueId.get())
+                {
+                    ASSERT(resource.resourceId == symbol->uniqueId().get());
+                    ASSERT(resource.spirvId == 0);
+                    resource.spirvId = mFirstUnusedSpirvId;
+                    if (resource.part == angle::software_ray::ScenePart::World)
+                    {
+                        // The opaque declaration was removed by lowering. Keep
+                        // its GLES reflection associated with the first private
+                        // scene resource for descriptor allocation at link.
+                        for (ShaderVariable &uniform : mUniforms)
+                            if (uniform.type == GL_ACCELERATION_STRUCTURE &&
+                                uniform.binding >= 0 &&
+                                static_cast<uint32_t>(uniform.binding) == resource.first)
+                                uniform.id = resource.spirvId;
+                    }
+                    // OutputSPIRV declares the instance using its variable ID.
+                    // The interface-block type must receive a distinct SPIR-V
+                    // ID; reserving this ID for both creates duplicate IDs.
+                    assignSpirvId(symbol->uniqueId(), mFirstUnusedSpirvId++);
+                    isSoftwareSceneBlock = true;
+                    break;
+                }
+            }
+        }
+        if (isSoftwareSceneBlock)
+            continue;
+
         uint32_t *variableId                = nullptr;
         std::vector<ShaderVariable> *fields = nullptr;
         if (type.isInterfaceBlock())

@@ -15,6 +15,11 @@ namespace metal
 // GPU families accepted by the opt-in GLES 3.1 profile. This is an API/family
 // limit, not an MTLDevice property.
 constexpr uint32_t kBufferArgumentCount = 31;
+// The ray-query argument buffer is shared by the native and software paths.
+constexpr uint32_t kRayQueryArgumentBufferBinding = 18;
+// Graphics uses this slot for array draw commands. Compute has no vertex
+// input, so it can use the same slot for a uniform buffer.
+constexpr uint32_t kComputeUniformBufferExtraBinding = 25;
 // Slots preceding this index belong to ANGLE's vertex and internal resources.
 constexpr uint32_t kGraphicsStorageFirstBinding = 26;
 // The final table entry is reserved for a graphics atomic-counter buffer.

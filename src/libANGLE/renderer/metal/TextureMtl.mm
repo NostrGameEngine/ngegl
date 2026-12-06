@@ -21,6 +21,7 @@
 #include "image_util/loadimage.h"
 #include "libANGLE/ErrorStrings.h"
 #include "libANGLE/Surface.h"
+#include "libANGLE/TextureViewCompatibility.h"
 #include "libANGLE/renderer/Format.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
@@ -64,6 +65,43 @@ bool IsNativeTextureViewColorFormat(const mtl::Format &format)
     }
 }
 
+// Integer RGB formats are stored as RGBA on Metal. The fourth component is
+// emulated and the GLES format controls its shader-visible value.
+bool IsEmulatedIntegerRGBTextureViewFormat(const mtl::Format &format)
+{
+    if (!format.valid() || format.swizzled)
+        return false;
+    switch (format.intendedFormatId)
+    {
+        case angle::FormatID::R8G8B8_UINT:
+        case angle::FormatID::R8G8B8_SINT:
+        case angle::FormatID::R16G16B16_UINT:
+        case angle::FormatID::R16G16B16_SINT:
+        case angle::FormatID::R32G32B32_UINT:
+        case angle::FormatID::R32G32B32_SINT:
+            break;
+        default:
+            return false;
+    }
+    const angle::Format &rgb = format.intendedAngleFormat();
+    const angle::Format &rgba = format.actualAngleFormat();
+    return rgb.channelCount == 3 && rgba.channelCount == 4 && rgb.alphaBits == 0 &&
+           rgb.redBits == rgba.redBits && rgb.greenBits == rgba.greenBits &&
+           rgb.blueBits == rgba.blueBits && rgba.alphaBits == rgb.redBits &&
+           rgba.pixelBytes * 3 == rgb.pixelBytes * 4;
+}
+
+// Native compressed formats can be viewed between the linear and sRGB forms
+// of the same compression format. Emulated and swizzled formats need separate
+// handling because their native representation may not preserve those blocks.
+bool IsNativeCompressedTextureViewFormat(const mtl::Format &format)
+{
+    return format.valid() && format.actualFormatId == format.intendedFormatId &&
+           !format.swizzled && format.actualAngleFormat().isBlock &&
+           (ConvertToLinear(format.actualFormatId) != angle::FormatID::NONE ||
+            ConvertToSRGB(format.actualFormatId) != angle::FormatID::NONE);
+}
+
 gl::ImageIndex GetZeroLevelIndex(const mtl::TextureRef &image)
 {
     switch (image->textureType())
@@ -76,6 +114,8 @@ gl::ImageIndex GetZeroLevelIndex(const mtl::TextureRef &image)
             return gl::ImageIndex::Make2DArray(0 /** entire layers */);
         case MTLTextureType2DMultisample:
             return gl::ImageIndex::Make2DMultisample();
+        case MTLTextureType2DMultisampleArray:
+            return gl::ImageIndex::Make2DMultisampleArray();
         case MTLTextureType3D:
             return gl::ImageIndex::Make3D(0 /** entire layers */);
         default:
@@ -105,6 +145,8 @@ gl::ImageIndex GetCubeOrArraySliceMipIndex(const mtl::TextureRef &image,
             return gl::ImageIndex::Make2DArray(level, slice);
         case MTLTextureType2DMultisample:
             return gl::ImageIndex::Make2DMultisample();
+        case MTLTextureType2DMultisampleArray:
+            return gl::ImageIndex::Make2DMultisampleArray(slice);
         case MTLTextureType3D:
             return gl::ImageIndex::Make3D(level);
         default:
@@ -132,6 +174,8 @@ gl::ImageIndex GetLayerMipIndex(const mtl::TextureRef &image, uint32_t layer, ui
             return gl::ImageIndex::Make2DArray(level, layer);
         case MTLTextureType2DMultisample:
             return gl::ImageIndex::Make2DMultisample();
+        case MTLTextureType2DMultisampleArray:
+            return gl::ImageIndex::Make2DMultisampleArray(layer);
         case MTLTextureType3D:
             return gl::ImageIndex::Make3D(level, layer);
         default:
@@ -153,6 +197,7 @@ GLuint GetImageLayerIndexFrom(const gl::ImageIndex &index)
         case gl::TextureType::CubeMap:
             return index.cubeMapFaceIndex();
         case gl::TextureType::_2DArray:
+        case gl::TextureType::_2DMultisampleArray:
         case gl::TextureType::_3D:
             return index.getLayerIndex();
         default:
@@ -187,6 +232,7 @@ gl::TextureType GetTextureImageType(gl::TextureType texType)
         case gl::TextureType::_2D:
         case gl::TextureType::_2DArray:
         case gl::TextureType::_2DMultisample:
+        case gl::TextureType::_2DMultisampleArray:
         case gl::TextureType::_3D:
         case gl::TextureType::Rectangle:
             return texType;
@@ -930,6 +976,7 @@ void TextureMtl::deallocateNativeStorage(bool keepImages, bool keepSamplerStateA
     }
 
     // Views refer to this native storage, even when image definitions survive.
+    mMultisampleArraySliceViews.clear();
     mShaderImageViews.clear();
     mLayeredShaderImageViews.clear();
     mAliasedShaderImageViews.clear();
@@ -1104,7 +1151,9 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
     bool allowFormatView =
         (mState.getImmutableFormat() &&
          (contextMtl->getNativeFormatCaps(format.metalFormat).writable ||
-          IsNativeTextureViewColorFormat(format))) ||
+          IsNativeTextureViewColorFormat(format) ||
+          IsEmulatedIntegerRGBTextureViewFormat(format) ||
+          IsNativeCompressedTextureViewFormat(format))) ||
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
             contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
@@ -1136,6 +1185,14 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
         case gl::TextureType::_2DMultisample:
             ANGLE_TRY(mtl::Texture::Make2DMSTexture(
                 contextMtl, format, size.width, size.height, samples,
+                /** renderTargetOnly */ false, allowFormatView, &nativeTextureStorage));
+            break;
+        case gl::TextureType::_2DMultisampleArray:
+            ANGLE_CHECK(contextMtl, contextMtl->getDisplay()->supportsEitherGPUFamily(7, 2),
+                        "Metal multisample arrays are unavailable", GL_INVALID_OPERATION);
+            mSlices = size.depth;
+            ANGLE_TRY(mtl::Texture::Make2DMSArrayTexture(
+                contextMtl, format, size.width, size.height, samples, mSlices,
                 /** renderTargetOnly */ false, allowFormatView, &nativeTextureStorage));
             break;
         default:
@@ -1480,7 +1537,22 @@ angle::Result TextureMtl::getRenderTarget(ContextMtl *context,
     GLuint layer         = GetImageLayerIndexFrom(imageIndex);
     RenderTargetMtl &rtt = mRenderTargets[imageIndex][renderToTextureIndex];
     CHECK(imageDef.image);
-    if (imageIndex.getType() == gl::TextureType::CubeMap)
+    if (imageIndex.getType() == gl::TextureType::_2DMultisampleArray)
+    {
+        // A native 2D multisample slice lets existing render and resolve paths
+        // address the selected layer while retaining the shared allocation.
+        mtl::TextureRef &slice = mMultisampleArraySliceViews[imageIndex];
+        if (!slice)
+        {
+            slice = imageDef.image->createSubresourceView(
+                MTLTextureType2DMultisample, mtl::kZeroNativeMipLevel, 1, layer, 1,
+                imageDef.image->pixelFormat());
+        }
+        ANGLE_CHECK(context, slice && slice->valid(), "Cannot create multisample array slice",
+                    GL_INVALID_OPERATION);
+        rtt.set(slice, mtl::kZeroNativeMipLevel, 0, format);
+    }
+    else if (imageIndex.getType() == gl::TextureType::CubeMap)
     {
         // Cube map is special, the image is already the view of its layer
         rtt.set(imageDef.image, mtl::kZeroNativeMipLevel, 0, format);
@@ -1700,6 +1772,12 @@ angle::Result TextureMtl::setTextureView(const gl::Context *context,
         case gl::TextureType::_2DArray:
             nativeType = MTLTextureType2DArray;
             break;
+        case gl::TextureType::_2DMultisample:
+            nativeType = MTLTextureType2DMultisample;
+            break;
+        case gl::TextureType::_2DMultisampleArray:
+            nativeType = MTLTextureType2DMultisampleArray;
+            break;
         case gl::TextureType::CubeMap:
             nativeType = MTLTextureTypeCube;
             break;
@@ -1719,7 +1797,11 @@ angle::Result TextureMtl::setTextureView(const gl::Context *context,
                     source->getType() == gl::TextureType::_2DArray ||
                     source->getType() == gl::TextureType::CubeMap ||
                     source->getType() == gl::TextureType::CubeMapArray ||
-                    source->getType() == gl::TextureType::_3D,
+                    source->getType() == gl::TextureType::_3D ||
+                    ((source->getType() == gl::TextureType::_2DMultisample ||
+                      source->getType() == gl::TextureType::_2DMultisampleArray) &&
+                     (mState.getType() == gl::TextureType::_2DMultisample ||
+                      mState.getType() == gl::TextureType::_2DMultisampleArray)),
                 "Metal texture view source is not implemented", GL_INVALID_OPERATION);
     ANGLE_TRY(sourceMtl->ensureNativeStorageCreated(context, true, ImageMipLevels::EnabledLevels));
     auto *storage = sourceMtl->mNativeTextureStorage.get();
@@ -1736,7 +1818,20 @@ angle::Result TextureMtl::setTextureView(const gl::Context *context,
                                         IsNativeTextureViewColorFormat(format) &&
                                         sourceFormat.actualAngleFormat().pixelBytes ==
                                             format.actualAngleFormat().pixelBytes;
-    ANGLE_CHECK(contextMtl, sameFormat || nativeColorReinterpret,
+    const bool emulatedRGBReinterpret = IsEmulatedIntegerRGBTextureViewFormat(sourceFormat) &&
+                                        IsEmulatedIntegerRGBTextureViewFormat(format) &&
+                                        sourceFormat.actualAngleFormat().pixelBytes ==
+                                            format.actualAngleFormat().pixelBytes;
+    const bool nativeCompressedColorspace = IsNativeCompressedTextureViewFormat(sourceFormat) &&
+                                            IsNativeCompressedTextureViewFormat(format) &&
+                                            gl::AreTextureViewFormatsCompatible(sourceInternalFormat,
+                                                                                internalFormat) &&
+                                            sourceFormat.actualAngleFormat().isSRGB !=
+                                                format.actualAngleFormat().isSRGB;
+    ANGLE_CHECK(contextMtl,
+                sameFormat || ((mState.getType() != gl::TextureType::_2DMultisample &&
+                                mState.getType() != gl::TextureType::_2DMultisampleArray) &&
+                               (nativeColorReinterpret || emulatedRGBReinterpret || nativeCompressedColorspace)),
                 "Metal texture view format requires emulation", GL_INVALID_OPERATION);
     mtl::TextureRef nativeView = storage->getNativeTexture()->createSubresourceView(
         nativeType, storage->getNativeLevel(minLevel), numLevels, minLayer, numLayers,

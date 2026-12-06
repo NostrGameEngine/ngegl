@@ -3991,6 +3991,12 @@ Extensions Context::generateSupportedExtensions() const
 {
     Extensions supportedExtensions = mImplementation->getNativeExtensions();
 
+    const Version minRayQueryVersion =
+        getLimitations().rayQueryRequiresGLES31 ? ES_3_1 : ES_3_0;
+    supportedExtensions.rayQueryNGE = supportedExtensions.rayQueryNGE &&
+                                      getClientVersion() >= minRayQueryVersion &&
+                                      !mWebGLContext && !mState.hasProtectedContent();
+
     if (getClientVersion() < ES_2_0)
     {
         // Default extensions for GLES1
@@ -4108,6 +4114,8 @@ Extensions Context::generateSupportedExtensions() const
         supportedExtensions.tessellationShaderOES   = false;
         supportedExtensions.textureBufferEXT        = false;
         supportedExtensions.textureBufferOES        = false;
+        supportedExtensions.textureViewEXT           = false;
+        supportedExtensions.textureViewOES           = false;
         supportedExtensions.textureCubeMapArrayEXT  = false;
         supportedExtensions.textureCubeMapArrayOES  = false;
     }
@@ -4554,9 +4562,6 @@ void Context::initCaps()
     // overflowing a 32-bit integer.
     constexpr GLint64 kMaxElementIndex = std::numeric_limits<GLuint>::max() - 1;
     ANGLE_LIMIT_CAP(caps->maxElementIndex, kMaxElementIndex);
-
-    extensions->rayQueryNGE = extensions->rayQueryNGE && !mWebGLContext && !mState.hasProtectedContent() &&
-        getClientVersion() >= Version(3, 0);
 
     // WebGL compatibility
     extensions->webglCompatibilityANGLE = mWebGLContext;

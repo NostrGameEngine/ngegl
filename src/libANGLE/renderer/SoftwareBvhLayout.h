@@ -9,6 +9,7 @@
 #ifndef LIBANGLE_RENDERER_SOFTWAREBVHLAYOUT_H_
 #define LIBANGLE_RENDERER_SOFTWAREBVHLAYOUT_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -29,6 +30,7 @@ struct alignas(16) BoundsNode
 };
 static_assert(sizeof(BoundsNode) == 32, "Software BVH node must match the shader layout");
 static_assert(alignof(BoundsNode) == 16, "Software BVH node alignment must match std430");
+constexpr size_t kRootStatusOffset = offsetof(BoundsNode, minimum) + 3 * sizeof(float);
 
 struct Limits
 {

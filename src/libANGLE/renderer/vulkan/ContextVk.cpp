@@ -1745,8 +1745,24 @@ angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    const void *indices,
                                    DirtyBits dirtyBitMask)
 {
-    if (vk::GetImpl(mState.getProgramExecutable())->hasAccelerationStructures())
+    ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
+    if (executableVk->hasAccelerationStructures())
     {
+        if (!mRenderer->supportsNativeRayQuery() &&
+            mState.getProgramExecutable()->hasLinkedShaderStage(gl::ShaderType::Fragment))
+        {
+            const auto &renderPass = vk::GetImpl(mState.getDrawFramebuffer())->getRenderPassDesc();
+            uint64_t colorAttachments = 0;
+            for (size_t index = 0; index < renderPass.colorAttachmentRange(); ++index)
+                colorAttachments += renderPass.isColorAttachmentEnabled(index) ? 1u : 0u;
+            const uint64_t limit = mRenderer->getPhysicalDeviceProperties().limits.maxPerStageResources;
+            // This is a GL resource-limit error, not a Vulkan execution
+            // failure: preserve previously recorded commands on rejection.
+            ANGLE_CHECK(mErrors, executableVk->getSoftwareRayQueryFragmentResources() +
+                                     colorAttachments <= limit,
+                        "Software ray-query fragment resources exceed the device limit",
+                        GL_INVALID_OPERATION);
+        }
         mGraphicsDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
         mGraphicsDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
     }
@@ -1807,7 +1823,6 @@ angle::Result ContextVk::setupDraw(const gl::Context *context,
         mGraphicsDirtyBits.set(DIRTY_BIT_VERTEX_BUFFERS);
     }
 
-    ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
     if (executableVk->updateAndCheckDirtyUniforms())
     {
         mGraphicsDirtyBits.set(DIRTY_BIT_UNIFORMS);

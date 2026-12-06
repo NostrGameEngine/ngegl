@@ -4,6 +4,7 @@
 #ifndef LIBANGLE_RENDERER_METAL_ACCELERATIONSTRUCTUREMTL_H_
 #define LIBANGLE_RENDERER_METAL_ACCELERATIONSTRUCTUREMTL_H_
 
+#include "common/SoftwareRayQuerySceneABI.h"
 #include "libANGLE/renderer/AccelerationStructureImpl.h"
 #include "libANGLE/renderer/SoftwareBvhLayout.h"
 #include "libANGLE/renderer/metal/mtl_command_buffer.h"
@@ -64,6 +65,20 @@ struct SoftwareBvhTopGenerationMtl
     mtl::BufferRef world, instanceInput;
     software_bvh::Layout layout = {};
     uint32_t recordOffsetWords = 0;
+    // The caller must reserve five non-overlapping buffer slots for this stage.
+    // This internal ABI is not yet connected to public shader lowering.
+    static constexpr uint32_t kBindingCount = angle::software_ray::kScenePartCount;
+    angle::Result bindForShader(ContextMtl *context, gl::ShaderType stage,
+                                mtl::RenderCommandEncoder *render,
+                                mtl::ComputeCommandEncoder *compute,
+                                uint32_t firstBinding) const;
+    // Four buffer references and one uint4 use five argument IDs per scene.
+    // The caller owns, maps and flushes the argument buffer.
+    angle::Result encodeArgumentBuffer(ContextMtl *context, gl::ShaderType stage,
+                                       mtl::RenderCommandEncoder *render,
+                                       mtl::ComputeCommandEncoder *compute,
+                                       id<MTLArgumentEncoder> encoder,
+                                       uint32_t sceneBinding) const;
 };
 
 class AccelerationStructureMtl final : public AccelerationStructureImpl

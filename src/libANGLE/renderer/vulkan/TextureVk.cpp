@@ -18,6 +18,7 @@
 #include "libANGLE/Image.h"
 #include "libANGLE/MemoryObject.h"
 #include "libANGLE/Surface.h"
+#include "libANGLE/TextureViewCompatibility.h"
 #include "libANGLE/renderer/renderer_utils.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
@@ -49,6 +50,38 @@ constexpr VkImageAspectFlags kDepthStencilAspects =
 
 constexpr angle::SubjectIndex kTextureImageSubjectIndex = 0;
 constexpr angle::SubjectIndex kTextureViewSourceSubjectIndex = 1;
+
+// GLES and Vulkan both classify native uncompressed color formats by their
+// texel size. Emulated, depth/stencil, compressed and YUV formats must use a
+// different path; having the same logical GLES class is not enough for those.
+bool IsNativeTextureViewBitcast(angle::FormatID source, angle::FormatID view)
+{
+    if (source == angle::FormatID::NONE || view == angle::FormatID::NONE || source == view)
+        return false;
+    const angle::Format &a = angle::Format::Get(source);
+    const angle::Format &b = angle::Format::Get(view);
+    return !a.isBlock && !b.isBlock && !a.isYUV && !b.isYUV &&
+           !a.hasDepthOrStencilBits() && !b.hasDepthOrStencilBits() &&
+           a.pixelBytes != 0 && a.pixelBytes == b.pixelBytes &&
+           gl::AreTextureViewFormatsCompatible(a.glInternalFormat, b.glInternalFormat);
+}
+
+// These integer RGB formats have a defined RGB-to-RGBA fallback with the
+// same component ordering and widths. Do not assume other emulations retain
+// the original bits merely because their channel sizes happen to match.
+bool IsRGBTextureViewEmulation(angle::FormatID intended, angle::FormatID actual)
+{
+    switch (intended)
+    {
+        case angle::FormatID::R8G8B8_UINT: return actual == angle::FormatID::R8G8B8A8_UINT;
+        case angle::FormatID::R8G8B8_SINT: return actual == angle::FormatID::R8G8B8A8_SINT;
+        case angle::FormatID::R16G16B16_UINT: return actual == angle::FormatID::R16G16B16A16_UINT;
+        case angle::FormatID::R16G16B16_SINT: return actual == angle::FormatID::R16G16B16A16_SINT;
+        case angle::FormatID::R32G32B32_UINT: return actual == angle::FormatID::R32G32B32A32_UINT;
+        case angle::FormatID::R32G32B32_SINT: return actual == angle::FormatID::R32G32B32A32_SINT;
+        default: return false;
+    }
+}
 
 // Test whether a texture level is within the range of levels for which the current image is
 // allocated.  This is used to ensure out-of-range updates are staged in the image, and not
@@ -1264,10 +1297,9 @@ angle::Result TextureVk::setSubImageImpl(const gl::Context *context,
     const angle::FormatID uploadFormat = vkFormat.getActualImageFormatID(getRequiredFormatSupport());
     const angle::FormatID imageFormat = mImage->getActualFormatID();
     const bool viewBitcast = mState.isTextureView() &&
-        ((uploadFormat == angle::Format::InternalFormatToID(GL_R32UI) &&
-          imageFormat == angle::Format::InternalFormatToID(GL_RGBA8)) ||
-         (uploadFormat == angle::Format::InternalFormatToID(GL_RGBA8) &&
-          imageFormat == angle::Format::InternalFormatToID(GL_R32UI)));
+        IsNativeTextureViewBitcast(uploadFormat, imageFormat) &&
+        ConvertToLinear(uploadFormat) != imageFormat &&
+        ConvertToSRGB(uploadFormat) != imageFormat;
     const angle::FormatID copyFormat = viewBitcast ? imageFormat : angle::FormatID::NONE;
     bool mustStage = updateMustBeStaged(index.getLevelIndex(), viewBitcast ? imageFormat : uploadFormat);
 
@@ -2309,12 +2341,11 @@ angle::Result TextureVk::setTextureView(const gl::Context *context,
     const GLenum sourceFormat = source->getFormat(sourceTarget, 0).info->sizedInternalFormat;
     const angle::FormatID sourceFormatID = angle::Format::InternalFormatToID(sourceFormat);
     const angle::FormatID viewFormatID = angle::Format::InternalFormatToID(internalFormat);
-    const bool nativeBitcastPair =
-        (sourceFormat == GL_RGBA8 && internalFormat == GL_R32UI) ||
-        (sourceFormat == GL_R32UI && internalFormat == GL_RGBA8);
     const bool colorspacePair = sourceFormatID != viewFormatID &&
         (ConvertToLinear(sourceFormatID) == viewFormatID ||
          ConvertToSRGB(sourceFormatID) == viewFormatID);
+    const bool nativeBitcastPair = !colorspacePair &&
+                                   IsNativeTextureViewBitcast(sourceFormatID, viewFormatID);
     // Other view types and format reinterpretations need their full Vulkan image
     // creation flags and view-format rules before the extension can be exposed.
     ANGLE_VK_CHECK(contextVk,
@@ -2325,8 +2356,15 @@ angle::Result TextureVk::setTextureView(const gl::Context *context,
                       source->getType() == gl::TextureType::_2DArray ||
                       source->getType() == gl::TextureType::CubeMap)) ||
                     (mState.getType() == gl::TextureType::_3D &&
-                     source->getType() == gl::TextureType::_3D)) &&
-                       (internalFormat == sourceFormat || colorspacePair || nativeBitcastPair),
+                     source->getType() == gl::TextureType::_3D) ||
+                    ((mState.getType() == gl::TextureType::_2DMultisample ||
+                      mState.getType() == gl::TextureType::_2DMultisampleArray) &&
+                     (source->getType() == gl::TextureType::_2DMultisample ||
+                      source->getType() == gl::TextureType::_2DMultisampleArray))) &&
+                       (internalFormat == sourceFormat ||
+                        ((mState.getType() != gl::TextureType::_2DMultisample &&
+                          mState.getType() != gl::TextureType::_2DMultisampleArray) &&
+                         (colorspacePair || nativeBitcastPair))),
                    VK_ERROR_FORMAT_NOT_SUPPORTED);
     ANGLE_TRY(sourceVk->ensureTextureViewImage(contextVk));
     ANGLE_TRY(sourceVk->ensureRenderable(contextVk, nullptr));
@@ -2336,20 +2374,47 @@ angle::Result TextureVk::setTextureView(const gl::Context *context,
     {
         vk::Renderer *renderer = contextVk->getRenderer();
         const angle::FormatID actualFormat = sourceVk->mImage->getActualFormatID();
+        const bool wantSRGB = angle::Format::Get(viewFormatID).isSRGB;
+        const angle::FormatID actualViewFormat =
+            angle::Format::Get(actualFormat).isSRGB == wantSRGB ? actualFormat :
+            (wantSRGB ? ConvertToSRGB(actualFormat) : ConvertToLinear(actualFormat));
+        const angle::FormatID emulatedViewFormat =
+            renderer->getFormat(internalFormat).getActualImageFormatID(
+                sourceVk->getRequiredFormatSupport());
         ANGLE_VK_CHECK(contextVk,
-                       (actualFormat == sourceFormatID || actualFormat == viewFormatID) &&
+                       actualViewFormat != angle::FormatID::NONE &&
+                           actualViewFormat == emulatedViewFormat &&
                            (sourceVk->mImage->getCreateFlags() & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
-                           HasNonRenderableTextureFormatSupport(renderer, viewFormatID),
+                           HasNonRenderableTextureFormatSupport(renderer, actualViewFormat),
                        VK_ERROR_FORMAT_NOT_SUPPORTED);
     }
     if (nativeBitcastPair)
     {
+        vk::Renderer *renderer = contextVk->getRenderer();
+        const angle::FormatID imageIntended = sourceVk->mImage->getIntendedFormatID();
+        const angle::FormatID imageActual = sourceVk->mImage->getActualFormatID();
+        const angle::FormatID sourceActual = renderer->getFormat(sourceFormat).getActualImageFormatID(
+            sourceVk->getRequiredFormatSupport());
+        const angle::FormatID viewActual = renderer->getFormat(internalFormat).getActualImageFormatID(
+            sourceVk->getRequiredFormatSupport());
+        const bool nativeStorage = (imageActual == imageIntended ||
+                                    ConvertToLinear(imageActual) == imageIntended ||
+                                    ConvertToSRGB(imageActual) == imageIntended) &&
+                                   sourceActual == sourceFormatID && viewActual == viewFormatID;
+        const bool matchingRGBEmulation =
+            IsRGBTextureViewEmulation(imageIntended, imageActual) &&
+            IsRGBTextureViewEmulation(sourceFormatID, sourceActual) &&
+            IsRGBTextureViewEmulation(viewFormatID, viewActual) &&
+            (imageActual == sourceActual || IsNativeTextureViewBitcast(imageActual, sourceActual)) &&
+            (imageActual == viewActual || IsNativeTextureViewBitcast(imageActual, viewActual));
         ANGLE_VK_CHECK(contextVk,
-                       mState.getType() == gl::TextureType::_2D &&
+                       (mState.getType() == gl::TextureType::_2D ||
+                        mState.getType() == gl::TextureType::_2DArray) &&
                            (source->getType() == gl::TextureType::_2D ||
                             source->getType() == gl::TextureType::_2DArray) &&
-                           contextVk->getRenderer()->hasImageFormatFeatureBits(
-                               viewFormatID, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT),
+                           (nativeStorage || matchingRGBEmulation) &&
+                           renderer->hasImageFormatFeatureBits(viewActual,
+                                                               VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT),
                        VK_ERROR_FORMAT_NOT_SUPPORTED);
         ANGLE_TRY(sourceVk->ensureTextureViewFullReinterpretability(contextVk));
         ANGLE_TRY(sourceVk->ensureTextureViewImage(contextVk));
@@ -4803,22 +4868,25 @@ angle::Result TextureVk::initReadImageViews(ContextVk *contextVk, uint32_t level
     const gl::ImageDesc &baseLevelDesc = mState.getBaseLevelDesc();
     const bool sized                   = baseLevelDesc.format.info->sized;
 
+    const angle::FormatID intendedImageFormatID = mImage->getIntendedFormatID();
+    const angle::FormatID requestedFormatID = angle::Format::InternalFormatToID(
+        baseLevelDesc.format.info->sizedInternalFormat);
+    const bool intendedColorspacePair = requestedFormatID != angle::FormatID::NONE &&
+        (ConvertToLinear(intendedImageFormatID) == requestedFormatID ||
+         ConvertToSRGB(intendedImageFormatID) == requestedFormatID);
     if (mState.isTextureView())
     {
-        const angle::FormatID viewFormatID = angle::Format::InternalFormatToID(
-            baseLevelDesc.format.info->sizedInternalFormat);
         const angle::FormatID actualFormatID = mImage->getActualFormatID();
-        if (viewFormatID == actualFormatID || ConvertToLinear(actualFormatID) == viewFormatID ||
-            ConvertToSRGB(actualFormatID) == viewFormatID)
+        if (requestedFormatID == actualFormatID ||
+            ConvertToLinear(actualFormatID) == requestedFormatID ||
+            ConvertToSRGB(actualFormatID) == requestedFormatID || intendedColorspacePair)
         {
-            const bool srgb = angle::Format::Get(viewFormatID).isSRGB;
+            const bool srgb = angle::Format::Get(requestedFormatID).isSRGB;
             mImageView.updateEglImageColorspace(mImage->getActualFormat(),
                                                  srgb ? egl::ImageColorspace::SRGB
                                                       : egl::ImageColorspace::Linear);
         }
     }
-    const angle::FormatID requestedFormatID = angle::Format::InternalFormatToID(
-        baseLevelDesc.format.info->sizedInternalFormat);
     const angle::Format &intendedFormat = mState.isTextureView()
                                               ? angle::Format::Get(requestedFormatID)
                                               : mImage->getIntendedFormat();
@@ -4828,10 +4896,19 @@ angle::Result TextureVk::initReadImageViews(ContextVk *contextVk, uint32_t level
     // Only attempt to create sRGB views if the intended format supports it.  For example, an RGBA4
     // texture should ignore sRGB override even if it's implemented as RGBA8.
     const angle::FormatID actualFormatID = mImage->getActualFormatID();
-    const bool bitcast = mState.isTextureView() && requestedFormatID != actualFormatID &&
+    // An emulated GL format (for example ETC2 stored as RGBA8) must retain
+    // the image's actual Vulkan format for an identical-format view. The GL
+    // format remains the intended format for swizzles and upload conversion.
+    const bool usesIntendedStorage = requestedFormatID == intendedImageFormatID || intendedColorspacePair;
+    const bool bitcast = mState.isTextureView() && !usesIntendedStorage &&
+        requestedFormatID != actualFormatID &&
         ConvertToLinear(actualFormatID) != requestedFormatID &&
         ConvertToSRGB(actualFormatID) != requestedFormatID;
-    mImageView.setDrawFormatOverride(bitcast ? requestedFormatID : angle::FormatID::NONE);
+    const angle::FormatID bitcastFormatID = bitcast
+        ? contextVk->getRenderer()->getFormat(baseLevelDesc.format.info->sizedInternalFormat)
+              .getActualImageFormatID(getRequiredFormatSupport())
+        : angle::FormatID::NONE;
+    mImageView.setDrawFormatOverride(bitcastFormatID);
     bool createExtraSRGBViews = !bitcast &&
         mFormatReinterpretability != vk::ImageFormatReinterpretability::None &&
         IsOverridableLinearOrSRGBFormat(mImage->getIntendedFormatID());
@@ -4850,7 +4927,7 @@ angle::Result TextureVk::initReadImageViews(ContextVk *contextVk, uint32_t level
         contextVk, mState.getType(), *mImage, formatSwizzle, readSwizzle, baseLevelVk, levelCount,
         baseLayer, getImageViewLayerCount(), createExtraSRGBViews,
         getImage().getUsage() & ~kDisallowedSwizzledUsage, astcDecodePrecision,
-        bitcast ? requestedFormatID : angle::FormatID::NONE));
+        bitcastFormatID));
 
     updateCachedImageViewSerials();
 

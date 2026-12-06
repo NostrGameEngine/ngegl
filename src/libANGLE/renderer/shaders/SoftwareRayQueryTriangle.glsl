@@ -9,8 +9,20 @@
 // yet a complete GL_NGE_ray_query implementation: full instance metadata,
 // robust intersection arithmetic and backend resource lowering are still required.
 
+// A backend supplies these resource operations to select the acceleration
+// structure belonging to a query. The defaults preserve the single-scene
+// reference harness until the compiler provides its own bindings.
+#ifndef SW_RAY_LOAD_NODE
+#define SW_RAY_LOAD_NODE(scene, index) tree.nodes[index]
+#endif
+#ifndef SW_RAY_LOAD_VERTEX
+#define SW_RAY_LOAD_VERTEX(scene, element, vertexOffset, vertexStride, indexOffset, indexType) \
+    readTriangleVertexForBlas(element, vertexOffset, vertexStride, indexOffset, indexType)
+#endif
+
 struct SwRayQuery
 {
+    uint scene;
     vec3 origin;
     vec3 direction;
     float tMin;
@@ -42,29 +54,33 @@ struct SwRayQuery
     bool terminated;
 };
 
-void swRayQueryInitialize(out SwRayQuery q, vec3 origin, vec3 direction,
-                          float tMin, float tMax, uint flags, bool geometryOpaque)
+void swRayQueryInitializeRange(out SwRayQuery q, vec3 origin, vec3 direction,
+                               float tMin, float tMax, uint flags, bool geometryOpaque,
+                               uint scene, uint nodeBase, uint leafBaseValue,
+                               uint primitiveCountValue, uint vertexOffsetValue,
+                               uint vertexStrideValue, uint indexOffsetValue, uint indexTypeValue)
 {
+    q.scene = scene;
     q.origin = origin;
     q.direction = direction;
     q.tMin = tMin;
     q.committedT = tMax;
     q.flags = flags;
     q.instanceFlags = 0u;
-    q.nodeBase = 0u;
-    q.leafBase = leafBase;
-    q.primitiveCount = primitiveCount;
-    q.vertexOffsetWords = vertexOffsetWords;
-    q.vertexStrideWords = vertexStrideWords;
-    q.indexOffsetBytes = indexOffsetBytes;
-    q.indexType = indexType;
+    q.nodeBase = nodeBase;
+    q.leafBase = leafBaseValue;
+    q.primitiveCount = primitiveCountValue;
+    q.vertexOffsetWords = vertexOffsetValue;
+    q.vertexStrideWords = vertexStrideValue;
+    q.indexOffsetBytes = indexOffsetValue;
+    q.indexType = indexTypeValue;
     q.committedPrimitive = 0u;
     q.candidatePrimitive = 0u;
     q.committedType = 0u;
     q.committedBarycentrics = vec2(0);
     q.candidateBarycentrics = vec2(0);
     q.candidateT = tMax;
-    q.currentNode = primitiveCount == 0u ? -1 : 0;
+    q.currentNode = primitiveCountValue == 0u ? -1 : 0;
     q.previousNode = -1;
     q.committedFrontFace = false;
     q.candidateFrontFace = false;
@@ -75,6 +91,18 @@ void swRayQueryInitialize(out SwRayQuery q, vec3 origin, vec3 direction,
     q.geometryOpaque = geometryOpaque;
     q.terminated = false;
 }
+
+#ifndef SW_RAY_NO_SINGLE_BLAS_WRAPPER
+// The standalone reference harness supplies these values as uniforms.  World
+// traversal passes its instance record directly and does not require them.
+void swRayQueryInitialize(out SwRayQuery q, vec3 origin, vec3 direction,
+                          float tMin, float tMax, uint flags, bool geometryOpaque)
+{
+    swRayQueryInitializeRange(q, origin, direction, tMin, tMax, flags, geometryOpaque,
+                              0u, 0u, leafBase, primitiveCount, vertexOffsetWords,
+                              vertexStrideWords, indexOffsetBytes, indexType);
+}
+#endif
 
 bool swRayQueryBox(SwRayQuery q, vec3 lo, vec3 hi)
 {
@@ -246,7 +274,7 @@ bool swRayQueryProceed(inout SwRayQuery q)
         int next = parent;
         if (q.previousNode == parent)
         {
-            Node node = tree.nodes[q.nodeBase + uint(current)];
+            Node node = SW_RAY_LOAD_NODE(q.scene, q.nodeBase + uint(current));
             if (swRayQueryBox(q, node.lo.xyz, node.hi.xyz))
             {
                 if (uint(current) < q.leafBase)
@@ -278,11 +306,11 @@ bool swRayQueryProceed(inout SwRayQuery q)
                     }
                     if (primitive < q.primitiveCount && !skipped && !aabb)
                     {
-                        vec3 a = readTriangleVertexForBlas(3u * primitive, q.vertexOffsetWords,
+                        vec3 a = SW_RAY_LOAD_VERTEX(q.scene, 3u * primitive, q.vertexOffsetWords,
                             q.vertexStrideWords, q.indexOffsetBytes, q.indexType);
-                        vec3 b = readTriangleVertexForBlas(3u * primitive + 1u, q.vertexOffsetWords,
+                        vec3 b = SW_RAY_LOAD_VERTEX(q.scene, 3u * primitive + 1u, q.vertexOffsetWords,
                             q.vertexStrideWords, q.indexOffsetBytes, q.indexType);
-                        vec3 c = readTriangleVertexForBlas(3u * primitive + 2u, q.vertexOffsetWords,
+                        vec3 c = SW_RAY_LOAD_VERTEX(q.scene, 3u * primitive + 2u, q.vertexOffsetWords,
                             q.vertexStrideWords, q.indexOffsetBytes, q.indexType);
                         float distance;
                         vec2 barycentrics;

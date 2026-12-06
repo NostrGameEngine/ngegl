@@ -25,32 +25,49 @@ struct SwInstanceRecord
 
 /* SW_WORLD_RESOURCES */
 
-Node swWorldLoadNode(uint index)
+#ifndef SW_WORLD_LOAD_WORD
+#define SW_WORLD_LOAD_WORD(scene, index) swWorld.words[index]
+#endif
+#ifndef SW_WORLD_LEAF_BASE
+#define SW_WORLD_LEAF_BASE(scene) tlasLeafBase
+#endif
+#ifndef SW_WORLD_INSTANCE_COUNT
+#define SW_WORLD_INSTANCE_COUNT(scene) tlasInstanceCount
+#endif
+#ifndef SW_WORLD_RECORD_OFFSET
+#define SW_WORLD_RECORD_OFFSET(scene) tlasRecordOffset
+#endif
+
+Node swWorldLoadNode(uint scene, uint index)
 {
     Node node;
-    node.lo = uintBitsToFloat(swWorld.words[index * 2u]);
-    node.hi = uintBitsToFloat(swWorld.words[index * 2u + 1u]);
+    node.lo = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, index * 2u));
+    node.hi = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, index * 2u + 1u));
     return node;
 }
 
-SwInstanceRecord swWorldLoadInstance(uint index)
+SwInstanceRecord swWorldLoadInstance(uint scene, uint index)
 {
-    uint offset = tlasRecordOffset + index * 9u;
+    uint offset = SW_WORLD_RECORD_OFFSET(scene) + index * 9u;
     SwInstanceRecord record;
-    record.objectToWorld0 = uintBitsToFloat(swWorld.words[offset]);
-    record.objectToWorld1 = uintBitsToFloat(swWorld.words[offset + 1u]);
-    record.objectToWorld2 = uintBitsToFloat(swWorld.words[offset + 2u]);
-    record.worldToObject0 = uintBitsToFloat(swWorld.words[offset + 3u]);
-    record.worldToObject1 = uintBitsToFloat(swWorld.words[offset + 4u]);
-    record.worldToObject2 = uintBitsToFloat(swWorld.words[offset + 5u]);
-    record.metadata = swWorld.words[offset + 6u];
-    record.blas0 = swWorld.words[offset + 7u];
-    record.blas1 = swWorld.words[offset + 8u];
+    record.objectToWorld0 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset));
+    record.objectToWorld1 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset + 1u));
+    record.objectToWorld2 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset + 2u));
+    record.worldToObject0 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset + 3u));
+    record.worldToObject1 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset + 4u));
+    record.worldToObject2 = uintBitsToFloat(SW_WORLD_LOAD_WORD(scene, offset + 5u));
+    record.metadata = SW_WORLD_LOAD_WORD(scene, offset + 6u);
+    record.blas0 = SW_WORLD_LOAD_WORD(scene, offset + 7u);
+    record.blas1 = SW_WORLD_LOAD_WORD(scene, offset + 8u);
     return record;
 }
 
+// Compatibility wrapper for the single-scene reference harness.
+SwInstanceRecord swWorldLoadInstance(uint index) { return swWorldLoadInstance(0u, index); }
+
 struct SwWorldRayQuery
 {
+    uint scene;
     SwRayQuery child;
     vec3 origin;
     vec3 direction;
@@ -72,9 +89,10 @@ struct SwWorldRayQuery
     bool terminated;
 };
 
-void swWorldRayQueryInitialize(out SwWorldRayQuery q, vec3 origin, vec3 direction,
-                               float tMin, float tMax, uint flags, uint mask)
+void swWorldRayQueryInitializeScene(out SwWorldRayQuery q, vec3 origin, vec3 direction,
+                                    float tMin, float tMax, uint flags, uint mask, uint scene)
 {
+    q.scene = scene;
     q.origin = origin;
     q.direction = direction;
     q.tMin = tMin;
@@ -87,16 +105,30 @@ void swWorldRayQueryInitialize(out SwWorldRayQuery q, vec3 origin, vec3 directio
     q.committedPrimitive = 0u;
     q.committedType = 0u;
     q.committedBarycentrics = vec2(0);
-    q.currentNode = tlasInstanceCount == 0u || q.mask == 0u ? -1 : 0;
+    q.currentNode = SW_WORLD_INSTANCE_COUNT(scene) == 0u || q.mask == 0u ? -1 : 0;
     // The GPU builder propagates any invalid descendant to the TLAS root.
     // Never traverse a failed candidate, even before the host consumes status.
-    if (q.currentNode == 0 && swWorldLoadNode(0u).lo.w < 0.0)
+    if (q.currentNode == 0 && swWorldLoadNode(scene, 0u).lo.w < 0.0)
         q.currentNode = -1;
     q.previousNode = -1;
     q.committedFrontFace = false;
     q.childActive = false;
     q.committedValid = false;
     q.terminated = false;
+}
+
+// Match rayQueryInitializeEXT argument order so lowering can preserve argument
+// evaluation and bind the acceleration structure as its internal scene ID.
+void swWorldRayQueryInitializeEXT(inout SwWorldRayQuery q, uint scene, uint flags, uint mask,
+                                  vec3 origin, float tMin, vec3 direction, float tMax)
+{
+    swWorldRayQueryInitializeScene(q, origin, direction, tMin, tMax, flags, mask, scene);
+}
+
+void swWorldRayQueryInitialize(out SwWorldRayQuery q, vec3 origin, vec3 direction,
+                               float tMin, float tMax, uint flags, uint mask)
+{
+    swWorldRayQueryInitializeScene(q, origin, direction, tMin, tMax, flags, mask, 0u);
 }
 
 bool swWorldRayQueryBox(SwWorldRayQuery q, vec3 lo, vec3 hi)
@@ -127,7 +159,7 @@ void swWorldRayQueryMerge(inout SwWorldRayQuery q)
     if (!q.child.committedValid || q.child.committedT > q.committedT) return;
     q.committedT = q.child.committedT;
     q.committedInstance = q.activeInstance;
-    q.committedCustomIndex = swWorldLoadInstance(q.activeInstance).metadata.y;
+    q.committedCustomIndex = swWorldLoadInstance(q.scene, q.activeInstance).metadata.y;
     q.committedPrimitive = q.child.committedPrimitive;
     q.committedType = q.child.committedType;
     q.committedBarycentrics = q.child.committedBarycentrics;
@@ -180,19 +212,19 @@ bool swWorldRayQueryProceed(inout SwWorldRayQuery q)
         int next = parent;
         if (q.previousNode == parent)
         {
-            Node node = swWorldLoadNode(uint(current));
+            Node node = swWorldLoadNode(q.scene, uint(current));
             if (swWorldRayQueryBox(q, node.lo.xyz, node.hi.xyz))
             {
-                if (uint(current) < tlasLeafBase)
+                if (uint(current) < SW_WORLD_LEAF_BASE(q.scene))
                 {
                     next = 2 * current + 1;
                 }
                 else
                 {
-                    uint index = uint(current) - tlasLeafBase;
-                    if (index < tlasInstanceCount)
+                    uint index = uint(current) - SW_WORLD_LEAF_BASE(q.scene);
+                    if (index < SW_WORLD_INSTANCE_COUNT(q.scene))
                     {
-                        SwInstanceRecord record = swWorldLoadInstance(index);
+                        SwInstanceRecord record = swWorldLoadInstance(q.scene, index);
                         if ((q.mask & record.metadata.x & 255u) != 0u)
                         {
                             vec4 point = vec4(q.origin, 1.0);
@@ -203,17 +235,12 @@ bool swWorldRayQueryProceed(inout SwWorldRayQuery q)
                             vec3 localDirection = vec3(dot(record.worldToObject0, vector),
                                                        dot(record.worldToObject1, vector),
                                                        dot(record.worldToObject2, vector));
-                            swRayQueryInitialize(q.child, localOrigin, localDirection, q.tMin,
-                                                 q.committedT, q.flags, false);
+                            swRayQueryInitializeRange(
+                                q.child, localOrigin, localDirection, q.tMin, q.committedT,
+                                q.flags, false, q.scene, record.metadata.w, record.blas0.x,
+                                record.blas0.y, record.blas0.z, record.blas0.w, record.blas1.x,
+                                record.blas1.y);
                             q.child.instanceFlags = record.metadata.z;
-                            q.child.nodeBase = record.metadata.w;
-                            q.child.leafBase = record.blas0.x;
-                            q.child.primitiveCount = record.blas0.y;
-                            q.child.vertexOffsetWords = record.blas0.z;
-                            q.child.vertexStrideWords = record.blas0.w;
-                            q.child.indexOffsetBytes = record.blas1.x;
-                            q.child.indexType = record.blas1.y;
-                            q.child.currentNode = record.blas0.y == 0u ? -1 : 0;
                             q.activeInstance = index;
                             q.childActive = true;
                         }
@@ -221,7 +248,7 @@ bool swWorldRayQueryProceed(inout SwWorldRayQuery q)
                 }
             }
         }
-        else if (uint(current) < tlasLeafBase && q.previousNode == 2 * current + 1)
+        else if (uint(current) < SW_WORLD_LEAF_BASE(q.scene) && q.previousNode == 2 * current + 1)
         {
             next = 2 * current + 2;
         }
@@ -247,19 +274,19 @@ float swWorldGetIntersectionT(SwWorldRayQuery q, bool committed)
 {
     return committed ? q.committedT : q.child.candidateT;
 }
-uint swWorldGetIntersectionInstanceId(SwWorldRayQuery q, bool committed)
+int swWorldGetIntersectionInstanceId(SwWorldRayQuery q, bool committed)
 {
-    return committed ? q.committedInstance : q.activeInstance;
+    return int(committed ? q.committedInstance : q.activeInstance);
 }
-uint swWorldGetIntersectionCustomIndex(SwWorldRayQuery q, bool committed)
+int swWorldGetIntersectionCustomIndex(SwWorldRayQuery q, bool committed)
 {
-    return committed ? q.committedCustomIndex : swWorldLoadInstance(q.activeInstance).metadata.y;
+    return int(committed ? q.committedCustomIndex : swWorldLoadInstance(q.scene, q.activeInstance).metadata.y);
 }
-uint swWorldGetIntersectionGeometryIndex(SwWorldRayQuery q, bool committed) { return 0u; }
+int swWorldGetIntersectionGeometryIndex(SwWorldRayQuery q, bool committed) { return 0; }
 uint swWorldGetIntersectionSbtRecordOffset(SwWorldRayQuery q, bool committed) { return 0u; }
-uint swWorldGetIntersectionPrimitiveIndex(SwWorldRayQuery q, bool committed)
+int swWorldGetIntersectionPrimitiveIndex(SwWorldRayQuery q, bool committed)
 {
-    return committed ? q.committedPrimitive : q.child.candidatePrimitive;
+    return int(committed ? q.committedPrimitive : q.child.candidatePrimitive);
 }
 vec2 swWorldGetIntersectionBarycentrics(SwWorldRayQuery q, bool committed)
 {
@@ -278,13 +305,13 @@ mat4x3 swWorldRowsToMatrix(vec4 row0, vec4 row1, vec4 row2)
 }
 mat4x3 swWorldGetObjectToWorld(SwWorldRayQuery q, bool committed)
 {
-    SwInstanceRecord instance = swWorldLoadInstance(swWorldGetIntersectionInstanceId(q, committed));
+    SwInstanceRecord instance = swWorldLoadInstance(q.scene, uint(swWorldGetIntersectionInstanceId(q, committed)));
     return swWorldRowsToMatrix(instance.objectToWorld0, instance.objectToWorld1,
                                instance.objectToWorld2);
 }
 mat4x3 swWorldGetWorldToObject(SwWorldRayQuery q, bool committed)
 {
-    SwInstanceRecord instance = swWorldLoadInstance(swWorldGetIntersectionInstanceId(q, committed));
+    SwInstanceRecord instance = swWorldLoadInstance(q.scene, uint(swWorldGetIntersectionInstanceId(q, committed)));
     return swWorldRowsToMatrix(instance.worldToObject0, instance.worldToObject1,
                                instance.worldToObject2);
 }

@@ -182,6 +182,7 @@ class ProgramPrelude : public TIntermTraverser
     void texelFetch_3D();
     void texelFetch_2DArray();
     void texelFetch_2DMS();
+    void texelFetch_2DMSArray();
     void texelFetchOffset_2D();
     void texelFetchOffset_3D();
     void texelFetchOffset_2DArray();
@@ -291,6 +292,7 @@ class ProgramPrelude : public TIntermTraverser
     void textureSize_2DArray();
     void textureSize_2DArrayShadow();
     void textureSize_2DMS();
+    void textureSize_2DMSArray();
     void integerBuiltins();
     void image2dType();
     void imageSize();
@@ -1751,6 +1753,19 @@ ANGLE_ALWAYS_INLINE auto ANGLE_texelFetch(
     int const sample)
 {
     return env.texture->read(uint2(coord), uint32_t(sample));
+}
+)",
+                        textureEnv())
+
+PROGRAM_PRELUDE_DECLARE(texelFetch_2DMSArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_texelFetch(
+    thread ANGLE_TextureEnv<metal::texture2d_ms_array<T>> &env,
+    metal::int3 const coord,
+    int const sample)
+{
+    return env.texture->read(uint2(coord.xy), uint32_t(coord.z), uint32_t(sample));
 }
 )",
                         textureEnv())
@@ -3240,6 +3255,17 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
 )",
                         textureEnv())
 
+PROGRAM_PRELUDE_DECLARE(textureSize_2DMSArray,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
+    thread ANGLE_TextureEnv<metal::texture2d_ms_array<T>> &env)
+{
+    return int3(env.texture->get_width(), env.texture->get_height(), env.texture->get_array_size());
+}
+)",
+                        textureEnv())
+
 PROGRAM_PRELUDE_DECLARE(integerBuiltins, R"(
 template <typename T>
 struct ANGLE_IntegerOutType { using type = T; };
@@ -3958,6 +3984,10 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISampler2DMS:
             case EbtUSampler2DMS:
                 return pp.texelFetch_2DMS();
+            case EbtSampler2DMSArray:
+            case EbtISampler2DMSArray:
+            case EbtUSampler2DMSArray:
+                return pp.texelFetch_2DMSArray();
             default:
                 UNREACHABLE();
         }
@@ -4343,6 +4373,10 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
             case EbtISampler2DMS:
             case EbtUSampler2DMS:
                 return pp.textureSize_2DMS();
+            case EbtSampler2DMSArray:
+            case EbtISampler2DMSArray:
+            case EbtUSampler2DMSArray:
+                return pp.textureSize_2DMSArray();
             default:
                 // Same wrapper for 2D, 2D Shadow, Cube, and Cube Shadow
                 return pp.textureSize_2D();

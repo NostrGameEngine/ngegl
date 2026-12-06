@@ -95,6 +95,9 @@ class TSymbol : angle::NonCopyable
     const ImmutableString mName;
 
   private:
+    // Only the trusted, isolated software-ray-query library may retag its
+    // already-parsed global symbols after name lookup has finished.
+    friend class SoftwareRayQueryLibraryInternalizer;
     const TSymbolUniqueId mUniqueId;
     const std::array<TExtension, 3u> mExtensions;
 

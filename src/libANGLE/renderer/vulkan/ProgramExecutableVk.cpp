@@ -14,8 +14,10 @@
 #include "libANGLE/renderer/vulkan/BufferVk.h"
 #include "libANGLE/renderer/vulkan/AccelerationStructureVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
+#include "libANGLE/AccelerationStructure.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/ProgramPipelineVk.h"
+#include "libANGLE/renderer/vulkan/SoftwareRayQueryStorageLimits.h"
 #include "libANGLE/renderer/vulkan/ProgramVk.h"
 #include "libANGLE/renderer/vulkan/TextureVk.h"
 #include "libANGLE/renderer/vulkan/TransformFeedbackVk.h"
@@ -1861,6 +1863,8 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
     addImageDescriptorSetDesc(&mShaderResourceSetDesc);
     addInputAttachmentDescriptorSetDesc(context, &mShaderResourceSetDesc);
     mAccelerationStructureUniformIndices.clear();
+    mSoftwareRayQuerySceneMap.clear();
+    mSoftwareRayQueryFragmentResources = 0;
     for (uint32_t index = 0; index < mExecutable->getUniforms().size(); ++index)
     {
         const auto &uniform = mExecutable->getUniforms()[index];
@@ -1874,10 +1878,31 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
         {
             // ANGLE exposes each outer array element as a linked 1D uniform, while SPIR-V
             // flattens the original multidimensional resource to one descriptor array.
-            mShaderResourceSetDesc.addBinding(info.binding,
-                VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
-                uniform.getBasicTypeElementCount() * uniform.getOuterArraySizeProduct(),
-                gl_vk::GetShaderStageFlags(info.activeStages), nullptr);
+            const uint32_t count = uniform.getBasicTypeElementCount() * uniform.getOuterArraySizeProduct();
+            if (renderer->supportsNativeRayQuery())
+            {
+                mShaderResourceSetDesc.addBinding(info.binding, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+                                                   count, gl_vk::GetShaderStageFlags(info.activeStages), nullptr);
+            }
+            else
+            {
+                for (uint32_t part = 0; part < angle::software_ray::kScenePartCount; ++part)
+                    mShaderResourceSetDesc.addBinding(info.binding + part, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                       count, gl_vk::GetShaderStageFlags(info.activeStages), nullptr);
+            }
+        }
+        if (!renderer->supportsNativeRayQuery())
+        {
+            // Keep the logical GLES scene ID distinct from Vulkan's assigned
+            // descriptor binding and the flattened descriptor-array element.
+            ANGLE_VK_CHECK(context, uniform.getBinding() >= 0, VK_ERROR_INITIALIZATION_FAILED);
+            const uint32_t logicalFirst = static_cast<uint32_t>(uniform.getBinding()) +
+                                          uniform.getOuterArrayOffset();
+            ANGLE_VK_CHECK(context,
+                           mSoftwareRayQuerySceneMap.addRange(
+                               logicalFirst, info.binding, uniform.getOuterArrayOffset(),
+                               uniform.getBasicTypeElementCount(), gl::kMaxAccelerationStructureBindings),
+                           VK_ERROR_INITIALIZATION_FAILED);
         }
         mAccelerationStructureUniformIndices.push_back(index);
     }
@@ -1889,6 +1914,23 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
     // Textures:
     mTextureSetDesc = {};
     ANGLE_TRY(addTextureDescriptorSetDesc(context, activeTextures, &mTextureSetDesc));
+
+    if (!renderer->supportsNativeRayQuery() && !mAccelerationStructureUniformIndices.empty())
+    {
+        // Count all descriptor sets: software scene buffers share device
+        // limits with application storage, uniforms, textures and images.
+        software_bvh::VulkanRayQueryDescriptorUsage usage;
+        for (const auto *set : {&mDefaultUniformAndXfbSetDesc, &mUniformBuffersSetDesc,
+                                &mShaderResourceSetDesc, &mTextureSetDesc})
+        {
+            vk::DescriptorSetLayoutBindingVector bindings;
+            set->unpackBindings(&bindings);
+            for (const auto &binding : bindings)
+                usage.add(binding.descriptorType, binding.descriptorCount, binding.stageFlags);
+        }
+        ANGLE_VK_CHECK(context, usage.fits(limits), VK_ERROR_FEATURE_NOT_PRESENT);
+        mSoftwareRayQueryFragmentResources = usage.resourcesForStage(VK_SHADER_STAGE_FRAGMENT_BIT);
+    }
 
     ANGLE_TRY(descriptorSetLayoutCache->getDescriptorSetLayout(
         context, mTextureSetDesc, &mDescriptorSetLayouts[DescriptorSetIndex::Texture]));
@@ -2364,31 +2406,60 @@ angle::Result ProgramExecutableVk::updateShaderResourcesDescInfo(
             {
                 auto *structure = contextVk->getState().getAccelerationStructureBinding(
                     uniform.getBinding() + uniform.getOuterArrayOffset() + element);
-                ASSERT(structure && structure->isBuilt());
-                const auto &generation = static_cast<AccelerationStructureVk *>(
-                    structure->getImplementation())->getGeneration();
-                ASSERT(generation);
-                for (gl::ShaderType stage : uniform.activeShaders())
-                    generation->useForRead(contextVk, commandBufferHelper,
-                        VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR, vk::GetPipelineStage(stage));
+                ANGLE_VK_CHECK(contextVk, structure && structure->isBuilt(), VK_ERROR_INITIALIZATION_FAILED);
+                auto *implementation = static_cast<AccelerationStructureVk *>(structure->getImplementation());
                 gl::ShaderType stage = uniform.getFirstActiveShaderType();
                 const auto &info = mVariableInfoMap.getVariableById(stage, uniform.getId(stage));
-                VkAccelerationStructureKHR handle = generation->structure.getHandle();
-                VkWriteDescriptorSetAccelerationStructureKHR acceleration = {};
-                acceleration.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-                acceleration.accelerationStructureCount = 1;
-                acceleration.pAccelerationStructures = &handle;
-                VkWriteDescriptorSet write = {};
-                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                write.pNext = &acceleration;
-                write.dstSet = set;
-                write.dstBinding = info.binding;
-                write.dstArrayElement = uniform.getOuterArrayOffset() + element;
-                write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-                write.descriptorCount = 1;
-                // Regular bindings are queued by updateBuilder above. These disjoint
-                // AS bindings can be written immediately without borrowing pointers.
-                vkUpdateDescriptorSets(contextVk->getDevice(), 1, &write, 0, nullptr);
+                const uint32_t arrayElement = uniform.getOuterArrayOffset() + element;
+                if (contextVk->getRenderer()->supportsNativeRayQuery())
+                {
+                    const auto &generation = implementation->getGeneration();
+                    ANGLE_VK_CHECK(contextVk, generation, VK_ERROR_INITIALIZATION_FAILED);
+                    for (gl::ShaderType active : uniform.activeShaders())
+                        generation->useForRead(contextVk, commandBufferHelper,
+                            VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR, vk::GetPipelineStage(active));
+                    VkAccelerationStructureKHR handle = generation->structure.getHandle();
+                    VkWriteDescriptorSetAccelerationStructureKHR acceleration = {};
+                    acceleration.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+                    acceleration.accelerationStructureCount = 1;
+                    acceleration.pAccelerationStructures = &handle;
+                    VkWriteDescriptorSet write = {};
+                    write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                    write.pNext = &acceleration;
+                    write.dstSet = set;
+                    write.dstBinding = info.binding;
+                    write.dstArrayElement = arrayElement;
+                    write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+                    write.descriptorCount = 1;
+                    vkUpdateDescriptorSets(contextVk->getDevice(), 1, &write, 0, nullptr);
+                }
+                else
+                {
+                    software_bvh::VulkanSceneMap::Descriptor descriptor;
+                    const uint32_t logicalBinding = static_cast<uint32_t>(uniform.getBinding()) +
+                                                    uniform.getOuterArrayOffset() + element;
+                    ANGLE_VK_CHECK(contextVk,
+                                   mSoftwareRayQuerySceneMap.resolve(logicalBinding, info.binding, &descriptor) &&
+                                       descriptor.firstBinding == info.binding,
+                                   VK_ERROR_INITIALIZATION_FAILED);
+                    const auto &candidate = implementation->getStagedSoftwareTop();
+                    ANGLE_VK_CHECK(contextVk, candidate, VK_ERROR_INITIALIZATION_FAILED);
+                    candidate->useForShaderRead(contextVk, commandBufferHelper, uniform.activeShaders());
+                    const auto buffers = candidate->getShaderDescriptors();
+                    std::array<VkWriteDescriptorSet, angle::software_ray::kScenePartCount> writes = {};
+                    for (uint32_t part = 0; part < writes.size(); ++part)
+                    {
+                        writes[part].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                        writes[part].dstSet = set;
+                        writes[part].dstBinding = descriptor.firstBinding + part;
+                        writes[part].dstArrayElement = descriptor.arrayElement;
+                        writes[part].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                        writes[part].descriptorCount = 1;
+                        writes[part].pBufferInfo = &buffers[part];
+                    }
+                    vkUpdateDescriptorSets(contextVk->getDevice(), static_cast<uint32_t>(writes.size()),
+                                           writes.data(), 0, nullptr);
+                }
             }
         }
         mValidDescriptorSetIndices.set(setIndex);

@@ -25,6 +25,7 @@
 #include "compiler/translator/HashNames.h"
 #include "compiler/translator/InfoSink.h"
 #include "compiler/translator/Pragma.h"
+#include "compiler/translator/SoftwareRayQueryScenes.h"
 #include "compiler/translator/SymbolTable.h"
 #include "compiler/translator/ValidateAST.h"
 
@@ -33,6 +34,7 @@ namespace sh
 
 class TCompiler;
 class TParseContext;
+class SoftwareRayQuerySceneBindings;
 #ifdef ANGLE_ENABLE_HLSL
 class TranslatorHLSL;
 #endif  // ANGLE_ENABLE_HLSL
@@ -223,10 +225,21 @@ class TCompiler : public TShHandleBase
         return mShaderVersion == 100 && !IsWebGLBasedSpec(mShaderSpec);
     }
 
+    const std::vector<SoftwareRayQuerySceneBindings::ResourceMapping> &
+    getSoftwareRayQueryResourceMappingsForLink() const
+    {
+        return mSoftwareRayQueryResourceMappings;
+    }
+
     // Get built-in extensions with default behavior.
     const TExtensionBehavior &getExtensionBehavior() const;
 
   protected:
+    // Internal scene metadata is separate from GLES-visible shader reflection.
+    std::vector<SoftwareRayQuerySceneBindings::ResourceMapping> &getSoftwareRayQueryResourceMappings()
+    {
+        return mSoftwareRayQueryResourceMappings;
+    }
     // Translate to object code. May generate performance warnings through the diagnostics.
     [[nodiscard]] virtual bool translate(TIntermBlock *root,
                                          const ShCompileOptions &compileOptions,
@@ -289,6 +302,11 @@ class TCompiler : public TShHandleBase
     ShCompileOptions adjustOptions(const ShCompileOptions &compileOptionsIn);
     TIntermBlock *compileTreeImpl(angle::Span<const char *const> shaderStrings,
                                   const ShCompileOptions &compileOptions);
+    TIntermBlock *parseSoftwareRayQueryLibrary(const ShCompileOptions &compileOptions,
+                                                 const std::string *resourcePrefix = nullptr,
+                                                 int internalStorageSlots = 0);
+    TIntermBlock *parseSoftwareRayQueryLibraryForScenes(
+        const ShCompileOptions &compileOptions, const SoftwareRayQuerySceneBindings &scenes);
 
     // Fetches and stores shader metadata that is not stored within the AST itself, such as shader
     // version.
@@ -312,6 +330,11 @@ class TCompiler : public TShHandleBase
     // Built-in symbol table for the given language, spec, and resources.
     // It is preserved from compile-to-compile.
     TSymbolTable mSymbolTable;
+    // Kept in the compile pool until the software ray-query lowering consumes it.
+    TIntermBlock *mSoftwareRayQueryLibraryRoot = nullptr;
+    // Resource-specific helper parsed after collecting the user's AS uniforms.
+    TIntermBlock *mSoftwareRayQuerySceneLibraryRoot = nullptr;
+    std::vector<SoftwareRayQuerySceneBindings::ResourceMapping> mSoftwareRayQueryResourceMappings;
     // Built-in extensions with default behavior.
     TExtensionBehavior mExtensionBehavior;
 

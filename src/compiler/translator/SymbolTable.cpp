@@ -146,6 +146,23 @@ void TSymbolTable::pop()
     mPrecisionStack.pop_back();
 }
 
+TSymbolTable::ScopedGlobalLevelSuspension::ScopedGlobalLevelSuspension(TSymbolTable *table)
+    : mTable(table)
+{
+    ASSERT(mTable && mTable->atGlobalLevel() && mTable->mPrecisionStack.size() >= 2);
+    mGlobal = std::move(mTable->mTable.back());
+    mTable->mTable.pop_back();
+    mPrecision = std::move(mTable->mPrecisionStack.back());
+    mTable->mPrecisionStack.pop_back();
+}
+
+TSymbolTable::ScopedGlobalLevelSuspension::~ScopedGlobalLevelSuspension()
+{
+    ASSERT(mTable->isEmpty());
+    mTable->mTable.push_back(std::move(mGlobal));
+    mTable->mPrecisionStack.push_back(std::move(mPrecision));
+}
+
 const TFunction *TSymbolTable::markFunctionHasPrototypeDeclaration(
     const ImmutableString &mangledName,
     bool *hadPrototypeDeclarationOut) const

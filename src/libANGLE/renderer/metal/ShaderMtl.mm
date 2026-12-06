@@ -53,6 +53,8 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
 {
     ContextMtl *contextMtl = mtl::GetImpl(context);
     DisplayMtl *displayMtl = contextMtl->getDisplay();
+    options->softwareRayQueryNGE = context->getExtensions().rayQueryNGE &&
+                                    !displayMtl->supportsNativeNGERayQuery();
 
     // Create a new compiled shader state.  Currently running program link jobs will use the
     // previous state.

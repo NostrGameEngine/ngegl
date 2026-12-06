@@ -441,6 +441,9 @@ class TextureMtl : public TextureImpl
     std::map<int, gl::TexLevelArray<ImageDefinitionMtl>> mTexImageDefs;
     // 1st index = image index, 2nd index = samples count.
     std::map<gl::ImageIndex, gl::RenderToTextureImageMap<RenderTargetMtl>> mRenderTargets;
+    // RenderTargetMtl holds weak references; keep multisample-array slice views
+    // alive for as long as their backing storage is current.
+    std::map<gl::ImageIndex, mtl::TextureRef> mMultisampleArraySliceViews;
     std::map<gl::ImageIndex, gl::RenderToTextureImageMap<mtl::TextureRef>> mImplicitMSTextures;
 
     // Lazily populated 2D views for shader storage images.

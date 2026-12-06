@@ -6,6 +6,8 @@
 
 #include "compiler/translator/msl/TranslatorMSL.h"
 
+#include <unordered_set>
+
 #include "angle_gl.h"
 #include "common/utilities.h"
 #include "compiler/translator/ImmutableStringBuilder.h"
@@ -1366,6 +1368,7 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     size_t storageIndex   = 0;
     size_t computeUniformIndex = 0;
     bool storageSupported = true;
+    std::unordered_set<int> seenSoftwareSceneResources;
     if (!ReduceInterfaceBlocks(
             *this, *root, [&idGen]() { return idGen.createNewName().rawName(); },
             [&](const TVariable &oldVar, const TVariable &newVar) {
@@ -1376,20 +1379,59 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                 {
                     return;
                 }
+                const SoftwareRayQuerySceneBindings::ResourceMapping *sceneResource = nullptr;
+                if (compileOptions.softwareRayQueryNGE && !uniform)
+                {
+                    for (const auto &resource : getSoftwareRayQueryResourceMappingsForLink())
+                    {
+                        if (resource.resourceId == oldVar.uniqueId().get())
+                        {
+                            if (sceneResource)
+                            {
+                                storageSupported = false;
+                                return;
+                            }
+                            sceneResource = &resource;
+                        }
+                    }
+                }
+                if (sceneResource &&
+                    !seenSoftwareSceneResources.insert(sceneResource->resourceId).second)
+                {
+                    getInfoSink().info << "Duplicate Metal software scene resource.\n";
+                    storageSupported = false;
+                    return;
+                }
                 const bool atomic  = oldVar.symbolType() == SymbolType::AngleInternal &&
                                      type.getInterfaceBlock()->name() == "ANGLEAtomicCounters";
                 const size_t count = type.getArraySizeProduct();
                 const bool compute = getShaderType() == GL_COMPUTE_SHADER;
                 const size_t storageLimit = compute ? kMetalComputeStorageBuffers
                                                     : kMetalGraphicsStorageBuffers;
-                if (!atomic && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
+                if (!atomic && !sceneResource && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
                                         : storageIndex + count > storageLimit))
                 {
                     getInfoSink().info << "Metal shader buffer binding limit exceeded.\n";
                     storageSupported = false;
                     return;
                 }
-                const size_t index = atomic    ? (compute ? 22 : angle::metal::kGraphicsStorageEndBinding)
+                uint32_t sceneIndex = 0;
+                uint32_t sceneLastIndex = 0;
+                if (sceneResource &&
+                    (!count || count != sceneResource->count ||
+                     !angle::software_ray::MetalArgumentIndex(sceneResource->first,
+                                                               sceneResource->part, &sceneIndex) ||
+                     uint64_t{sceneResource->first} + count - 1 > UINT32_MAX ||
+                     !angle::software_ray::MetalArgumentIndex(
+                         static_cast<uint32_t>(uint64_t{sceneResource->first} + count - 1),
+                         sceneResource->part, &sceneLastIndex)))
+                {
+                    getInfoSink().info << "Invalid Metal software scene argument range.\n";
+                    storageSupported = false;
+                    return;
+                }
+                const size_t index = sceneResource ? sceneIndex
+                                     : atomic    ? (compute ? 22 : angle::metal::kGraphicsStorageEndBinding)
                                      : uniform ? kMetalComputeUniformSlots[computeUniformIndex]
                                      : compute ? storageIndex
                                                : kMetalGraphicsStorageBufferStart + storageIndex;
@@ -1403,11 +1445,14 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                 info.uniformIndex    = computeUniformIndex;
                 info.descriptorCount = count;
                 info.descriptorArray = type.isArray();
+                info.softwareScene = sceneResource != nullptr;
+                info.sceneMetadata = sceneResource &&
+                                     sceneResource->part == angle::software_ray::ScenePart::Metadata;
                 if (uniform)
                 {
                     computeUniformIndex += count;
                 }
-                else if (!atomic)
+                else if (!atomic && !sceneResource)
                 {
                     storageIndex += count;
                 }
@@ -1429,12 +1474,12 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                 for (size_t element = 0; element < count; ++element)
                 {
                     const size_t slot = StorageBufferSlot(info, element);
-                    if (slot ==
+                    if (!sceneResource && (slot ==
                             static_cast<size_t>(compileOptions.metal.driverUniformsBindingIndex) ||
                         slot ==
                             static_cast<size_t>(compileOptions.metal.defaultUniformsBindingIndex) ||
                         slot ==
-                            static_cast<size_t>(compileOptions.metal.UBOArgumentBufferBindingIndex))
+                            static_cast<size_t>(compileOptions.metal.UBOArgumentBufferBindingIndex)))
                     {
                         getInfoSink().info
                             << "Metal shader buffer bindings overlap reserved uniform slots.\n";
@@ -1454,12 +1499,19 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                     translatorMetalReflection.addComputeUniformBinding(info.blockName,
                                                                        std::move(slots));
                 }
-                else if (!atomic)
+                else if (!atomic && !sceneResource)
                 {
                     translatorMetalReflection.addStorageBufferBinding(info.blockName, info.index);
                 }
             }))
     {
+        return false;
+    }
+
+    if (compileOptions.softwareRayQueryNGE &&
+        seenSoftwareSceneResources.size() != getSoftwareRayQueryResourceMappingsForLink().size())
+    {
+        getInfoSink().info << "Metal software scene resource was not lowered.\n";
         return false;
     }
 

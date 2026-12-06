@@ -12,11 +12,13 @@
 #include <array>
 #include <limits>
 
+#include "common/metal_shader_bindings.h"
 #include "common/span_util.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/renderer/metal/AccelerationStructureMtl.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
+#include "libANGLE/renderer/metal/DisplayMtl.h"
 #include "libANGLE/renderer/metal/TextureMtl.h"
 #include "libANGLE/renderer/metal/blocklayoutMetal.h"
 #include "libANGLE/renderer/metal/renderermtl_utils.h"
@@ -2305,7 +2307,7 @@ angle::Result ProgramExecutableMtl::encodeAccelerationStructures(
     auto &encoder = compute ? mComputeAccelerationStructureEncoder : variant->accelerationStructureEncoder;
     if (!encoder.metalArgBufferEncoder)
         InitArgumentBufferEncoder(context, compute ? mComputeFunction.get() : variant->metalShader.get(),
-                                   18, &encoder);
+                                   angle::metal::kRayQueryArgumentBufferBinding, &encoder);
     ANGLE_CHECK(context, encoder.metalArgBufferEncoder, "Missing acceleration structure argument encoder",
                 GL_INVALID_OPERATION);
     mtl::BufferSlice arguments;
@@ -2325,17 +2327,30 @@ angle::Result ProgramExecutableMtl::encodeAccelerationStructures(
                         structure->getKind() == gl::AccelerationStructure::Kind::Top,
                         "Missing built top-level acceleration structure", GL_INVALID_OPERATION);
             auto *native = static_cast<AccelerationStructureMtl *>(structure->getImplementation());
-            const auto &generation = native->getGeneration();
-            ANGLE_CHECK(context, generation, "Missing acceleration structure generation", GL_INVALID_OPERATION);
-            [encoder.metalArgBufferEncoder setAccelerationStructure:generation->get() atIndex:uniform.getBinding() + uniform.getOuterArrayOffset() + element];
-            native->useForRead(render, compute, stage);
+            const uint32_t binding = uniform.getBinding() + uniform.getOuterArrayOffset() + element;
+            if (context->getDisplay()->supportsNativeNGERayQuery())
+            {
+                const auto &generation = native->getGeneration();
+                ANGLE_CHECK(context, generation, "Missing acceleration structure generation", GL_INVALID_OPERATION);
+                [encoder.metalArgBufferEncoder setAccelerationStructure:generation->get() atIndex:binding];
+                native->useForRead(render, compute, stage);
+            }
+            else
+            {
+                const auto &candidate = native->getStagedSoftwareTop();
+                ANGLE_CHECK(context, candidate, "Missing software acceleration structure candidate", GL_INVALID_OPERATION);
+                ANGLE_TRY(candidate->encodeArgumentBuffer(context, stage, render, compute,
+                                                          encoder.metalArgBufferEncoder.get(), binding));
+            }
         }
     }
     arguments.buffer()->unmapAndFlushSubset(context, arguments.offset(), bytes);
     if (compute)
-        compute->setBuffer(arguments.buffer(), arguments.offset(), 18);
+        compute->setBuffer(arguments.buffer(), arguments.offset(),
+                           angle::metal::kRayQueryArgumentBufferBinding);
     else
-        render->setBuffer(stage, arguments.buffer(), arguments.offset(), 18);
+        render->setBuffer(stage, arguments.buffer(), arguments.offset(),
+                          angle::metal::kRayQueryArgumentBufferBinding);
     return angle::Result::Continue;
 }
 

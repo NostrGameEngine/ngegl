@@ -62,6 +62,8 @@ vulkan_backend_sources = [
   "ShaderVk.h",
   "ShareGroupVk.cpp",
   "ShareGroupVk.h",
+  "SoftwareRayQuerySceneMap.h",
+  "SoftwareRayQueryStorageLimits.h",
   "Suballocation.cpp",
   "Suballocation.h",
   "SurfaceVk.cpp",

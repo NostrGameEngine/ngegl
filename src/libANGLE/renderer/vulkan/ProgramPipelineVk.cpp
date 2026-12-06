@@ -39,6 +39,7 @@ angle::Result ProgramPipelineVk::link(const gl::Context *glContext,
     ProgramExecutableVk *executableVk         = vk::GetImpl(&glExecutable);
     SpvSourceOptions options                  = SpvCreateSourceOptions(contextVk->getFeatures(),
                                                                        renderer->getMaxColorInputAttachmentCount());
+    options.softwareRayQueryNGE = !renderer->supportsNativeRayQuery();
     SpvProgramInterfaceInfo spvProgramInterfaceInfo = {};
 
     reset(contextVk);
@@ -80,6 +81,12 @@ angle::Result ProgramPipelineVk::link(const gl::Context *glContext,
         const gl::SharedProgramExecutable &glShaderExecutable =
             mState.getShaderProgramExecutable(shaderType);
         ProgramExecutableVk *programExecutableVk = vk::GetImpl(glShaderExecutable.get());
+        ANGLE_VK_CHECK(contextVk,
+                       !options.softwareRayQueryNGE ||
+                           SpvAssignSoftwareRayQueryPipelineResources(
+                               glExecutable, shaderType, programExecutableVk->getVariableInfoMap(),
+                               &executableVk->mVariableInfoMap),
+                       VK_ERROR_INITIALIZATION_FAILED);
         executableVk->mDefaultUniformBlocks[shaderType] =
             programExecutableVk->getSharedDefaultUniformBlock(shaderType);
 

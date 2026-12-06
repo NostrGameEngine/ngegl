@@ -264,6 +264,16 @@ using OutputVariable      = ShaderVariable;
 using InterfaceBlockField = ShaderVariable;
 using Varying             = ShaderVariable;
 
+// Internal compiler-to-backend metadata. These entries are not GLES SSBO
+// reflection and never describe application binding points.
+struct SoftwareRayQueryResource
+{
+    uint32_t first;
+    uint32_t count;
+    uint32_t part;
+    uint32_t spirvId;
+};
+
 struct InterfaceBlock
 {
     InterfaceBlock();

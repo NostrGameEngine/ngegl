@@ -198,6 +198,7 @@ constexpr UnmangledEntry::UnmangledEntry(const char *name,
 class TSymbolTable : angle::NonCopyable, TSymbolTableBase
 {
   public:
+    class ScopedGlobalLevelSuspension;
     TSymbolTable();
     // To start using the symbol table after construction:
     // * initializeBuiltIns() needs to be called.
@@ -334,6 +335,21 @@ class TSymbolTable : angle::NonCopyable, TSymbolTableBase
     // size can also be checked against latter input primitive type declaration.
     const TVariable *mGlInVariableWithArraySize;
     friend struct SymbolIdChecker;
+};
+
+// Temporarily hides the user global scope while a trusted internal library is
+// parsed. The shared ID counter is deliberately retained so the two trees can
+// later coexist. Precision and the original scope are restored on every exit.
+class TSymbolTable::ScopedGlobalLevelSuspension final : angle::NonCopyable
+{
+  public:
+    explicit ScopedGlobalLevelSuspension(TSymbolTable *table);
+    ~ScopedGlobalLevelSuspension();
+
+  private:
+    TSymbolTable *mTable;
+    std::unique_ptr<TSymbolTableLevel> mGlobal;
+    std::unique_ptr<PrecisionStackLevel> mPrecision;
 };
 
 }  // namespace sh

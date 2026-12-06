@@ -23,6 +23,12 @@
 #include "compiler/translator/OutputTree.h"
 #include "compiler/translator/ParseContext.h"
 #include "compiler/translator/SizeClipCullDistance.h"
+#include "compiler/translator/SoftwareRayQueryBuiltins.h"
+#include "compiler/translator/SoftwareRayQueryFunctions.h"
+#include "compiler/translator/SoftwareRayQueryLowering.h"
+#include "compiler/translator/SoftwareRayQueryScenes.h"
+#include "compiler/translator/SoftwareRayQuerySlots.h"
+#include "compiler/translator/SoftwareRayQuerySource.h"
 #include "compiler/translator/ir/src/compile.h"
 #include "compiler/translator/tree_ops/ClampFragDepth.h"
 #include "compiler/translator/tree_ops/ClampIndirectIndices.h"
@@ -55,6 +61,7 @@
 #include "compiler/translator/tree_util/FindSymbolNode.h"
 #include "compiler/translator/tree_util/IntermNodePatternMatcher.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
+#include "compiler/translator/tree_util/IntermTraverse.h"
 #include "compiler/translator/tree_util/ReplaceShadowingVariables.h"
 #include "compiler/translator/tree_util/ReplaceVariable.h"
 #include "compiler/translator/util.h"
@@ -71,6 +78,20 @@ namespace sh
 
 namespace
 {
+// Keep the software compilation mode distinct from native code and fail
+// closed if lowering leaves an opaque ray-query or scene symbol behind.
+class SoftwareRayQueryUseDetector final : public TIntermTraverser
+{
+  public:
+    SoftwareRayQueryUseDetector() : TIntermTraverser(true, false, false) {}
+    void visitSymbol(TIntermSymbol *symbol) override
+    {
+        used |= symbol->getBasicType() == EbtRayQueryNGE ||
+                symbol->getBasicType() == EbtAccelerationStructureNGE;
+    }
+    bool used = false;
+};
+
 // Helper that returns if a top-level node is unused.  If it's a function, the function prototype is
 // returned as well.
 bool IsTopLevelNodeUnusedFunction(const CallDAG &callDag,
@@ -471,6 +492,112 @@ TIntermBlock *TCompiler::compileTreeForTesting(angle::Span<const char *const> sh
     return compileTreeImpl(shaderStrings, compileOptions);
 }
 
+// Parse trusted software helper definitions in a separate global scope.  The
+// same symbol table supplies unique IDs shared with the subsequent user parse,
+// while popping this scope prevents helper names from becoming user-visible.
+// This provisional resource interface will be replaced by backend-specific
+// internal resources before the library is inserted into the user AST.
+TIntermBlock *TCompiler::parseSoftwareRayQueryLibrary(const ShCompileOptions &compileOptions,
+                                                         const std::string *resourcePrefix,
+                                                         int internalStorageSlots)
+{
+    ASSERT(mSymbolTable.isEmpty());
+    TScopedSymbolTableLevel helperLevel(&mSymbolTable);
+    ShCompileOptions helperOptions = compileOptions;
+    helperOptions.useIR = false;
+    helperOptions.initGLPosition = false;
+    ShBuiltInResources helperResources = mResources;
+    // These are temporary internal parser bindings, not advertised GLES caps.
+    // Backend limits and collisions must still be checked at program link.
+    if (resourcePrefix && internalStorageSlots > helperResources.MaxShaderStorageBufferBindings)
+        helperResources.MaxShaderStorageBufferBindings = internalStorageSlots;
+    TParseContext helperContext(mSymbolTable, mExtensionBehavior, mShaderType, mShaderSpec,
+                                helperOptions, &mDiagnostics, helperResources, getOutputType());
+    const char *prefix = R"ANGLE_RAY(#version 310 es
+precision highp float;
+precision highp int;
+struct Node { vec4 lo; vec4 hi; };
+layout(std430) readonly buffer SwInternalWorld { uvec4 words[]; } swInternalWorld;
+layout(std430) readonly buffer SwInternalNodes { uvec4 words[]; } swInternalNodes;
+layout(std430) readonly buffer SwInternalGeometry { uint words[]; } swInternalGeometry;
+layout(std430) readonly buffer SwInternalIndices { uint words[]; } swInternalIndices;
+layout(std430) readonly buffer SwInternalMetadata { uvec4 value; } swInternalMetadata;
+Node swInternalLoadNode(uint index) {
+    Node n; n.lo = uintBitsToFloat(swInternalNodes.words[index * 2u]);
+    n.hi = uintBitsToFloat(swInternalNodes.words[index * 2u + 1u]); return n;
+}
+#define SW_RAY_NO_SINGLE_BLAS_WRAPPER
+#define SW_RAY_LOAD_GEOMETRY_WORD(scene,index) swInternalGeometry.words[index]
+#define SW_RAY_LOAD_INDEX_WORD(scene,index) swInternalIndices.words[index]
+#define SW_RAY_LOAD_NODE(scene,index) swInternalLoadNode(index)
+#define SW_RAY_LOAD_VERTEX(scene,element,offset,stride,indexOffset,type) swRayReadVertex(scene,element,offset,stride,indexOffset,type)
+#define SW_WORLD_LOAD_WORD(scene,index) swInternalWorld.words[index]
+#define SW_WORLD_LEAF_BASE(scene) swInternalMetadata.value.x
+#define SW_WORLD_INSTANCE_COUNT(scene) swInternalMetadata.value.y
+#define SW_WORLD_RECORD_OFFSET(scene) swInternalMetadata.value.z
+)ANGLE_RAY";
+    const auto library = GetSoftwareRayQuerySource();
+    const char *suffix = mShaderType == GL_COMPUTE_SHADER
+                             ? "\nlayout(local_size_x=1) in;\nvoid main() {}\n"
+                             : "\nvoid main() {}\n";
+    const std::array<const char *, 5> sources = {{resourcePrefix ? resourcePrefix->c_str() : prefix,
+                                                 library.geometry.data(),
+                                                 library.triangle.data(), library.instances.data(),
+                                                 suffix}};
+    if (PaParseStrings(angle::Span<const char *const>(sources.data(), sources.size()), nullptr,
+                       &helperContext) != 0 ||
+        !helperContext.postParseChecks())
+    {
+        return nullptr;
+    }
+    TIntermBlock *libraryRoot = helperContext.getTreeRoot();
+    const char *failedHelper = nullptr;
+    if (!ValidateSoftwareRayQueryHelpers(libraryRoot, &failedHelper))
+    {
+        mInfoSink.info << "Invalid or missing software ray-query helper: " << failedHelper << "\n";
+        return nullptr;
+    }
+    if (!InternalizeSoftwareRayQueryLibrary(libraryRoot))
+    {
+        mInfoSink.info << "Invalid software ray-query library declarations\n";
+        return nullptr;
+    }
+    return libraryRoot;
+}
+
+// Build a resource-specific helper after the user shader has been parsed. Its
+// binding qualifiers are temporary and must be remapped by the backends after
+// link; this function alone must not enable the public fallback.
+TIntermBlock *TCompiler::parseSoftwareRayQueryLibraryForScenes(
+    const ShCompileOptions &compileOptions, const SoftwareRayQuerySceneBindings &scenes)
+{
+    if (!mSymbolTable.atGlobalLevel() || mResources.MaxAccelerationStructureBindingsNGE < 0)
+        return nullptr;
+    std::vector<std::array<uint32_t, angle::software_ray::kScenePartCount>> allocations;
+    uint64_t nextSlot = 0;
+    for (const auto &binding : scenes.bindings())
+    {
+        std::array<uint32_t, angle::software_ray::kScenePartCount> parts;
+        for (auto &part : parts)
+        {
+            if (nextSlot > static_cast<uint64_t>(std::numeric_limits<int>::max()) ||
+                nextSlot + binding.count > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+                return nullptr;
+            part = static_cast<uint32_t>(nextSlot);
+            nextSlot += binding.count;
+        }
+        allocations.push_back(parts);
+    }
+    std::string prefix = "#version 310 es\nprecision highp float; precision highp int;\n";
+    std::string resources;
+    if (!scenes.makeResourceSource(allocations,
+            static_cast<uint32_t>(mResources.MaxAccelerationStructureBindingsNGE), &resources))
+        return nullptr;
+    prefix += resources;
+    TSymbolTable::ScopedGlobalLevelSuspension suspend(&mSymbolTable);
+    return parseSoftwareRayQueryLibrary(compileOptions, &prefix, static_cast<int>(nextSlot));
+}
+
 TIntermBlock *TCompiler::compileTreeImpl(angle::Span<const char *const> shaderStrings,
                                          const ShCompileOptions &compileOptions)
 {
@@ -488,6 +615,15 @@ TIntermBlock *TCompiler::compileTreeImpl(angle::Span<const char *const> shaderSt
     {
         mSourcePath = shaderStrings[0];
         ++firstSource;
+    }
+
+    if (compileOptions.softwareRayQueryNGE)
+    {
+        mSoftwareRayQueryLibraryRoot = parseSoftwareRayQueryLibrary(compileOptions);
+        if (mSoftwareRayQueryLibraryRoot == nullptr)
+        {
+            return nullptr;
+        }
     }
 
     TParseContext parseContext(mSymbolTable, mExtensionBehavior, mShaderType, mShaderSpec,
@@ -584,6 +720,94 @@ TIntermBlock *TCompiler::compileTreeImpl(angle::Span<const char *const> shaderSt
         }
     }
 
+    if (compileOptions.softwareRayQueryNGE && root)
+    {
+        SoftwareRayQuerySceneBindings sceneBindings;
+        if (mResources.MaxAccelerationStructureBindingsNGE < 0 ||
+            !sceneBindings.collect(root, static_cast<uint32_t>(mResources.MaxAccelerationStructureBindingsNGE)))
+        {
+            mInfoSink.info << "Software ray-query scene binding range is invalid\n";
+            return nullptr;
+        }
+        SoftwareRayQuerySlots querySlots;
+        if (!querySlots.collect(root))
+        {
+            mInfoSink.info << "Software ray-query state exceeds the supported handle space\n";
+            return nullptr;
+        }
+        std::vector<std::string> activeSceneNames;
+        for (const ShaderVariable &uniform : mUniforms)
+            if (uniform.type == GL_ACCELERATION_STRUCTURE && uniform.active)
+                activeSceneNames.push_back(uniform.name);
+        if (!sceneBindings.retainActiveUniforms(activeSceneNames))
+        {
+            mInfoSink.info << "Software ray-query active scene reflection mismatch\n";
+            return nullptr;
+        }
+        // Uniform reflection was collected from the original tree. The GL
+        // linker rejects overlapping active AS bindings, so those invalid
+        // programs only need an unambiguous helper tree to compile as shaders.
+        sceneBindings.removeOverlapsForLinkValidation();
+        // Build private resources from the original opaque uniform declarations.
+        if (querySlots.totalCount() != 0)
+        {
+            mSoftwareRayQuerySceneLibraryRoot =
+                parseSoftwareRayQueryLibraryForScenes(compileOptions, sceneBindings);
+            if (!mSoftwareRayQuerySceneLibraryRoot ||
+                !sceneBindings.collectResourceMappings(mSoftwareRayQuerySceneLibraryRoot,
+                                                        &mSoftwareRayQueryResourceMappings))
+            {
+                mInfoSink.info << "Software ray-query scene helper generation failed\n";
+                return nullptr;
+            }
+        }
+        SoftwareRayQueryFunctions queryFunctions;
+        if (!queryFunctions.collect(root, &mSymbolTable))
+        {
+            mInfoSink.info << "Software ray-query function planning failed\n";
+            return nullptr;
+        }
+        if (querySlots.totalCount() != 0)
+        {
+            TIntermBlock *library = mSoftwareRayQuerySceneLibraryRoot;
+            if (!library)
+            {
+                mInfoSink.info << "Software ray-query helper is unavailable\n";
+                return nullptr;
+            }
+            TVariable *state =
+                CreateSoftwareRayQueryState(&mSymbolTable, library, querySlots.totalCount());
+            if (!state)
+            {
+                mInfoSink.info << "Software ray-query state creation failed\n";
+                return nullptr;
+            }
+            TIntermSequence declarations = *library->getSequence();
+            for (TIntermNode *entry : declarations)
+            {
+                TIntermDeclaration *decl = entry->getAsDeclarationNode();
+                if (!decl)
+                    continue;
+                for (TIntermNode *item : *decl->getSequence())
+                {
+                    TIntermSymbol *symbol = item->getAsSymbolNode();
+                    if (symbol && symbol->getBasicType() == EbtInterfaceBlock)
+                        mSymbolTable.markStaticUse(symbol->variable());
+                }
+            }
+            declarations.push_back(CreateTempDeclarationNode(state));
+            root->getSequence()->insert(root->getSequence()->begin(), declarations.begin(),
+                                        declarations.end());
+            if (!PrepareSoftwareRayQueryUserTree(this, root, &mSymbolTable,
+                                                 mCompileOptions.separateCompoundStructDeclarations) ||
+                !RewriteSoftwareRayQueryUserTree(this, root, &mSymbolTable, library, state,
+                                                 querySlots, queryFunctions))
+            {
+                mInfoSink.info << "Software ray-query shader lowering failed\n";
+                return nullptr;
+            }
+        }
+    }
     return root;
 }
 
@@ -1222,6 +1446,16 @@ ShCompileOptions TCompiler::adjustOptions(const ShCompileOptions &compileOptions
 {
     ShCompileOptions compileOptions = compileOptionsIn;
 
+    // The software ray-query rewrite consumes and produces AST nodes. Use the
+    // AST frontend for the entire shader when the software path is selected.
+    if (compileOptions.softwareRayQueryNGE)
+    {
+        compileOptions.useIR = false;
+        // Opaque declarations left in the tree would be mistaken for active
+        // scene resources even though reflection and linking exclude them.
+        compileOptions.removeInactiveVariables = true;
+    }
+
     // Apply key workarounds.
     if (shouldFlattenPragmaStdglInvariantAll())
     {
@@ -1251,8 +1485,9 @@ ShCompileOptions TCompiler::adjustOptions(const ShCompileOptions &compileOptions
         compileOptions.expandFragmentOutputsToVec4   = false;
     }
 
-    // Native ray queries currently use the AST translator on both backends.
-    if (mResources.NGE_ray_query) compileOptions.useIR = false;
+    // Ray-query lowering and its fail-closed guard currently require the AST.
+    if (mResources.NGE_ray_query || compileOptions.softwareRayQueryNGE)
+        compileOptions.useIR = false;
 
 #if !defined(ANGLE_IR)
     compileOptions.useIR = false;
@@ -1300,6 +1535,16 @@ bool TCompiler::compile(angle::Span<const char *const> shaderStrings,
 
         if (compileOptions.objectCode && root)
         {
+            if (compileOptions.softwareRayQueryNGE)
+            {
+                SoftwareRayQueryUseDetector detector;
+                root->traverse(&detector);
+                if (detector.used)
+                {
+                    mInfoSink.info << "Software NGE ray query shader lowering left opaque symbols.\n";
+                    return false;
+                }
+            }
             PerformanceDiagnostics perfDiagnostics(&mDiagnostics);
             if (!translate(root, compileOptions, &perfDiagnostics))
             {
@@ -1534,6 +1779,9 @@ void TCompiler::collectInterfaceBlocks()
 
 void TCompiler::clearResults()
 {
+    mSoftwareRayQueryLibraryRoot = nullptr;
+    mSoftwareRayQuerySceneLibraryRoot = nullptr;
+    mSoftwareRayQueryResourceMappings.clear();
     mInfoSink.info.erase();
     mInfoSink.obj.erase();
     mInfoSink.debug.erase();

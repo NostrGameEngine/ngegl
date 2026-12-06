@@ -605,6 +605,18 @@ const std::vector<InterfaceBlock> *GetUniformBlocks(const ShHandle handle)
     return &compiler->getUniformBlocks();
 }
 
+std::vector<SoftwareRayQueryResource> GetSoftwareRayQueryResources(const ShHandle handle)
+{
+    std::vector<SoftwareRayQueryResource> result;
+    TCompiler *compiler = GetCompilerFromHandle(handle);
+    if (!compiler)
+        return result;
+    for (const auto &mapping : compiler->getSoftwareRayQueryResourceMappingsForLink())
+        result.push_back({mapping.first, mapping.count, static_cast<uint32_t>(mapping.part),
+                          mapping.spirvId});
+    return result;
+}
+
 const std::vector<InterfaceBlock> *GetShaderStorageBlocks(const ShHandle handle)
 {
     ASSERT(handle);

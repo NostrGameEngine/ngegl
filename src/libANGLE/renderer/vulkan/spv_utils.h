@@ -37,6 +37,7 @@ struct SpvSourceOptions
     bool supportsTransformFeedbackEmulation = false;
     bool enableTransformFeedbackEmulation   = false;
     bool supportsDepthStencilInputAttachments = false;
+    bool softwareRayQueryNGE = false;
 };
 
 SpvSourceOptions SpvCreateSourceOptions(const angle::FeaturesVk &features,
@@ -190,6 +191,17 @@ void SpvAssignTransformFeedbackLocations(gl::ShaderType shaderType,
 // Retrieves the compiled SPIR-V code for each shader stage.
 void SpvGetShaderSpirvCode(const gl::ProgramState &programState,
                            gl::ShaderMap<const angle::spirv::Blob *> *spirvBlobsOut);
+
+// Link private software scene resource IDs to their reserved descriptor slots.
+// Returns false for missing, inconsistent or invalid shader metadata.
+bool SpvAssignSoftwareRayQueryResources(const gl::ProgramState &programState,
+                                        ShaderInterfaceVariableInfoMap *variableInfoMapOut);
+
+bool SpvAssignSoftwareRayQueryPipelineResources(
+    const gl::ProgramExecutable &programExecutable,
+    gl::ShaderType shaderType,
+    const ShaderInterfaceVariableInfoMap &sourceMap,
+    ShaderInterfaceVariableInfoMap *variableInfoMapOut);
 
 // Calls |SpvAssign*Locations| as necessary.
 void SpvAssignAllLocations(const SpvSourceOptions &options,

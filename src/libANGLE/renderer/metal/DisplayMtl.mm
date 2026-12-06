@@ -772,6 +772,7 @@ void DisplayMtl::ensureCapsInitialized() const
 
     // Fill extension and texture caps
     initializeExtensions();
+    mNativeLimitations.rayQueryRequiresGLES31 = !mNativeNGERayQuery;
     initializeTextureCaps();
 
     // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf

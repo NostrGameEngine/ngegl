@@ -237,6 +237,36 @@ angle::Result Texture::Make2DMSTexture(ContextMtl *context,
 }
 
 /** static */
+angle::Result Texture::Make2DMSArrayTexture(ContextMtl *context,
+                                            const Format &format,
+                                            uint32_t width,
+                                            uint32_t height,
+                                            uint32_t samples,
+                                            uint32_t arrayLength,
+                                            bool renderTargetOnly,
+                                            bool allowFormatView,
+                                            TextureRef *refOut)
+{
+    ANGLE_MTL_OBJC_SCOPE
+    {
+        if (@available(macOS 10.14, iOS 14.0, tvOS 16.0, *))
+        {
+            angle::ObjCPtr<MTLTextureDescriptor> desc = angle::adoptObjCPtr([MTLTextureDescriptor new]);
+            desc.get().textureType      = MTLTextureType2DMultisampleArray;
+            desc.get().pixelFormat      = format.metalFormat;
+            desc.get().width            = width;
+            desc.get().height           = height;
+            desc.get().mipmapLevelCount = 1;
+            desc.get().sampleCount      = samples;
+            desc.get().arrayLength      = arrayLength;
+            return MakeTexture(context, format, desc, 1, renderTargetOnly, allowFormatView, refOut);
+        }
+        ANGLE_CHECK(context, false, "Metal multisample arrays are unavailable", GL_INVALID_OPERATION);
+        return angle::Result::Stop;
+    }
+}
+
+/** static */
 angle::Result Texture::Make2DArrayTexture(ContextMtl *context,
                                           const Format &format,
                                           uint32_t width,
@@ -447,7 +477,8 @@ Texture::Texture(ContextMtl *context,
             mShouldNotLoadStore = true;
         }
         else if (context->getNativeFormatCaps(desc.pixelFormat).depthRenderable ||
-                 desc.textureType == MTLTextureType2DMultisample)
+                 desc.textureType == MTLTextureType2DMultisample ||
+                 desc.textureType == MTLTextureType2DMultisampleArray)
         {
             // Metal doesn't support host access to depth stencil texture's data
             desc.resourceOptions = MTLResourceStorageModePrivate;

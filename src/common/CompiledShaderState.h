@@ -79,6 +79,8 @@ struct CompiledShaderState
     std::vector<sh::ShaderVariable> uniforms;
     std::vector<sh::InterfaceBlock> uniformBlocks;
     std::vector<sh::InterfaceBlock> shaderStorageBlocks;
+    // Private resources for backend linking, excluded from GLES reflection.
+    std::vector<sh::SoftwareRayQueryResource> softwareRayQueryResources;
     std::vector<sh::ShaderVariable> allAttributes;
     std::vector<sh::ShaderVariable> activeAttributes;
     std::vector<sh::ShaderVariable> activeOutputVariables;

@@ -196,7 +196,7 @@ angle::Result LinkTaskVk::linkImpl(const gl::ProgramLinkedResources &resources,
     executableVk->clearVariableInfoMap();
 
     // Gather variable info and compiled SPIR-V binaries.
-    executableVk->assignAllSpvLocations(this, mState, resources);
+    ANGLE_TRY(executableVk->assignAllSpvLocations(this, mState, resources));
 
     gl::ShaderMap<const angle::spirv::Blob *> spirvBlobs;
     SpvGetShaderSpirvCode(mState, &spirvBlobs);

@@ -11,6 +11,33 @@
 
 namespace rx
 {
+namespace
+{
+angle::Result CheckSoftwareBuildStatus(const gl::Context *glContext,
+                                       angle::EntryPoint entryPoint,
+                                       const mtl::BufferRef &nodes)
+{
+    ContextMtl *context = mtl::GetImpl(glContext);
+    mtl::BufferRef readback;
+    ANGLE_TRY(mtl::Buffer::MakeBufferWithStorageMode(context, MTLStorageModeShared, sizeof(float),
+                                                     &readback));
+    context->getBlitCommandEncoder()->copyBuffer(nodes, software_bvh::kRootStatusOffset,
+                                                 readback, 0, sizeof(float));
+    const auto data = readback->mapReadOnly(context, 0, sizeof(float));
+    float status;
+    memcpy(&status, data.data(), sizeof(status));
+    readback->unmapNoFlush(context);
+    ANGLE_TRY(context->checkCommandBufferError());
+    if (!(status >= 0.0f))
+    {
+        glContext->getMutableErrorSetForValidation()->validationError(
+            entryPoint, GL_INVALID_OPERATION, "Software BVH construction failed");
+        return angle::Result::Stop;
+    }
+    return angle::Result::Continue;
+}
+}  // namespace
+
 AccelerationStructureGenerationMtl::AccelerationStructureGenerationMtl(
     id<MTLAccelerationStructure> structure,
     size_t bytes)
@@ -125,8 +152,63 @@ angle::Result AccelerationStructureMtl::buildSoftwareTopLevel(
     ANGLE_TRY(buildSoftwareBvhInstances(context, candidate->arena->nodes, candidate->instanceInput,
         candidate->world, static_cast<uint32_t>(candidate->arena->nodeBytes / 32), count,
         candidate->layout.leafCount));
-    // Do not publish until root status and shader lowering are integrated.
+    // The caller validates the GPU-produced root before publishing.
     *out = std::move(candidate);
+    return angle::Result::Continue;
+}
+
+angle::Result SoftwareBvhTopGenerationMtl::bindForShader(
+    ContextMtl *context, gl::ShaderType stage, mtl::RenderCommandEncoder *render,
+    mtl::ComputeCommandEncoder *compute, uint32_t firstBinding) const
+{
+    ANGLE_CHECK(context, arena && world && arena->nodes && arena->geometry && arena->indices &&
+        ((compute && !render && stage == gl::ShaderType::Compute) ||
+         (render && !compute && (stage == gl::ShaderType::Vertex || stage == gl::ShaderType::Fragment))) &&
+        firstBinding <= mtl::kMaxShaderBuffers - kBindingCount,
+        "Invalid software ray-query shader bindings", GL_INVALID_OPERATION);
+    const std::array<mtl::BufferRef, 4> buffers = {world, arena->nodes, arena->geometry, arena->indices};
+    const std::array<uint32_t, 4> metadata = {layout.leafBase, layout.primitiveCount,
+                                               recordOffsetWords, 0};
+    for (uint32_t i = 0; i < buffers.size(); ++i)
+    {
+        // setBuffer records read dependencies and retains the resource for
+        // queued work, including if the owning GL object is rebuilt/deleted.
+        if (compute) compute->setBuffer(buffers[i], 0, firstBinding + i);
+        else render->setBuffer(stage, buffers[i], 0, firstBinding + i);
+    }
+    if (compute) compute->setData(metadata, firstBinding + 4);
+    else render->setData(stage, metadata, firstBinding + 4);
+    return angle::Result::Continue;
+}
+
+angle::Result SoftwareBvhTopGenerationMtl::encodeArgumentBuffer(
+    ContextMtl *context, gl::ShaderType stage, mtl::RenderCommandEncoder *render,
+    mtl::ComputeCommandEncoder *compute, id<MTLArgumentEncoder> encoder,
+    uint32_t sceneBinding) const
+{
+    uint32_t metadataIndex = 0;
+    ANGLE_CHECK(context, arena && world && arena->nodes && arena->geometry && arena->indices &&
+        encoder && angle::software_ray::MetalArgumentIndex(
+                       sceneBinding, angle::software_ray::ScenePart::Metadata, &metadataIndex) &&
+        ((compute && !render && stage == gl::ShaderType::Compute) ||
+         (render && !compute && (stage == gl::ShaderType::Vertex || stage == gl::ShaderType::Fragment))),
+        "Invalid software ray-query argument buffer", GL_INVALID_OPERATION);
+    const uint32_t base = metadataIndex - static_cast<uint32_t>(angle::software_ray::ScenePart::Metadata);
+    const std::array<mtl::BufferRef, 4> buffers = {world, arena->nodes, arena->geometry, arena->indices};
+    for (uint32_t i = 0; i < buffers.size(); ++i)
+    {
+        [encoder setBuffer:buffers[i]->get() offset:0 atIndex:base + i];
+        if (compute)
+            compute->useResource(buffers[i], MTLResourceUsageRead);
+        else
+            render->useResource(buffers[i], MTLResourceUsageRead,
+                stage == gl::ShaderType::Vertex ? MTLRenderStageVertex : MTLRenderStageFragment);
+    }
+    const std::array<uint32_t, 4> metadata = {layout.leafBase, layout.primitiveCount,
+                                               recordOffsetWords, 0};
+    void *destination = [encoder constantDataAtIndex:metadataIndex];
+    ANGLE_CHECK(context, destination, "Missing software ray-query argument metadata", GL_INVALID_OPERATION);
+    memcpy(destination, metadata.data(), sizeof(metadata));
     return angle::Result::Continue;
 }
 
@@ -135,6 +217,8 @@ angle::Result AccelerationStructureMtl::stageSoftwareTriangles(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationMtl> candidate;
     ANGLE_TRY(buildSoftwareTriangles(context, triangles, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTriangleAccelerationStructure,
+                                      candidate->nodes));
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -145,6 +229,8 @@ angle::Result AccelerationStructureMtl::stageSoftwareAabbs(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationMtl> candidate;
     ANGLE_TRY(buildSoftwareAabbs(context, aabbs, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildAabbAccelerationStructure,
+                                      candidate->nodes));
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -170,6 +256,8 @@ angle::Result AccelerationStructureMtl::stageSoftwareTopLevel(
     }
     std::shared_ptr<SoftwareBvhTopGenerationMtl> candidate;
     ANGLE_TRY(buildSoftwareTopLevel(context, resolved, &candidate));
+    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
+                                      candidate->world));
     mStagedSoftwareTop = std::move(candidate);
     mStagedSoftwareBottom.reset();
     return angle::Result::Continue;
@@ -284,6 +372,12 @@ angle::Result AccelerationStructureMtl::buildSoftwareBottomLevel(
                     "Invalid software geometry range", GL_INVALID_VALUE);
         const uint64_t written = prefix + bytes;
         const uint64_t allocation = (written + 3) & ~uint64_t{3};
+        // A Metal backing buffer may be larger than the GL buffer. Validate
+        // against the logical size before reading any application data.
+        const GLint64 logicalSize = source->getSize();
+        ANGLE_CHECK(context, logicalSize >= 0 && offset <= uint64_t(logicalSize) &&
+                                 bytes <= uint64_t(logicalSize) - offset,
+                    "Software geometry exceeds GL buffer range", GL_INVALID_VALUE);
         mtl::BufferRef src = mtl::GetImpl(source)->getCurrentBuffer();
         ANGLE_CHECK(context, src && alignedOffset <= src->size() && written <= src->size() - alignedOffset &&
                                  allocation <= limits.maxStorageBlockBytes && allocation <= limits.maxAllocationBytes,

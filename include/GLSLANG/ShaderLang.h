@@ -26,7 +26,7 @@
 
 // Version number for shader translation API.
 // It is incremented every time the API changes.
-#define ANGLE_SH_VERSION 426
+#define ANGLE_SH_VERSION 429
 
 enum ShShaderSpec
 {
@@ -461,7 +461,9 @@ struct ShCompileOptions
     // Ensure all loops execute side-effects or terminate.
     uint64_t ensureLoopForwardProgress : 1;
 
-    uint64_t unused2 : 1;
+    // Select software NGE ray query translation; participates in shader cache keys.
+    // Until lowering is implemented, query-using shaders fail closed.
+    uint64_t softwareRayQueryNGE : 1;
 
     uint64_t transformFloatUniformTo16Bits : 1;
 
@@ -880,6 +882,8 @@ const std::vector<sh::ShaderVariable> *GetOutputVariables(const ShHandle handle)
 const std::vector<sh::InterfaceBlock> *GetInterfaceBlocks(const ShHandle handle);
 const std::vector<sh::InterfaceBlock> *GetUniformBlocks(const ShHandle handle);
 const std::vector<sh::InterfaceBlock> *GetShaderStorageBlocks(const ShHandle handle);
+// Private scene resources are returned separately from GLES reflection.
+std::vector<sh::SoftwareRayQueryResource> GetSoftwareRayQueryResources(const ShHandle handle);
 sh::WorkGroupSize GetComputeShaderLocalGroupSize(const ShHandle handle);
 // Returns the number of views specified through the num_views layout qualifier. If num_views is
 // not set, the function returns -1.
