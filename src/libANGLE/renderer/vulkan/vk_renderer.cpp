@@ -4964,6 +4964,15 @@ angle::Result Renderer::setupDevice(vk::ErrorContext *context,
     mEnabledFeatures.features.alphaToOne = mPhysicalDeviceFeatures.alphaToOne;
     // Used to support 16bit-integers in shader code
     mEnabledFeatures.features.shaderInt16 = mPhysicalDeviceFeatures.shaderInt16;
+
+#if defined(ANGLE_ENABLE_NGE_FSR31)
+    mEnabledFeatures.features.shaderStorageImageExtendedFormats =
+        mPhysicalDeviceFeatures.shaderStorageImageExtendedFormats;
+    mEnabledFeatures.features.shaderStorageImageReadWithoutFormat =
+        mPhysicalDeviceFeatures.shaderStorageImageReadWithoutFormat;
+    mEnabledFeatures.features.shaderStorageImageWriteWithoutFormat =
+        mPhysicalDeviceFeatures.shaderStorageImageWriteWithoutFormat;
+#endif
     // Used to support 64bit-integers in shader code
     mEnabledFeatures.features.shaderInt64 = mPhysicalDeviceFeatures.shaderInt64;
     // Used to support 64bit-floats in shader code
@@ -5942,7 +5951,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
 
     ANGLE_FEATURE_CONDITION(
         &mFeatures, supportsIncrementalPresent,
-        ExtensionFound(VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME, deviceExtensionNames));
+        useVulkanSwapchain == UseVulkanSwapchain::Yes &&
+            ExtensionFound(VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME, deviceExtensionNames));
 
 #if defined(ANGLE_PLATFORM_ANDROID)
     ANGLE_FEATURE_CONDITION(

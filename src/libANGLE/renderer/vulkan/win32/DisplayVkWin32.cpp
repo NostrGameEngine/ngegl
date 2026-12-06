@@ -127,6 +127,7 @@ egl::Error DisplayVkWin32::initialize(egl::Display *display)
     {
         return egl::Error(EGL_NOT_INITIALIZED, "vkGetPhysicalDeviceSurfaceFormatsKHR (2nd) failed");
     }
+    cacheSupportedSurfaceFormatColorspaces(surfaceVk);
     VK_CALL(vkDestroySurfaceKHR, instance, surfaceVk, nullptr);
 
     DestroyWindow(mMockWindow);

@@ -26,6 +26,9 @@ class DisplayVkOffscreen : public DisplayVkLinux
     egl::ConfigSet generateConfigs() override;
     void checkConfigSupport(egl::Config *config) override;
     const char *getWSIExtension() const override;
+
+  protected:
+    void generateExtensions(egl::DisplayExtensions *outExtensions) const override;
 };
 
 }  // namespace rx

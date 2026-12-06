@@ -24,25 +24,38 @@ precision highp float;
 precision highp int;
 in vec2 uv;
 out vec4 outColor;
-uniform sampler2D colorTex;
-uniform sampler2D depthTex;
+uniform highp sampler2D colorTex;
+uniform highp sampler2D depthTex;
 uniform int filterMode;
 uniform int blendMode;
 uniform int useDepth;
 uniform float colorRange;
+uniform vec4 sourceRect;
+uniform vec2 hdrOutput;
 )GLSL";
 
 inline constexpr char kFragmentBody[] = R"GLSL(
+vec2 sourceUV;
+vec2 sourceMin;
+vec2 sourceMax;
+
+vec4 sampleColor(vec2 position)
+{
+    return texture(colorTex, clamp(position, sourceMin, sourceMax));
+}
+
 float sourceLuma(ivec2 p, ivec2 size)
 {
-    vec3 rgb = texelFetch(colorTex, clamp(p, ivec2(0), size - 1), 0).rgb;
+    ivec2 lo = clamp(ivec2(sourceMin * vec2(size)), ivec2(0), size - 1);
+    ivec2 hi = clamp(ivec2(sourceMax * vec2(size)), lo, size - 1);
+    vec3 rgb = texelFetch(colorTex, clamp(p, lo, hi), 0).rgb;
     return ngeSgsr1Luma(sqrt(clamp(rgb / colorRange, 0.0, 1.0)));
 }
 
 vec3 sgsr1(vec3 linearColor)
 {
     ivec2 size = textureSize(colorTex, 0);
-    vec2 position = uv * vec2(size) - 0.5;
+    vec2 position = sourceUV * vec2(size) - 0.5;
     ivec2 p = ivec2(floor(position));
     vec3 base = sqrt(clamp(linearColor / colorRange, 0.0, 1.0));
     float y = ngeSgsr1Luma(base);
@@ -72,10 +85,10 @@ vec3 sgsr1(vec3 linearColor)
 vec4 spatialAA(vec4 center)
 {
     vec2 stepSize = 1.0 / vec2(textureSize(colorTex, 0));
-    float nw = ngeSgsr1Luma(texture(colorTex, uv + vec2(-1, 1) * stepSize).rgb);
-    float ne = ngeSgsr1Luma(texture(colorTex, uv + vec2(1, 1) * stepSize).rgb);
-    float sw = ngeSgsr1Luma(texture(colorTex, uv + vec2(-1, -1) * stepSize).rgb);
-    float se = ngeSgsr1Luma(texture(colorTex, uv + vec2(1, -1) * stepSize).rgb);
+    float nw = ngeSgsr1Luma(sampleColor(sourceUV + vec2(-1, 1) * stepSize).rgb);
+    float ne = ngeSgsr1Luma(sampleColor(sourceUV + vec2(1, 1) * stepSize).rgb);
+    float sw = ngeSgsr1Luma(sampleColor(sourceUV + vec2(-1, -1) * stepSize).rgb);
+    float se = ngeSgsr1Luma(sampleColor(sourceUV + vec2(1, -1) * stepSize).rgb);
     float m = ngeSgsr1Luma(center.rgb);
     float low = min(m, min(min(nw, ne), min(sw, se)));
     float high = max(m, max(max(nw, ne), max(sw, se)));
@@ -87,17 +100,21 @@ vec4 spatialAA(vec4 center)
     float reduce = max((nw + ne + sw + se) / 32.0, 1.0 / 128.0);
     direction *= 1.0 / (min(abs(direction.x), abs(direction.y)) + reduce);
     direction = clamp(direction, vec2(-8.0), vec2(8.0)) * stepSize;
-    vec4 inner = 0.5 * (texture(colorTex, uv - direction / 6.0) +
-                        texture(colorTex, uv + direction / 6.0));
-    vec4 outer = inner * 0.5 + 0.25 * (texture(colorTex, uv - direction * 0.5) +
-                                       texture(colorTex, uv + direction * 0.5));
+    vec4 inner = 0.5 * (sampleColor(sourceUV - direction / 6.0) +
+                        sampleColor(sourceUV + direction / 6.0));
+    vec4 outer = inner * 0.5 + 0.25 * (sampleColor(sourceUV - direction * 0.5) +
+                                       sampleColor(sourceUV + direction * 0.5));
     float y = ngeSgsr1Luma(outer.rgb);
     return y < low || y > high ? inner : outer;
 }
 
 void main()
 {
-    vec4 color = texture(colorTex, uv);
+    sourceUV = sourceRect.xy + uv * sourceRect.zw;
+    vec2 inset = min(0.5 / vec2(textureSize(colorTex, 0)), sourceRect.zw * 0.5);
+    sourceMin = sourceRect.xy + inset;
+    sourceMax = sourceRect.xy + sourceRect.zw - inset;
+    vec4 color = sampleColor(sourceUV);
     if (filterMode == 1)
     {
         color.rgb = sgsr1(color.rgb);
@@ -111,7 +128,8 @@ void main()
     {
         discard;
     }
-    gl_FragDepth = useDepth != 0 ? texture(depthTex, uv).r : 0.0;
+    float depth = useDepth != 0 ? texture(depthTex, sourceUV).r : 0.0;
+    gl_FragDepth = useDepth == 2 ? 1.0 - depth : depth;
     if (blendMode == 0)
     {
         color.a = 1.0;
@@ -119,6 +137,10 @@ void main()
     else if (blendMode == 2)
     {
         color.rgb *= color.a;
+    }
+    if (hdrOutput.y > 0.0)
+    {
+        color.rgb = clamp(color.rgb, 0.0, hdrOutput.x) * hdrOutput.y;
     }
     outColor = color;
 }

@@ -48,7 +48,8 @@ class ThreadSafeDisplayVk : public ThreadSafeDisplayImpl, public vk::ErrorContex
                                                 VkColorSpaceKHR colorspace) const;
 
   protected:
-    bool isColorspaceSupported(VkColorSpaceKHR colorspace) const;
+    bool isColorspaceSupported(VkColorSpaceKHR colorspace,
+                               VkFormat format = VK_FORMAT_UNDEFINED) const;
     virtual void initSupportedSurfaceFormatColorspaces();
     bool cacheSupportedSurfaceFormatColorspaces(VkSurfaceKHR surface);
     void clearSupportedSurfaceFormatColorspaces()
@@ -128,6 +129,7 @@ class DisplayVk : public DisplayImpl, public vk::GlobalOps, public ThreadSafeDis
                                                          const egl::AttributeMap &attribs) override;
     virtual const char *getWSIExtension() const = 0;
     virtual const char *getWSILayer() const;
+    bool supportsFloatColorSurface() const;
 
     // Determine if a config with given formats and sample counts is supported.  This callback may
     // modify the config to add or remove platform specific attributes such as nativeVisualID.  If

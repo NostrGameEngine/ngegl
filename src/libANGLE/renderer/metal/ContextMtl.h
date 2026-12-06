@@ -352,7 +352,7 @@ class ContextMtl : public ContextImpl, public mtl::Context
                                        gl::Texture **textureOut);
 
     // Ends any active command encoder
-    mtl::CommandBuffer &getAccelerationStructureCommandBuffer();
+    mtl::CommandBuffer &getNativeCommandBuffer();
     void endEncoding(bool forceSaveRenderPassContent);
 
     void flushCommandBuffer(mtl::CommandBufferFinishOperation operation);

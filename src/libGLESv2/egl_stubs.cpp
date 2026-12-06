@@ -683,9 +683,9 @@ EGLBoolean Terminate(Thread *thread, Display *display)
 {
     ScopedSyncCurrentContextFromThread scopedSyncCurrent(thread);
 
+    ForgetNGECompositors(static_cast<EGLDisplay>(display));
     ANGLE_EGL_TRY_RETURN(thread, display->terminate(thread, Display::TerminateReason::Api),
                          "eglTerminate", display, EGL_FALSE);
-    ForgetNGECompositors(static_cast<EGLDisplay>(display));
 
     thread->setSuccess();
     return EGL_TRUE;

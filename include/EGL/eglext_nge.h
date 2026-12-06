@@ -19,6 +19,7 @@ typedef EGLuint64KHR EGLCompositorNGE;
 
 #define EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE 0x1
 #define EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE 0x2
+#define EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE 0x4
 
 #define EGL_COMPOSITOR_BLEND_OPAQUE_NGE 0
 #define EGL_COMPOSITOR_BLEND_PREMULTIPLIED_NGE 1
@@ -27,15 +28,47 @@ typedef EGLuint64KHR EGLCompositorNGE;
 #define EGL_COMPOSITOR_SOURCE_ANTIALIASED_BIT_NGE 0x1
 #define EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE 0x2
 #define EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE 0x4
+#define EGL_COMPOSITOR_GENERATE_FRAME_BIT_NGE 0x8
+
+#define EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE 0x1
+#define EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE 0x2
+
+#define EGL_COMPOSITOR_TEMPORAL_SUPPORTED_NGE 1
+#define EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE 2
+#define EGL_COMPOSITOR_FRAME_GENERATION_SUPPORTED_NGE 3
+#define EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE 4
+#define EGL_COMPOSITOR_LAYER_SIZE_NGE 5
 
 typedef struct EGLCompositorLayerImageNGE
 {
     // Borrowed GLES texture names in the caller's share group.
     EGLuint64KHR colorTexture;
     EGLuint64KHR depthTexture;
+    EGLuint64KHR motionTexture;
     EGLint width;
     EGLint height;
 } EGLCompositorLayerImageNGE;
+
+typedef struct EGLCompositorTemporalNGE
+{
+    // Jitter is in render pixels in top-left coordinates. Motions point from current to previous.
+    float jitterX;
+    float jitterY;
+    float motionScaleX;
+    float motionScaleY;
+    float preExposure;
+    float frameTimeMilliseconds;
+    float nearPlane;
+    float farPlane;
+    float verticalFovRadians;
+    EGLint flags;
+} EGLCompositorTemporalNGE;
+
+typedef struct EGLCompositorHdrOutputNGE
+{
+    float headroom;
+    float referenceWhite;
+} EGLCompositorHdrOutputNGE;
 
 typedef struct EGLCompositorLayerNGE
 {
@@ -50,6 +83,12 @@ typedef struct EGLCompositorLayerNGE
     EGLint flags;
     // Linear color value represented by white for the spatial filter. Zero selects 1.
     float colorRange;
+    const EGLCompositorTemporalNGE *temporal;
+    // Bottom-left normalized source rectangle. A zero width and height selects the full image.
+    float sourceX;
+    float sourceY;
+    float sourceWidth;
+    float sourceHeight;
 } EGLCompositorLayerNGE;
 
 typedef EGLCompositorNGE(EGLAPIENTRYP PFNEGLCREATECOMPOSITORNGEPROC)(EGLDisplay dpy,
@@ -80,6 +119,16 @@ typedef EGLBoolean(EGLAPIENTRYP PFNEGLENDCOMPOSITORFRAMENGEPROC)(
     EGLint layerCount);
 typedef EGLBoolean(EGLAPIENTRYP PFNEGLCANCELCOMPOSITORFRAMENGEPROC)(EGLDisplay dpy,
                                                                   EGLCompositorNGE composer);
+
+typedef EGLBoolean(EGLAPIENTRYP PFNEGLQUERYCOMPOSITORNGEPROC)(EGLDisplay dpy,
+                                                            EGLCompositorNGE composer,
+                                                            EGLint attribute,
+                                                            EGLint *value);
+
+typedef EGLBoolean(EGLAPIENTRYP PFNEGLSETCOMPOSITORHDROUTPUTNGEPROC)(
+    EGLDisplay dpy,
+    EGLCompositorNGE composer,
+    const EGLCompositorHdrOutputNGE *output);
 
 #endif  // EGL_NGE_compositor
 #endif  // INCLUDE_EGL_EGLEXT_NGE_

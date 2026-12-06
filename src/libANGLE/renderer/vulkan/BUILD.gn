@@ -69,8 +69,16 @@ angle_source_set("angle_vk_mem_alloc_wrapper") {
   }
 }
 
+declare_args() {
+  # SDK include directory from the matching NGE FidelityFX 1.1.4 Vulkan build.
+  angle_nge_fsr31_include_dir = ""
+}
+
 config("angle_vulkan_backend_config") {
   defines = [ "ANGLE_ENABLE_VULKAN" ]
+  if (angle_nge_fsr31_include_dir != "") {
+    defines += [ "ANGLE_ENABLE_NGE_FSR31" ]
+  }
   if (angle_enable_swiftshader) {
     defines += [ "ANGLE_ENABLE_SWIFTSHADER" ]
   }
@@ -128,6 +136,9 @@ template("angle_vulkan_backend_template") {
 
   angle_source_set(target_name) {
     sources = vulkan_backend_sources
+    if (angle_nge_fsr31_include_dir != "") {
+      sources += [ "CompositorFsr31.cpp" ]
+    }
     libs = []
     defines = []
     deps = [
@@ -161,6 +172,13 @@ template("angle_vulkan_backend_template") {
       if (angle_enable_cl_compute_only_pipe) {
         defines += [ "ANGLE_OPENCL_COMPUTE_ONLY_PIPE" ]
       }
+    }
+
+    if (angle_nge_fsr31_include_dir != "") {
+      if (!defined(include_dirs)) {
+        include_dirs = []
+      }
+      include_dirs += [ angle_nge_fsr31_include_dir ]
     }
 
     public_deps = [

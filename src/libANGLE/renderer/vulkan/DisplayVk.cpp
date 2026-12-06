@@ -390,9 +390,12 @@ bool ThreadSafeDisplayVk::isSurfaceFormatColorspacePairSupported(VkSurfaceKHR su
     return false;
 }
 
-bool ThreadSafeDisplayVk::isColorspaceSupported(VkColorSpaceKHR colorspace) const
+bool ThreadSafeDisplayVk::isColorspaceSupported(VkColorSpaceKHR colorspace, VkFormat format) const
 {
-    return mSupportedColorspaceFormatsMap.count(colorspace) > 0;
+    auto entry = mSupportedColorspaceFormatsMap.find(colorspace);
+    return entry != mSupportedColorspaceFormatsMap.end() &&
+           (format == VK_FORMAT_UNDEFINED || entry->second.count(format) ||
+            entry->second.count(VK_FORMAT_UNDEFINED));
 }
 
 bool ThreadSafeDisplayVk::cacheSupportedSurfaceFormatColorspaces(VkSurfaceKHR surface)
@@ -529,6 +532,17 @@ ExternalImageSiblingImpl *DisplayVk::createExternalImageSibling(const gl::Contex
     }
 }
 
+bool DisplayVk::supportsFloatColorSurface() const
+{
+    const vk::Format &format = mRenderer->getFormat(GL_RGBA16F);
+    return mRenderer->hasImageFormatFeatureBits(
+        format.getActualRenderableImageFormatID(),
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+            VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+            VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT);
+}
+
 void DisplayVk::generateExtensions(egl::DisplayExtensions *outExtensions) const
 {
     outExtensions->ngeCompositor = getMaxSupportedESVersion() >= gl::Version(3, 0);
@@ -558,6 +572,7 @@ void DisplayVk::generateExtensions(egl::DisplayExtensions *outExtensions) const
     outExtensions->surfacelessContext    = true;
     outExtensions->glColorspace          = true;
     outExtensions->imageGlColorspace     = outExtensions->glColorspace;
+    outExtensions->pixelFormatFloat      = supportsFloatColorSurface();
 
 #if defined(ANGLE_PLATFORM_ANDROID)
     outExtensions->getNativeClientBufferANDROID = true;
@@ -624,8 +639,9 @@ void DisplayVk::generateExtensions(egl::DisplayExtensions *outExtensions) const
             isColorspaceSupported(VK_COLOR_SPACE_DISPLAY_P3_LINEAR_EXT);
         outExtensions->glColorspaceScrgb =
             isColorspaceSupported(VK_COLOR_SPACE_EXTENDED_SRGB_NONLINEAR_EXT);
-        outExtensions->glColorspaceScrgbLinear =
-            isColorspaceSupported(VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT);
+        outExtensions->glColorspaceScrgbLinear = outExtensions->pixelFormatFloat &&
+            isColorspaceSupported(VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT,
+                                  VK_FORMAT_R16G16B16A16_SFLOAT);
         outExtensions->glColorspaceBt2020Linear =
             isColorspaceSupported(VK_COLOR_SPACE_BT2020_LINEAR_EXT);
         outExtensions->glColorspaceBt2020Pq =

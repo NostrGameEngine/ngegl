@@ -31,12 +31,25 @@ SurfaceImpl *DisplayVkOffscreen::createWindowSurfaceVk(const egl::SurfaceState &
 
 egl::ConfigSet DisplayVkOffscreen::generateConfigs()
 {
-    constexpr GLenum kColorFormats[] = {GL_RGBA8, GL_BGRA8_EXT, GL_RGB565, GL_RGB8};
+    constexpr GLenum kColorFormats[] = {GL_RGBA8, GL_BGRA8_EXT, GL_RGB565, GL_RGB8, GL_RGBA16F};
 
     return egl_vk::GenerateConfigs(kColorFormats, egl_vk::kConfigDepthStencilFormats, this);
 }
 
-void DisplayVkOffscreen::checkConfigSupport(egl::Config *config) {}
+void DisplayVkOffscreen::checkConfigSupport(egl::Config *config)
+{
+    if (config->renderTargetFormat == GL_RGBA16F)
+    {
+        config->surfaceType &= ~EGL_WINDOW_BIT;
+    }
+}
+
+void DisplayVkOffscreen::generateExtensions(egl::DisplayExtensions *outExtensions) const
+{
+    DisplayVk::generateExtensions(outExtensions);
+    // Pbuffers have no WSI. Their FP16 linear attachment carries scRGB directly.
+    outExtensions->glColorspaceScrgbLinear = outExtensions->pixelFormatFloat;
+}
 
 const char *DisplayVkOffscreen::getWSIExtension() const
 {

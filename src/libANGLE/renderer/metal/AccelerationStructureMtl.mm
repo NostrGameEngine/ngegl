@@ -578,7 +578,7 @@ angle::Result AccelerationStructureMtl::build(
     generation->children = std::move(children);
     // Ending previous encoders orders GPU geometry writes and preceding builds.
     // Metal's tracked resources also cover cross-command-buffer dependencies.
-    auto &commands = context->getAccelerationStructureCommandBuffer();
+    auto &commands = context->getNativeCommandBuffer();
     for (const auto &input : inputs)
     {
         commands.setReadDependency(input, false);

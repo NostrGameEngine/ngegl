@@ -2061,7 +2061,7 @@ AccelerationStructureImpl *ContextMtl::createAccelerationStructure()
     return new AccelerationStructureMtl();
 }
 
-mtl::CommandBuffer &ContextMtl::getAccelerationStructureCommandBuffer()
+mtl::CommandBuffer &ContextMtl::getNativeCommandBuffer()
 {
     endEncoding(true);
     ensureCommandBufferReady();

@@ -52,10 +52,9 @@ constexpr VkImageCreateFlags kVkImageCreateFlagsNone = 0;
 // min & mag filters are linear.
 constexpr VkFilter kDefaultYCbCrChromaFilter = VK_FILTER_LINEAR;
 
-constexpr VkPipelineStageFlags kSwapchainAcquireImageWaitStageFlags =
-    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |          // First use is a blit command.
-    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |  // First use is a draw command.
-    VK_PIPELINE_STAGE_TRANSFER_BIT;                  // First use is a clear without scissor.
+// Acquisition must precede the first layout transition, which can occur before draw or transfer
+// stages when a compositor batches compute and rendering or initializes a new swapchain image.
+constexpr VkPipelineStageFlags kSwapchainAcquireImageWaitStageFlags = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 
 // For each level, write  layers that don't conflict in parallel.  The layer is hashed to
 // `layer % kMaxParallelLayerWrites` and used to track whether that subresource is currently

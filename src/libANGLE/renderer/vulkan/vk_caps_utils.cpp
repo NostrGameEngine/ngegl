@@ -1769,8 +1769,13 @@ egl::ConfigSet GenerateConfigs(const GLenum *colorFormats,
 
     for (size_t colorFormatIdx = 0; colorFormatIdx < colorFormatsCount; colorFormatIdx++)
     {
+        const GLenum colorFormat = ANGLE_UNSAFE_TODO(colorFormats[colorFormatIdx]);
+        if (colorFormat == GL_RGBA16F && !display->supportsFloatColorSurface())
+        {
+            continue;
+        }
         const gl::InternalFormat &colorFormatInfo =
-            gl::GetSizedInternalFormatInfo(ANGLE_UNSAFE_TODO(colorFormats[colorFormatIdx]));
+            gl::GetSizedInternalFormatInfo(colorFormat);
         ASSERT(colorFormatInfo.sized);
 
         for (size_t depthStencilFormatIdx = 0; depthStencilFormatIdx < depthStencilFormatCount;
@@ -1793,6 +1798,14 @@ egl::ConfigSet GenerateConfigs(const GLenum *colorFormats,
                 configSampleCounts = &depthStencilSampleCounts;
             }
 
+            gl::SupportedSampleSet floatSampleCounts;
+            if (colorFormat == GL_RGBA16F)
+            {
+                floatSampleCounts = *configSampleCounts &
+                    display->getRenderer()->getNativeTextureCaps().get(colorFormat).sampleCounts;
+                floatSampleCounts.insert(0);
+                configSampleCounts = &floatSampleCounts;
+            }
             for (EGLint sampleCount : configSampleCounts->sampleCounts())
             {
                 egl::Config config = GenerateDefaultConfig(display, colorFormatInfo,

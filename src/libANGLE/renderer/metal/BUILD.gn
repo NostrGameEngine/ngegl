@@ -29,6 +29,13 @@ config("angle_metal_backend_config") {
     "-weak_framework",
     "Metal",
   ]
+  if (is_mac) {
+    defines += [ "ANGLE_ENABLE_NGE_METALFX" ]
+    ldflags += [
+      "-weak_framework",
+      "MetalFX",
+    ]
+  }
   include_dirs = [ "$root_gen_dir/angle" ]
 }
 
@@ -164,6 +171,9 @@ angle_source_set("angle_metal_backend") {
   public_configs = [ ":angle_metal_backend_config" ]
 
   sources = metal_backend_sources
+  if (is_mac) {
+    sources += [ "CompositorMetalFx.mm" ]
+  }
 
   cflags = []
   cflags_cc = []
