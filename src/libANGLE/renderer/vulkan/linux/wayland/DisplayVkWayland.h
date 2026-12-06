@@ -38,6 +38,8 @@ class DisplayVkWayland : public DisplayVkLinux
     angle::NativeWindowSystem getWindowSystem() const override;
 
   private:
+    void initSupportedSurfaceFormatColorspaces() override;
+
     bool mOwnDisplay;
     wl_display *mWaylandDisplay;
 };

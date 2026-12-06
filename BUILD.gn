@@ -1248,29 +1248,25 @@ angle_source_set("angle_gl_enum_utils") {
 }
 
 if (angle_use_wayland) {
-  config("angle_wayland_config") {
-    if ("$wayland_gn_dir" == "") {
-      libs = [
-        "wayland-client",
-        "wayland-egl",
-      ]
+  if (angle_use_system_wayland) {
+    import("//build/config/linux/pkg_config.gni")
+    pkg_config("angle_wayland_config") {
+      packages = [ "wayland-client", "wayland-egl" ]
+      extra_args = [ "wayland-client >= 1.18.0" ]
     }
-
-    include_dirs = [
-      "$wayland_dir/egl",
-      "$wayland_dir",
-    ]
+  } else {
+    config("angle_wayland_config") {
+      if ("$wayland_gn_dir" == "") {
+        libs = [ "wayland-client", "wayland-egl" ]
+      }
+      include_dirs = [ "$wayland_dir/egl", "$wayland_dir" ]
+    }
   }
 
   group("angle_wayland") {
     public_configs = [ ":angle_wayland_config" ]
-
-    if ("$wayland_gn_dir" != "") {
-      # Use third-party targets
-      public_deps = [
-        "$wayland_gn_dir:wayland_client",
-        "$wayland_gn_dir:wayland_egl",
-      ]
+    if (!angle_use_system_wayland && "$wayland_gn_dir" != "") {
+      public_deps = [ "$wayland_gn_dir:wayland_client", "$wayland_gn_dir:wayland_egl" ]
     }
   }
 }

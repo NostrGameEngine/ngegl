@@ -35,65 +35,86 @@ namespace
 constexpr uint32_t kDisplayVkScratchBufferLifetime = 1000u;
 
 // Query surface format and colorspace support.
-void GetSupportedFormatColorspaces(VkPhysicalDevice physicalDevice,
-                                   const angle::FeaturesVk &featuresVk,
-                                   VkSurfaceKHR surface,
-                                   std::vector<VkSurfaceFormat2KHR> *surfaceFormatsOut)
+VkResult GetSupportedFormatColorspaces(VkPhysicalDevice physicalDevice,
+                                       const angle::FeaturesVk &featuresVk,
+                                       VkSurfaceKHR surface,
+                                       std::vector<VkSurfaceFormat2KHR> *surfaceFormatsOut)
 {
     ASSERT(surfaceFormatsOut);
     surfaceFormatsOut->clear();
-
-    constexpr VkSurfaceFormat2KHR kSurfaceFormat2Initializer = {
-        VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR,
-        nullptr,
+    constexpr VkSurfaceFormat2KHR kInitializer = {
+        VK_STRUCTURE_TYPE_SURFACE_FORMAT_2_KHR, nullptr,
         {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
 
-    if (featuresVk.supportsSurfaceCapabilities2Extension.enabled)
+    // A display change can grow the list between the count and data queries. Retry
+    // VK_INCOMPLETE, but do not loop indefinitely on a misbehaving driver.
+    for (int attempt = 0; attempt < 4; ++attempt)
     {
-        VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo2 = {};
-        surfaceInfo2.sType          = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
-        surfaceInfo2.surface        = surface;
-        uint32_t surfaceFormatCount = 0;
-
-        // Query the count first
-        VkResult result = VK_CALL(vkGetPhysicalDeviceSurfaceFormats2KHR, physicalDevice,
-                                  &surfaceInfo2, &surfaceFormatCount, nullptr);
-        ASSERT(result == VK_SUCCESS);
-        ASSERT(surfaceFormatCount > 0);
-
-        // Query the VkSurfaceFormat2KHR list
-        std::vector<VkSurfaceFormat2KHR> surfaceFormats2(surfaceFormatCount,
-                                                         kSurfaceFormat2Initializer);
-        result = VK_CALL(vkGetPhysicalDeviceSurfaceFormats2KHR, physicalDevice, &surfaceInfo2,
-                         &surfaceFormatCount, surfaceFormats2.data());
-        ASSERT(result == VK_SUCCESS);
-
-        *surfaceFormatsOut = std::move(surfaceFormats2);
-    }
-    else
-    {
-        uint32_t surfaceFormatCount = 0;
-        // Query the count first
-        VkResult result = VK_CALL(vkGetPhysicalDeviceSurfaceFormatsKHR, physicalDevice, surface,
-                                  &surfaceFormatCount, nullptr);
-        ASSERT(result == VK_SUCCESS);
-
-        // Query the VkSurfaceFormatKHR list
-        std::vector<VkSurfaceFormatKHR> surfaceFormats(surfaceFormatCount);
-        result = VK_CALL(vkGetPhysicalDeviceSurfaceFormatsKHR, physicalDevice, surface,
-                         &surfaceFormatCount, surfaceFormats.data());
-        ASSERT(result == VK_SUCCESS);
-
-        // Copy over data from std::vector<VkSurfaceFormatKHR> to std::vector<VkSurfaceFormat2KHR>
-        std::vector<VkSurfaceFormat2KHR> surfaceFormats2(surfaceFormatCount,
-                                                         kSurfaceFormat2Initializer);
-        for (size_t index = 0; index < surfaceFormatCount; index++)
+        uint32_t count = 0;
+        VkResult result;
+        if (featuresVk.supportsSurfaceCapabilities2Extension.enabled)
         {
-            surfaceFormats2[index].surfaceFormat.format = surfaceFormats[index].format;
+            VkPhysicalDeviceSurfaceInfo2KHR info = {};
+            info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR;
+            info.surface = surface;
+            result = VK_CALL(vkGetPhysicalDeviceSurfaceFormats2KHR, physicalDevice, &info,
+                             &count, nullptr);
+            if (result != VK_SUCCESS)
+            {
+                return result;
+            }
+            if (count == 0)
+            {
+                return VK_SUCCESS;
+            }
+            std::vector<VkSurfaceFormat2KHR> formats(count, kInitializer);
+            result = VK_CALL(vkGetPhysicalDeviceSurfaceFormats2KHR, physicalDevice, &info,
+                             &count, formats.data());
+            if (result == VK_INCOMPLETE)
+            {
+                continue;
+            }
+            if (result != VK_SUCCESS)
+            {
+                return result;
+            }
+            formats.resize(count);
+            *surfaceFormatsOut = std::move(formats);
         }
-
-        *surfaceFormatsOut = std::move(surfaceFormats2);
+        else
+        {
+            result = VK_CALL(vkGetPhysicalDeviceSurfaceFormatsKHR, physicalDevice, surface,
+                             &count, nullptr);
+            if (result != VK_SUCCESS)
+            {
+                return result;
+            }
+            if (count == 0)
+            {
+                return VK_SUCCESS;
+            }
+            std::vector<VkSurfaceFormatKHR> formats(count);
+            result = VK_CALL(vkGetPhysicalDeviceSurfaceFormatsKHR, physicalDevice, surface,
+                             &count, formats.data());
+            if (result == VK_INCOMPLETE)
+            {
+                continue;
+            }
+            if (result != VK_SUCCESS)
+            {
+                return result;
+            }
+            std::vector<VkSurfaceFormat2KHR> formats2(count, kInitializer);
+            for (size_t index = 0; index < count; ++index)
+            {
+                // Preserve the complete pair, including HDR colorSpace values.
+                formats2[index].surfaceFormat = formats[index];
+            }
+            *surfaceFormatsOut = std::move(formats2);
+        }
+        return VK_SUCCESS;
     }
+    return VK_INCOMPLETE;
 }
 
 vk::UseDebugLayers ShouldLoadDebugLayers(const egl::AttributeMap &attribs)
@@ -321,15 +342,14 @@ ShareGroupImpl *DisplayVk::createShareGroup(const egl::ShareGroupState &state)
 
 bool ThreadSafeDisplayVk::isConfigFormatSupported(VkFormat format) const
 {
-    // Requires VK_GOOGLE_surfaceless_query extension to be supported.
-    ASSERT(mRenderer->getFeatures().supportsSurfacelessQueryExtension.enabled);
-
+    // The cache may come from VK_GOOGLE_surfaceless_query or a native WSI probe.
     // A format is considered supported if it is supported in atleast 1 colorspace.
     using ColorspaceFormatSetItem =
         const std::pair<const VkColorSpaceKHR, std::unordered_set<VkFormat>>;
     for (ColorspaceFormatSetItem &colorspaceFormatSetItem : mSupportedColorspaceFormatsMap)
     {
-        if (colorspaceFormatSetItem.second.count(format) > 0)
+        if (colorspaceFormatSetItem.second.count(format) > 0 ||
+            colorspaceFormatSetItem.second.count(VK_FORMAT_UNDEFINED) > 0)
         {
             return true;
         }
@@ -339,40 +359,34 @@ bool ThreadSafeDisplayVk::isConfigFormatSupported(VkFormat format) const
 }
 
 bool ThreadSafeDisplayVk::isSurfaceFormatColorspacePairSupported(VkSurfaceKHR surface,
-                                                                 VkFormat format,
-                                                                 VkColorSpaceKHR colorspace) const
+                                                       VkFormat format,
+                                                       VkColorSpaceKHR colorspace) const
 {
-    if (mSupportedColorspaceFormatsMap.size() > 0)
+    // A temporary native surface is suitable for discovering EGL capabilities,
+    // but it must never authorize a format/colorspace on a different real window.
+    if (!mSurfaceFormatsAreSurfaceSpecific && !mSupportedColorspaceFormatsMap.empty())
     {
-        return mSupportedColorspaceFormatsMap.count(colorspace) > 0 &&
-               mSupportedColorspaceFormatsMap.at(colorspace).count(format) > 0;
-    }
-    else
-    {
-        const angle::FeaturesVk &featuresVk = mRenderer->getFeatures();
-        std::vector<VkSurfaceFormat2KHR> surfaceFormats;
-        GetSupportedFormatColorspaces(mRenderer->getPhysicalDevice(), featuresVk, surface,
-                                      &surfaceFormats);
-
-        if (!featuresVk.supportsSurfaceCapabilities2Extension.enabled)
-        {
-            if (surfaceFormats.size() == 1u &&
-                surfaceFormats[0].surfaceFormat.format == VK_FORMAT_UNDEFINED)
-            {
-                return true;
-            }
-        }
-
-        for (const VkSurfaceFormat2KHR &surfaceFormat : surfaceFormats)
-        {
-            if (surfaceFormat.surfaceFormat.format == format &&
-                surfaceFormat.surfaceFormat.colorSpace == colorspace)
-            {
-                return true;
-            }
-        }
+        auto entry = mSupportedColorspaceFormatsMap.find(colorspace);
+        return entry != mSupportedColorspaceFormatsMap.end() &&
+               (entry->second.count(format) > 0 ||
+                entry->second.count(VK_FORMAT_UNDEFINED) > 0);
     }
 
+    std::vector<VkSurfaceFormat2KHR> formats;
+    if (GetSupportedFormatColorspaces(mRenderer->getPhysicalDevice(), mRenderer->getFeatures(),
+                                     surface, &formats) != VK_SUCCESS)
+    {
+        return false;
+    }
+    for (const VkSurfaceFormat2KHR &entry : formats)
+    {
+        const VkSurfaceFormatKHR &pair = entry.surfaceFormat;
+        if (pair.colorSpace == colorspace &&
+            (pair.format == format || pair.format == VK_FORMAT_UNDEFINED))
+        {
+            return true;
+        }
+    }
     return false;
 }
 
@@ -381,33 +395,36 @@ bool ThreadSafeDisplayVk::isColorspaceSupported(VkColorSpaceKHR colorspace) cons
     return mSupportedColorspaceFormatsMap.count(colorspace) > 0;
 }
 
+bool ThreadSafeDisplayVk::cacheSupportedSurfaceFormatColorspaces(VkSurfaceKHR surface)
+{
+    std::vector<VkSurfaceFormat2KHR> formats;
+    VkResult result = GetSupportedFormatColorspaces(mRenderer->getPhysicalDevice(),
+                                                    mRenderer->getFeatures(), surface, &formats);
+    if (result != VK_SUCCESS || formats.empty())
+    {
+        WARN() << "Unable to query Vulkan surface formats: " << result;
+        return false;
+    }
+    mSupportedColorspaceFormatsMap.clear();
+    for (const VkSurfaceFormat2KHR &entry : formats)
+    {
+        mSupportedColorspaceFormatsMap[entry.surfaceFormat.colorSpace].insert(
+            entry.surfaceFormat.format);
+    }
+    mSurfaceFormatsAreSurfaceSpecific = surface != VK_NULL_HANDLE;
+    return true;
+}
+
 void ThreadSafeDisplayVk::initSupportedSurfaceFormatColorspaces()
 {
-    const angle::FeaturesVk &featuresVk = mRenderer->getFeatures();
-    if (featuresVk.supportsSurfacelessQueryExtension.enabled &&
-        featuresVk.supportsSurfaceCapabilities2Extension.enabled)
+    mSupportedColorspaceFormatsMap.clear();
+    mSurfaceFormatsAreSurfaceSpecific = false;
+    const angle::FeaturesVk &features = mRenderer->getFeatures();
+    if (features.supportsSurfacelessQueryExtension.enabled &&
+        features.supportsSurfaceCapabilities2Extension.enabled)
     {
-        // Use the VK_GOOGLE_surfaceless_query extension to query supported surface formats and
-        // colorspaces by using a VK_NULL_HANDLE for the VkSurfaceKHR handle.
-        std::vector<VkSurfaceFormat2KHR> surfaceFormats;
-        GetSupportedFormatColorspaces(mRenderer->getPhysicalDevice(), featuresVk, VK_NULL_HANDLE,
-                                      &surfaceFormats);
-        for (const VkSurfaceFormat2KHR &surfaceFormat : surfaceFormats)
-        {
-            // Cache supported VkFormat and VkColorSpaceKHR for later use
-            VkFormat format            = surfaceFormat.surfaceFormat.format;
-            VkColorSpaceKHR colorspace = surfaceFormat.surfaceFormat.colorSpace;
-
-            ASSERT(format != VK_FORMAT_UNDEFINED);
-
-            mSupportedColorspaceFormatsMap[colorspace].insert(format);
-        }
-
-        ASSERT(mSupportedColorspaceFormatsMap.size() > 0);
-    }
-    else
-    {
-        mSupportedColorspaceFormatsMap.clear();
+        // A null surface is legal only when VK_GOOGLE_surfaceless_query is enabled.
+        cacheSupportedSurfaceFormatColorspaces(VK_NULL_HANDLE);
     }
 }
 

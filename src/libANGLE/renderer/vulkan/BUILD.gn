@@ -176,11 +176,13 @@ template("angle_vulkan_backend_template") {
     ]
 
     if (angle_use_wayland) {
-      public_configs += [ "$angle_root:angle_wayland_config" ]
-      deps += [
-        "$wayland_gn_dir:wayland_client",
-        "$wayland_gn_dir:wayland_egl",
-      ]
+      deps += [ "$angle_root:angle_wayland" ]
+      # The stable wl_egl_window backend ABI header is not installed by some
+      # distros. Import only this header directory, never a private client lib.
+      if (!defined(include_dirs)) {
+        include_dirs = []
+      }
+      include_dirs += [ "$wayland_dir/egl" ]
     }
 
     data_deps = []

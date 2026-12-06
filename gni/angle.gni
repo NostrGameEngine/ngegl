@@ -20,6 +20,10 @@ if (!defined(checkout_angle_partition_alloc)) {
 }
 
 declare_args() {
+  # Use the same shared Wayland client ABI as external EGL callers (SDL/GLFW).
+  # Chromium can keep its internally consistent bundled Wayland by default.
+  angle_use_system_wayland = false
+
   # Extract native libs in ANGLE apk. Useful for flamegraph generation.
   angle_extract_native_libs = false
 

@@ -49,9 +49,19 @@ class ThreadSafeDisplayVk : public ThreadSafeDisplayImpl, public vk::ErrorContex
 
   protected:
     bool isColorspaceSupported(VkColorSpaceKHR colorspace) const;
-    void initSupportedSurfaceFormatColorspaces();
+    virtual void initSupportedSurfaceFormatColorspaces();
+    bool cacheSupportedSurfaceFormatColorspaces(VkSurfaceKHR surface);
+    void clearSupportedSurfaceFormatColorspaces()
+    {
+        mSupportedColorspaceFormatsMap.clear();
+        mSurfaceFormatsAreSurfaceSpecific = false;
+    }
+    bool hasSupportedSurfaceFormats() const { return !mSupportedColorspaceFormatsMap.empty(); }
 
   private:
+    // A native probe cannot authorize formats on other application surfaces.
+    bool mSurfaceFormatsAreSurfaceSpecific = false;
+
     // Map of supported colorspace and associated surface format set. This is thread-safe because
     // it's populated once during initialization under the display lock and is only ever queried
     // afterwards.
