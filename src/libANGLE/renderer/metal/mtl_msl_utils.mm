@@ -138,15 +138,18 @@ namespace mtl
 
 void TranslatedShaderInfo::reset()
 {
+    actualSSBOBindings.clear();
+    actualComputeImageBindings.clear();
     metalShaderSource    = nullptr;
     metalLibrary         = nil;
+    requiresComputeMemoryFences = false;
     hasUBOArgumentBuffer = false;
     hasIsnanOrIsinf      = false;
     hasInvariant         = false;
     for (mtl::SamplerBinding &binding : actualSamplerBindings)
     {
         binding.textureBinding = mtl::kMaxShaderSamplers;
-        binding.samplerBinding = 0;
+        binding.samplerBinding = mtl::kMaxShaderSamplers;
     }
     for (int &rwTextureBinding : actualImageBindings)
     {
@@ -630,7 +633,7 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
         originalSamplerBindings[mappedSamplerName].push_back(
             {textureIndex, static_cast<uint32_t>(samplerBinding.textureUnitsCount)});
     }
-    for (gl::ShaderType type : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+    for (gl::ShaderType type : executable.getLinkedShaderStages())
     {
         std::string source;
         if (type == gl::ShaderType::Vertex)
@@ -653,6 +656,10 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
                 }
             }
         }
+        else if (type == gl::ShaderType::Compute)
+        {
+            source = shaderSources[type];
+        }
         else
         {
             ASSERT(type == gl::ShaderType::Fragment);
@@ -663,6 +670,52 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
             std::make_shared<const std::string>(std::move(source));
         const sh::TranslatorMetalReflection *reflection =
             &shadersState[type]->translatorMetalReflection;
+        const auto &storageBlocks = executable.getShaderStorageBlocks();
+        auto &storageBindings     = mslShaderInfoOut->at(type).actualSSBOBindings;
+        storageBindings.assign(storageBlocks.size(), kMaxShaderBuffers);
+        for (size_t i = 0; i < storageBlocks.size(); ++i)
+        {
+            const auto &map = reflection->getStorageBufferBindings();
+            auto binding    = map.find(storageBlocks[i].name);
+            if (binding != map.end())
+            {
+                storageBindings[i] =
+                    static_cast<uint32_t>(binding->second + storageBlocks[i].pod.arrayElement);
+            }
+        }
+        auto &computeImages = mslShaderInfoOut->at(type).actualComputeImageBindings;
+        computeImages.assign(executable.getImageBindings().size(), kMaxComputeTextures);
+        if (type == gl::ShaderType::Compute)
+        {
+            const auto &imageMap = reflection->getComputeImageBindings();
+            for (size_t i = 0; i < computeImages.size(); ++i)
+            {
+                const auto uniform = executable.getUniformIndexFromImageIndex(i);
+                const auto &name           = executable.getUniformMappedNames()[uniform];
+                const std::string baseName = gl::ParseResourceName(name, nullptr);
+                auto binding               = imageMap.find(baseName);
+                if (binding != imageMap.end())
+                {
+                    const size_t elements = executable.getImageBindings()[i].boundImageUnits.size();
+                    const size_t offset =
+                        executable.getUniforms()[uniform].pod.parentArrayIndex * elements;
+                    computeImages[i] = static_cast<uint32_t>(binding->second + offset);
+                }
+            }
+        }
+        if (type == gl::ShaderType::Compute)
+        {
+            const auto &uniformMap = reflection->getComputeUniformBindings();
+            for (size_t i = 0; i < blocks.size(); ++i)
+            {
+                auto binding = uniformMap.find(blocks[i].name);
+                if (binding != uniformMap.end())
+                {
+                    mslShaderInfoOut->at(type).actualUBOBindings[i] =
+                        static_cast<uint32_t>(binding->second.at(blocks[i].pod.arrayElement));
+                }
+            }
+        }
         if (reflection->hasUBOs)
         {
             (*mslShaderInfoOut)[type].hasUBOArgumentBuffer = true;
@@ -693,6 +746,8 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
         {
             mslShaderInfoOut->at(type).actualImageBindings[i] = reflection->getRWTextureBinding(i);
         }
+        (*mslShaderInfoOut)[type].requiresComputeMemoryFences =
+            reflection->requiresComputeMemoryFences;
         (*mslShaderInfoOut)[type].hasIsnanOrIsinf = reflection->hasIsnanOrIsinf;
         (*mslShaderInfoOut)[type].hasInvariant    = reflection->hasInvariance;
     }

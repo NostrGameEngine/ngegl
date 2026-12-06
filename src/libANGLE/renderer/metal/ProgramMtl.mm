@@ -34,6 +34,8 @@ namespace rx
 
 namespace
 {
+constexpr uint32_t kMetalProgramBinaryVersion =
+    0x4d435037;  // MCP7: reject binaries with unguarded null-image accesses
 inline std::map<std::string, std::string> GetDefaultSubstitutionDictionary()
 {
     return {};
@@ -45,21 +47,43 @@ class Std140BlockLayoutEncoderFactory : public gl::CustomBlockLayoutEncoderFacto
     sh::BlockLayoutEncoder *makeEncoder() override { return new sh::Std140BlockEncoder(); }
 };
 
+class Std430BlockLayoutEncoderFactory : public gl::CustomBlockLayoutEncoderFactory
+{
+  public:
+    sh::BlockLayoutEncoder *makeEncoder() override { return new sh::Std430BlockEncoder(); }
+};
+
 class CompileMslTask final : public LinkSubTask, public mtl::Context
 {
   public:
     CompileMslTask(DisplayMtl *displayMtl,
                    mtl::TranslatedShaderInfo *translatedMslInfo,
-                   const std::map<std::string, std::string> &substitutionMacros)
+                   const std::map<std::string, std::string> &substitutionMacros,
+                   ProgramExecutableMtl *computeExecutable)
         : mtl::Context(displayMtl),
           mTranslatedMslInfo(translatedMslInfo),
-          mSubstitutionMacros(substitutionMacros)
+          mSubstitutionMacros(substitutionMacros),
+          mComputeExecutable(computeExecutable)
     {}
     ~CompileMslTask() override = default;
 
     void operator()() override
     {
-        mResult = CreateMslShaderLib(this, mInfoLog, mTranslatedMslInfo, mSubstitutionMacros);
+        // The synchronous path executes before publishing this subtask. A
+        // later scheduler invocation then only collects its stored result.
+        if (mHasRun)
+        {
+            return;
+        }
+        mHasRun = true;
+        if (!mTranslatedMslInfo->metalLibrary)
+        {
+            mResult = CreateMslShaderLib(this, mInfoLog, mTranslatedMslInfo, mSubstitutionMacros);
+        }
+        if (mResult == angle::Result::Continue && mComputeExecutable)
+        {
+            mResult = mComputeExecutable->initializeComputePipelineForLink(this, mInfoLog);
+        }
     }
 
     angle::Result getResult(const gl::Context *context, gl::InfoLog &infoLog) override
@@ -67,6 +91,16 @@ class CompileMslTask final : public LinkSubTask, public mtl::Context
         if (!mInfoLog.empty())
         {
             infoLog << mInfoLog.str();
+        }
+        if (mErrorCode == GL_INVALID_OPERATION)
+        {
+            // A native compiler rejection is a link failure, not a GL API
+            // validation error. Keep its diagnostic in the program log.
+            if (mInfoLog.empty())
+            {
+                infoLog << mErrorMessage;
+            }
+            return angle::Result::Stop;
         }
         if (mErrorCode != GL_NO_ERROR)
         {
@@ -94,6 +128,8 @@ class CompileMslTask final : public LinkSubTask, public mtl::Context
   private:
     mtl::TranslatedShaderInfo *mTranslatedMslInfo;
     std::map<std::string, std::string> mSubstitutionMacros;
+    ProgramExecutableMtl *mComputeExecutable;
+    bool mHasRun          = false;
     angle::Result mResult = angle::Result::Continue;
     gl::InfoLog mInfoLog;
     GLenum mErrorCode = GL_NO_ERROR;
@@ -222,6 +258,11 @@ angle::Result ProgramMtl::load(const gl::Context *context,
                                egl::CacheGetResult *resultOut)
 {
 
+    if (stream->readInt<uint32_t>() != kMetalProgramBinaryVersion || stream->error())
+    {
+        *resultOut = egl::CacheGetResult::Rejected;
+        return angle::Result::Continue;
+    }
     ContextMtl *contextMtl = mtl::GetImpl(context);
     // NOTE(hqle): No transform feedbacks for now, since we only support ES 2.0 atm
 
@@ -240,14 +281,16 @@ angle::Result ProgramMtl::load(const gl::Context *context,
 
 void ProgramMtl::save(const gl::Context *context, gl::BinaryOutputStream *stream)
 {
+    stream->writeInt<uint32_t>(kMetalProgramBinaryVersion);
     getExecutable()->save(stream);
 }
 
 void ProgramMtl::setBinaryRetrievableHint(bool retrievable) {}
 
-void ProgramMtl::setSeparable(bool separable)
+void ProgramMtl::setSeparable(bool)
 {
-    UNIMPLEMENTED();
+    // The frontend owns this state. Compute components keep their linked
+    // resource maps and uniforms when installed in a program pipeline.
 }
 
 void ProgramMtl::prepareForLink(const gl::ShaderMap<ShaderImpl *> &shaders)
@@ -288,11 +331,10 @@ angle::Result ProgramMtl::linkJobImpl(mtl::Context *context,
     gl::ShaderMap<std::string> shaderSources;
     mtl::MSLGetShaderSource(mState, resources, &shaderSources);
 
+    gl::ShaderMap<mtl::TranslatedShaderInfo> linkedShaders;
     ANGLE_TRY(mtl::MTLGetMSL(context->getDisplay()->getFeatures(), mState.getExecutable(),
-                             shaderSources, mAttachedShaders,
-                             &executableMtl->mMslShaderTranslateInfo));
-    executableMtl->mMslXfbOnlyVertexShaderInfo =
-        executableMtl->mMslShaderTranslateInfo[gl::ShaderType::Vertex];
+                             shaderSources, mAttachedShaders, &linkedShaders));
+    executableMtl->installLinkedShaders(std::move(linkedShaders));
 
     return compileMslShaderLibs(context, subTasksOut);
 }
@@ -302,18 +344,21 @@ angle::Result ProgramMtl::compileMslShaderLibs(
     std::vector<std::shared_ptr<LinkSubTask>> *subTasksOut)
 {
     ANGLE_TRACE_EVENT0("gpu.angle", "ProgramMtl::compileMslShaderLibs");
-    gl::InfoLog &infoLog = mState.getExecutable().getInfoLog();
 
     DisplayMtl *displayMtl              = context->getDisplay();
     ProgramExecutableMtl *executableMtl = getExecutable();
     bool asyncCompile = displayMtl->getFeatures().enableParallelMtlLibraryCompilation.enabled;
     mtl::LibraryCache &libraryCache = displayMtl->getLibraryCache();
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mState.getExecutable().getLinkedShaderStages())
     {
         mtl::TranslatedShaderInfo *translateInfo =
             &executableMtl->mMslShaderTranslateInfo[shaderType];
         std::map<std::string, std::string> macros = GetDefaultSubstitutionDictionary();
+        if (translateInfo->requiresComputeMemoryFences)
+        {
+            macros["ANGLE_METAL_COMPUTE_MEMORY_FENCES"] = "1";
+        }
         const bool disableFastMath                = translateInfo->hasIsnanOrIsinf;
         const bool usesInvariance = translateInfo->hasInvariant;
 
@@ -321,16 +366,16 @@ angle::Result ProgramMtl::compileMslShaderLibs(
         translateInfo->metalLibrary = libraryCache.get(translateInfo->metalShaderSource, macros,
                                                        disableFastMath, usesInvariance);
 
-        if (!translateInfo->metalLibrary)
+        const bool compute = shaderType == gl::ShaderType::Compute;
+        if (!translateInfo->metalLibrary || compute)
         {
-            if (asyncCompile)
+            auto task = std::make_shared<CompileMslTask>(displayMtl, translateInfo, macros,
+                                                         compute ? executableMtl : nullptr);
+            if (!asyncCompile)
             {
-                subTasksOut->emplace_back(new CompileMslTask(displayMtl, translateInfo, macros));
+                (*task)();
             }
-            else
-            {
-                ANGLE_TRY(CreateMslShaderLib(context, infoLog, translateInfo, macros));
-            }
+            subTasksOut->push_back(std::move(task));
         }
     }
 
@@ -340,7 +385,8 @@ angle::Result ProgramMtl::compileMslShaderLibs(
 void ProgramMtl::linkResources(const gl::ProgramLinkedResources &resources)
 {
     Std140BlockLayoutEncoderFactory std140EncoderFactory;
-    gl::ProgramLinkedResourcesLinker linker(&std140EncoderFactory);
+    Std430BlockLayoutEncoderFactory std430EncoderFactory;
+    gl::ProgramLinkedResourcesLinker linker(&std140EncoderFactory, &std430EncoderFactory);
 
     linker.linkResources(mState, resources);
 }

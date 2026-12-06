@@ -1763,7 +1763,8 @@ void ProgramLinkedResourcesLinker::linkResources(const ProgramState &programStat
     resources.uniformBlockLinker.linkBlocks(getUniformBlockSize, getUniformBlockMemberInfo);
 
     // Gather storage buffer interface block info.
-    InterfaceBlockInfo shaderStorageBlockInfo(mCustomEncoderFactory);
+    InterfaceBlockInfo shaderStorageBlockInfo(mStorageEncoderFactory ? mStorageEncoderFactory
+                                                                     : mCustomEncoderFactory);
     for (const ShaderType shaderType : AllShaderTypes())
     {
         const SharedCompiledShaderState &shader = programState.getAttachedShader(shaderType);

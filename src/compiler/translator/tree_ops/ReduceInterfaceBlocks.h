@@ -26,9 +26,11 @@ using InterfaceBlockInstanceVarNameGen = std::function<ImmutableString()>;
 //  struct Foo { int x; }; uniform Foo x;
 //
 
-[[nodiscard]] bool ReduceInterfaceBlocks(TCompiler &compiler,
-                                         TIntermBlock &root,
-                                         InterfaceBlockInstanceVarNameGen nameGen);
+[[nodiscard]] bool ReduceInterfaceBlocks(
+    TCompiler &compiler,
+    TIntermBlock &root,
+    InterfaceBlockInstanceVarNameGen nameGen,
+    std::function<void(const TVariable &, const TVariable &)> onReduce = {});
 
 }  // namespace sh
 

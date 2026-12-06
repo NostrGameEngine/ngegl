@@ -65,7 +65,8 @@ class PipelineCache : angle::NonCopyable
     angle::Result getComputePipeline(
         ContextMtl *context,
         id<MTLFunction> computeShader,
-        angle::ObjCPtr<id<MTLComputePipelineState>> *outComputePipeline);
+        angle::ObjCPtr<id<MTLComputePipelineState>> *outComputePipeline,
+        id<MTLComputePipelineState> precompiledPipeline = nil);
 
   private:
     static constexpr unsigned int kMaxPipelines = 128;

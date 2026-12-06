@@ -39,11 +39,13 @@ struct UBOConversionInfo
     size_t metalSize() const { return _metalSize; }
 
     bool needsConversion() const { return _needsConversion; }
+    angle::Result getByteConversionMap(ContextMtl *context, mtl::BufferRef *mapOut) const;
 
   private:
     std::vector<sh::BlockMemberInfo> _stdInfo, _metalInfo;
     size_t _stdSize, _metalSize;
     bool _needsConversion;
+    mutable mtl::BufferRef mByteConversionMap;
 
     bool _calculateNeedsConversion()
     {
@@ -125,6 +127,18 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result load(ContextMtl *contextMtl, gl::BinaryInputStream *stream);
     void save(gl::BinaryOutputStream *stream);
 
+    // May end the previous render pass. Call before acquiring the draw encoder.
+    angle::Result prepareUniformBuffers(ContextMtl *context);
+
+    void installLinkedShaders(gl::ShaderMap<mtl::TranslatedShaderInfo> shaders);
+    const mtl::TranslatedShaderInfo &getComputeShaderInfo() const
+    {
+        return mMslShaderTranslateInfo[gl::ShaderType::Compute];
+    }
+    angle::Result initializeComputePipelineForLink(mtl::Context *context, gl::InfoLog &infoLog);
+    angle::Result getComputePipeline(ContextMtl *context,
+                                     angle::ObjCPtr<id<MTLComputePipelineState>> *pipelineOut);
+
     void setUniform1fv(GLint location, GLsizei count, const GLfloat *v) override;
     void setUniform2fv(GLint location, GLsizei count, const GLfloat *v) override;
     void setUniform3fv(GLint location, GLsizei count, const GLfloat *v) override;
@@ -179,6 +193,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     void getUniformuiv(const gl::Context *context, GLint location, GLuint *params) const override;
 
     bool hasFlatAttribute() const { return mProgramHasFlatAttributes; }
+
+    angle::Result setupDispatch(const gl::Context *context,
+                                mtl::ComputeCommandEncoder **encoderOut);
 
     // Calls this before drawing, changedPipelineDesc is passed when vertex attributes desc and/or
     // shader program changed.
@@ -245,7 +262,13 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result updateXfbBuffers(ContextMtl *context,
                                    mtl::RenderCommandEncoder *cmdEncoder,
                                    const mtl::RenderPipelineDesc &pipelineDesc);
-    angle::Result legalizeUniformBufferOffsets(ContextMtl *context);
+    angle::Result convertUniformBufferData(ContextMtl *context,
+                                           const UBOConversionInfo &info,
+                                           mtl::BufferPool *pool,
+                                           const mtl::BufferRef &source,
+                                           size_t sourceOffset,
+                                           size_t sourceSize,
+                                           mtl::BufferSlice *destination);
     angle::Result bindUniformBuffersToDiscreteSlots(ContextMtl *context,
                                                     mtl::RenderCommandEncoder *cmdEncoder,
                                                     gl::ShaderType shaderType);
@@ -261,6 +284,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
 
     // Translated metal shaders:
     gl::ShaderMap<mtl::TranslatedShaderInfo> mMslShaderTranslateInfo;
+    angle::ObjCPtr<id<MTLFunction>> mComputeFunction;
+    angle::ObjCPtr<id<MTLComputePipelineState>> mComputePipeline;
 
     // Translated metal version for transform feedback only vertex shader:
     // - Metal doesn't allow vertex shader to write to both buffers and to stage output
@@ -285,6 +310,7 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     // Legalized buffers and their offsets. For example, uniform buffer's offset=1 is not a valid
     // offset, it will be converted to legal offset and the result is stored in this array.
     std::vector<mtl::BufferSlice> mLegalizedOffsetedUniformBuffers;
+    angle::ObjCPtr<id<MTLFunction>> mUniformConversionFunction;
     // Stores the render stages usage of each uniform buffer. Only used if the buffers are encoded
     // into an argument buffer.
     std::vector<uint32_t> mArgumentBufferRenderStageUsages;

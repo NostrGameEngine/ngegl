@@ -145,8 +145,40 @@ class TranslatorMetalReflection
         return {.bindIndex = std::numeric_limits<size_t>::max(),
                 .arraySize = std::numeric_limits<size_t>::max()};
     }
+    void addComputeUniformBinding(const std::string &name, std::vector<size_t> slots)
+    {
+        computeUniformBindings.emplace(name, std::move(slots));
+    }
+    const std::unordered_map<std::string, std::vector<size_t>> &getComputeUniformBindings() const
+    {
+        return computeUniformBindings;
+    }
+    void addComputeImageBinding(const std::string &name, size_t index)
+    {
+        computeImageBindings.emplace(name, index);
+    }
+    const std::unordered_map<std::string, size_t> &getComputeImageBindings() const
+    {
+        return computeImageBindings;
+    }
+    void resetStorageBufferBindings()
+    {
+        requiresComputeMemoryFences = false;
+        storageBufferBindings.clear();
+        computeImageBindings.clear();
+        computeUniformBindings.clear();
+    }
+    void addStorageBufferBinding(const std::string &name, size_t index)
+    {
+        storageBufferBindings.emplace(name, index);
+    }
+    const std::unordered_map<std::string, size_t> &getStorageBufferBindings() const
+    {
+        return storageBufferBindings;
+    }
     void reset()
     {
+        requiresComputeMemoryFences = false;
         hasUBOs              = false;
         hasFlatInput         = false;
         hasInvariance        = false;
@@ -158,8 +190,12 @@ class TranslatorMetalReflection
         rwTextureBindings.clear();
         userUniformBufferBindings.clear();
         uniformBufferBindings.clear();
+        storageBufferBindings.clear();
+        computeImageBindings.clear();
+        computeUniformBindings.clear();
     }
 
+    bool requiresComputeMemoryFences = false;
     bool hasUBOs              = false;
     bool hasFlatInput         = false;
     bool hasInvariance        = false;
@@ -167,6 +203,9 @@ class TranslatorMetalReflection
     bool hasAttributeAliasing = false;
 
   private:
+    std::unordered_map<std::string, size_t> storageBufferBindings;
+    std::unordered_map<std::string, size_t> computeImageBindings;
+    std::unordered_map<std::string, std::vector<size_t>> computeUniformBindings;
     originalNamesMap originalNames;
     samplerBindingMap samplerBindings;
     textureBindingMap textureBindings;

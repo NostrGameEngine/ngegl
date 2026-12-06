@@ -227,7 +227,8 @@ angle::Result PipelineCache::getRenderPipeline(
 angle::Result PipelineCache::getComputePipeline(
     ContextMtl *context,
     id<MTLFunction> computeShader,
-    angle::ObjCPtr<id<MTLComputePipelineState>> *outComputePipeline)
+    angle::ObjCPtr<id<MTLComputePipelineState>> *outComputePipeline,
+    id<MTLComputePipelineState> precompiledPipeline)
 {
     PipelineKey key;
     key.computeShader = std::move(computeShader);
@@ -244,7 +245,14 @@ angle::Result PipelineCache::getComputePipeline(
     angle::TrimCache(kMaxPipelines, kGCLimit, "render pipeline", &mPipelineCache);
 
     PipelineVariant newPipeline;
-    ANGLE_TRY(CreateComputePipelineState(context, key, &newPipeline.computePipeline));
+    if (precompiledPipeline)
+    {
+        newPipeline.computePipeline = precompiledPipeline;
+    }
+    else
+    {
+        ANGLE_TRY(CreateComputePipelineState(context, key, &newPipeline.computePipeline));
+    }
 
     iter = mPipelineCache.Put(std::move(key), std::move(newPipeline));
 

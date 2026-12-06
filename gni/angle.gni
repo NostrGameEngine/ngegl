@@ -253,6 +253,9 @@ declare_args() {
 
   angle_enable_metal = is_apple
 
+  # Internal integration tests only. Never use for distributed native packages.
+  angle_metal_enable_compute_tests = false
+
   # Enables the OpenCL pass-through back end
   angle_enable_cl_passthrough = angle_enable_cl
 

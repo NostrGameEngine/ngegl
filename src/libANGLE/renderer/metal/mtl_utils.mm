@@ -942,6 +942,20 @@ angle::ObjCPtr<id<MTLLibrary>> CreateShaderLibrary(
 #pragma clang diagnostic pop
         }
 
+        if (substitutionMacros.count("ANGLE_METAL_COMPUTE_MEMORY_FENCES"))
+        {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000 || __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000
+            if (@available(macOS 15.0, iOS 18.0, *))
+            {
+                // atomic_thread_fence provides a memory-only fence on Apple
+                // silicon; execution barriers cannot substitute for this.
+                if ([metalDevice supportsFamily:MTLGPUFamilyApple1])
+                {
+                    options.get().languageVersion = MTLLanguageVersion3_2;
+                }
+            }
+#endif
+        }
         options.get().languageVersion =
             GetUserSetOrHighestMSLVersion(options.get().languageVersion);
 

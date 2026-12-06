@@ -59,6 +59,9 @@ class Pipeline
         NonConstantGlobals,
         InvocationVertexGlobals,
         InvocationFragmentGlobals,
+        InvocationComputeGlobals,
+        SharedGlobals,
+        StorageBuffers,
         UniformBuffer,
         Texture,
         Image,
@@ -82,6 +85,7 @@ class Pipeline
     // Non-null if a global instance of the pipeline struct already exists.
     // If non-null struct splitting should not be needed.
     const TVariable *globalInstanceVar;
+    const SymbolEnv *symbolEnv = nullptr;
 
   public:
     // Returns true iff the variable belongs to the pipeline.
@@ -118,6 +122,9 @@ struct PipelineStructs : angle::NonCopyable
     PipelineScoped<TStructure> nonConstantGlobals;
     PipelineScoped<TStructure> invocationVertexGlobals;
     PipelineScoped<TStructure> invocationFragmentGlobals;
+    PipelineScoped<TStructure> invocationComputeGlobals;
+    PipelineScoped<TStructure> sharedGlobals;
+    PipelineScoped<TStructure> storageBuffers;
     PipelineScoped<TStructure> uniformBuffers;
     PipelineScoped<TStructure> texture;
     PipelineScoped<TStructure> image;

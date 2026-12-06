@@ -34,6 +34,7 @@ struct SamplerBinding
 
 struct TranslatedShaderInfo
 {
+    TranslatedShaderInfo() { reset(); }
     void reset();
     // Translated Metal source code
     std::shared_ptr<const std::string> metalShaderSource;
@@ -43,6 +44,9 @@ struct TranslatedShaderInfo
     std::array<int, kMaxShaderImages> actualImageBindings;
     std::array<uint32_t, kMaxGLUBOBindings> actualUBOBindings;
     std::array<uint32_t, kMaxShaderXFBs> actualXFBBindings;
+    std::vector<uint32_t> actualSSBOBindings;
+    std::vector<uint32_t> actualComputeImageBindings;
+    bool requiresComputeMemoryFences;
     bool hasUBOArgumentBuffer;
     bool hasIsnanOrIsinf;
     bool hasInvariant;

@@ -952,10 +952,26 @@ angle::Result VertexArrayMtl::resolveDrawElementsDraw(
     return angle::Result::Continue;
 }
 
+angle::Result VertexArrayMtl::getIndexBufferForIndirect(const gl::Context *context,
+                                                        gl::DrawElementsType type,
+                                                        mtl::BufferSlice *bufferOut,
+                                                        gl::DrawElementsType *typeOut)
+{
+    *typeOut = type;
+    if (type == gl::DrawElementsType::UnsignedByte)
+    {
+        *typeOut = gl::DrawElementsType::UnsignedShort;
+        return convertIndexBuffer(context, type, 0, bufferOut, true);
+    }
+    *bufferOut = mtl::BufferSlice(mtl::GetImpl(getElementArrayBuffer())->getCurrentBuffer());
+    return angle::Result::Continue;
+}
+
 angle::Result VertexArrayMtl::convertIndexBuffer(const gl::Context *glContext,
                                                  gl::DrawElementsType indexType,
                                                  size_t offset,
-                                                 mtl::BufferSlice *outIdxBuffer)
+                                                 mtl::BufferSlice *outIdxBuffer,
+                                                 bool gpuOnly)
 {
     size_t offsetModulo = offset % mtl::kIndexBufferOffsetAlignment;
     ASSERT(offsetModulo != 0 || indexType == gl::DrawElementsType::UnsignedByte);
@@ -992,8 +1008,8 @@ angle::Result VertexArrayMtl::convertIndexBuffer(const gl::Context *glContext,
     conversion->bufferPool.releaseInFlightBuffers(contextMtl);
     mtl::BufferSlice converted;
 
-    if ((!display->getFeatures().hasCheapRenderPass.enabled &&
-         contextMtl->getRenderCommandEncoder()))
+    if (!gpuOnly && (!display->getFeatures().hasCheapRenderPass.enabled &&
+                     contextMtl->getRenderCommandEncoder()))
     {
         angle::Span<uint8_t> destination;
         ANGLE_TRY(conversion->bufferPool.allocateAndMap(contextMtl, convertedIndexSize,
@@ -1009,10 +1025,15 @@ angle::Result VertexArrayMtl::convertIndexBuffer(const gl::Context *glContext,
     {
         mtl::BufferSlice source =
             mtl::BufferSlice(idxBuffer->getCurrentBuffer()).subslice(offsetModulo);
-        ANGLE_TRY(conversion->bufferPool.allocate(contextMtl, convertedIndexSize, &converted));
-        ANGLE_TRY(display->getUtils().convertIndexBufferGPU(
-            contextMtl, indexType, static_cast<uint32_t>(indexCount), source, converted,
-            glState.isPrimitiveRestartEnabled()));
+        ANGLE_TRY(conversion->bufferPool.allocate(
+            contextMtl, std::max(convertedIndexSize, size_t(mtl::kIndexBufferOffsetAlignment)),
+            &converted));
+        if (indexCount != 0)
+        {
+            ANGLE_TRY(display->getUtils().convertIndexBufferGPU(
+                contextMtl, indexType, static_cast<uint32_t>(indexCount), source, converted,
+                glState.isPrimitiveRestartEnabled()));
+        }
     }
     ANGLE_TRY(conversion->bufferPool.commit(contextMtl));
     conversion->dirty  = false;

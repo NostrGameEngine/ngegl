@@ -263,6 +263,7 @@ class Texture final : public Resource,
     // Create a view with different format
     TextureRef createViewWithDifferentFormat(MTLPixelFormat format);
     // Create a view for a shader image binding.
+    TextureRef createLayeredShaderImageView(const MipmapNativeLevel &level, MTLPixelFormat format);
     TextureRef createShaderImageView2D(const MipmapNativeLevel &level,
                                        int layer,
                                        MTLPixelFormat format);

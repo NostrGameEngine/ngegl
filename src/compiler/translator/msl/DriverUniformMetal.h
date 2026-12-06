@@ -25,9 +25,11 @@ class DriverUniformMetal : public DriverUniformExtended
     ~DriverUniformMetal() override {}
 
     TIntermTyped *getCoverageMaskField() const;
+    TIntermTyped *getStorageBufferSizes() const;
 
   protected:
     TFieldList *createUniformFields(TSymbolTable *symbolTable) override;
+    TFieldList *createComputeUniformFields(TSymbolTable *symbolTable) override;
 };
 
 }  // namespace sh

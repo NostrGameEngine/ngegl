@@ -337,8 +337,9 @@ class CustomBlockLayoutEncoderFactory : angle::NonCopyable
 class ProgramLinkedResourcesLinker final : angle::NonCopyable
 {
   public:
-    ProgramLinkedResourcesLinker(CustomBlockLayoutEncoderFactory *customEncoderFactory)
-        : mCustomEncoderFactory(customEncoderFactory)
+    ProgramLinkedResourcesLinker(CustomBlockLayoutEncoderFactory *customEncoderFactory,
+                                 CustomBlockLayoutEncoderFactory *storageEncoderFactory = nullptr)
+        : mCustomEncoderFactory(customEncoderFactory), mStorageEncoderFactory(storageEncoderFactory)
     {}
 
     void linkResources(const ProgramState &programState,
@@ -349,6 +350,7 @@ class ProgramLinkedResourcesLinker final : angle::NonCopyable
                                        std::map<int, unsigned int> &sizeMapOut) const;
 
     CustomBlockLayoutEncoderFactory *mCustomEncoderFactory;
+    CustomBlockLayoutEncoderFactory *mStorageEncoderFactory;
 };
 
 using ShaderInterfaceBlock = std::pair<ShaderType, const sh::InterfaceBlock *>;

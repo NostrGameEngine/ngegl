@@ -8,6 +8,7 @@
 //
 
 #include "compiler/translator/msl/DriverUniformMetal.h"
+#include "compiler/translator/msl/StorageBuffer.h"
 #include "compiler/translator/tree_util/BuiltIn.h"
 #include "compiler/translator/tree_util/DriverUniform.h"
 #include "compiler/translator/tree_util/IntermNode_util.h"
@@ -58,6 +59,21 @@ TFieldList *DriverUniformMetal::createUniformFields(TSymbolTable *symbolTable)
     }
 
     return driverFieldList;
+}
+
+TFieldList *DriverUniformMetal::createComputeUniformFields(TSymbolTable *symbolTable)
+{
+    auto *fields = DriverUniform::createComputeUniformFields(symbolTable);
+    auto *sizes  = new TType(EbtUInt, EbpHigh, EvqGlobal);
+    sizes->makeArray(kMetalComputeStorageBuffers);
+    fields->push_back(new TField(sizes, ImmutableString("storageBufferSizes"), TSourceLoc(),
+                                 SymbolType::AngleInternal));
+    return fields;
+}
+
+TIntermTyped *DriverUniformMetal::getStorageBufferSizes() const
+{
+    return createDriverUniformRef("storageBufferSizes");
 }
 
 TIntermTyped *DriverUniformMetal::getCoverageMaskField() const

@@ -141,7 +141,30 @@ bool Pipeline::uses(const TVariable &var) const
                     return false;
             }
 
+        case Type::SharedGlobals:
+            return qualifier == TQualifier::EvqShared;
+
+        case Type::InvocationComputeGlobals:
+            switch (qualifier)
+            {
+                case TQualifier::EvqNumWorkGroups:
+                case TQualifier::EvqWorkGroupID:
+                case TQualifier::EvqLocalInvocationID:
+                case TQualifier::EvqGlobalInvocationID:
+                case TQualifier::EvqLocalInvocationIndex:
+                    return true;
+                default:
+                    return false;
+            }
+
+        case Type::StorageBuffers:
+            return symbolEnv && symbolEnv->getStorageBuffer(var);
+
         case Type::UniformBuffer:
+            if (symbolEnv && symbolEnv->getStorageBuffer(var))
+            {
+                return false;
+            }
             switch (qualifier)
             {
                 case TQualifier::EvqBuffer:
@@ -196,6 +219,15 @@ Name Pipeline::getStructTypeName(Variant variant) const
         case Type::InvocationFragmentGlobals:
             name = VARIANT_NAME(variant, "InvocationFragmentGlobals");
             break;
+        case Type::InvocationComputeGlobals:
+            name = VARIANT_NAME(variant, "InvocationComputeGlobals");
+            break;
+        case Type::SharedGlobals:
+            name = VARIANT_NAME(variant, "SharedGlobals");
+            break;
+        case Type::StorageBuffers:
+            name = VARIANT_NAME(variant, "StorageBuffers");
+            break;
         case Type::Texture:
             name = VARIANT_NAME(variant, "TextureEnvs");
             break;
@@ -246,6 +278,15 @@ Name Pipeline::getStructInstanceName(Variant variant) const
         case Type::InvocationFragmentGlobals:
             name = VARIANT_NAME(variant, "invocationFragmentGlobals");
             break;
+        case Type::InvocationComputeGlobals:
+            name = VARIANT_NAME(variant, "invocationComputeGlobals");
+            break;
+        case Type::SharedGlobals:
+            name = VARIANT_NAME(variant, "sharedGlobals");
+            break;
+        case Type::StorageBuffers:
+            name = VARIANT_NAME(variant, "storageBuffers");
+            break;
         case Type::Texture:
             name = VARIANT_NAME(variant, "textureEnvs");
             break;
@@ -280,8 +321,11 @@ static bool AllowPadding(Pipeline::Type type)
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
             return true;
 
+        case Type::StorageBuffers:
+        case Type::SharedGlobals:
         case Type::UserUniforms:
         case Type::Texture:
         case Type::Image:
@@ -415,6 +459,9 @@ ModifyStructConfig Pipeline::externalStructModifyConfig() const
             break;
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::StorageBuffers:
+        case Type::SharedGlobals:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
@@ -441,6 +488,9 @@ bool Pipeline::alwaysRequiresLocalVariableDeclarationInMain() const
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::StorageBuffers:
+        case Type::SharedGlobals:
         case Type::Texture:
         case Type::InstanceId:
             return true;
@@ -458,6 +508,9 @@ bool Pipeline::isPipelineOut() const
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
+        case Type::StorageBuffers:
+        case Type::SharedGlobals:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
@@ -474,11 +527,16 @@ AddressSpace Pipeline::externalAddressSpace() const
 {
     switch (type)
     {
+        case Type::SharedGlobals:
+            return AddressSpace::Threadgroup;
+
+        case Type::StorageBuffers:
         case Type::VertexIn:
         case Type::FragmentIn:
         case Type::NonConstantGlobals:
         case Type::InvocationVertexGlobals:
         case Type::InvocationFragmentGlobals:
+        case Type::InvocationComputeGlobals:
         case Type::Texture:
         case Type::Image:
         case Type::InstanceId:
@@ -505,6 +563,9 @@ bool PipelineStructs::matches(const TStructure &s, bool internal, bool external)
         nonConstantGlobals,
         invocationVertexGlobals,
         invocationFragmentGlobals,
+        invocationComputeGlobals,
+        sharedGlobals,
+        storageBuffers,
         uniformBuffers,
         texture,
         instanceId,

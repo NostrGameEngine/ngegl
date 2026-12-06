@@ -189,6 +189,7 @@ PlatformParameters ES32_VULKAN_SWIFTSHADER();
 PlatformParameters ES1_METAL();
 PlatformParameters ES2_METAL();
 PlatformParameters ES3_METAL();
+PlatformParameters ES31_METAL();
 
 PlatformParameters ES2_WGL();
 PlatformParameters ES3_WGL();

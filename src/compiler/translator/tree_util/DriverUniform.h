@@ -88,6 +88,7 @@ class DriverUniform
   protected:
     TIntermTyped *createDriverUniformRef(const char *fieldName) const;
     virtual TFieldList *createUniformFields(TSymbolTable *symbolTable);
+    virtual TFieldList *createComputeUniformFields(TSymbolTable *symbolTable);
     const TType *createEmulatedDepthRangeType(TSymbolTable *symbolTable);
 
     const DriverUniformMode mMode;

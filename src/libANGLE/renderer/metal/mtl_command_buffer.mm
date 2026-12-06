@@ -2835,7 +2835,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::setSamplerState(id<MTLSamplerState
 }
 ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &texture, uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxComputeTextures)
     {
         return *this;
     }
@@ -2848,7 +2848,7 @@ ComputeCommandEncoder &ComputeCommandEncoder::setTexture(const TextureRef &textu
 ComputeCommandEncoder &ComputeCommandEncoder::setTextureForWrite(const TextureRef &texture,
                                                                  uint32_t index)
 {
-    if (index >= kMaxShaderSamplers)
+    if (index >= kMaxComputeTextures)
     {
         return *this;
     }

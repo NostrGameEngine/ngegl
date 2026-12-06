@@ -24,7 +24,9 @@ constexpr ImmutableString kAtomicCountersBlockName = ImmutableString("ANGLEAtomi
 constexpr ImmutableString kAtomicCounterFieldName  = ImmutableString("counters");
 
 // DeclareAtomicCountersBuffer adds a storage buffer array that's used with atomic counters.
-const TVariable *DeclareAtomicCountersBuffers(TIntermBlock *root, TSymbolTable *symbolTable)
+const TVariable *DeclareAtomicCountersBuffers(TIntermBlock *root,
+                                              TSymbolTable *symbolTable,
+                                              uint32_t maxAtomicCounterBuffers)
 {
     // Define `uint counters[];` as the only field in the interface block.
     TFieldList *fieldList = new TFieldList;
@@ -39,9 +41,8 @@ const TVariable *DeclareAtomicCountersBuffers(TIntermBlock *root, TSymbolTable *
     TMemoryQualifier coherentMemory = TMemoryQualifier::Create();
     coherentMemory.coherent         = true;
 
-    // There are a maximum of 8 atomic counter buffers per IMPLEMENTATION_MAX_ATOMIC_COUNTER_BUFFERS
-    // in libANGLE/Constants.h.
-    constexpr uint32_t kMaxAtomicCounterBuffers = 8;
+    // The backend can reserve fewer bindings than the implementation maximum.
+    ASSERT(maxAtomicCounterBuffers > 0 && maxAtomicCounterBuffers <= 8);
 
     // Define a storage block "ANGLEAtomicCounters" with instance name "atomicCounters".
     TLayoutQualifier layoutQualifier = TLayoutQualifier::Create();
@@ -50,7 +51,7 @@ const TVariable *DeclareAtomicCountersBuffers(TIntermBlock *root, TSymbolTable *
     const TInterfaceBlock *interfaceBlock =
         DeclareInterfaceBlock(symbolTable, fieldList, layoutQualifier, kAtomicCountersBlockName);
     return DeclareInterfaceBlockVariable(root, symbolTable, EvqBuffer, interfaceBlock,
-                                         layoutQualifier, coherentMemory, kMaxAtomicCounterBuffers,
+                                         layoutQualifier, coherentMemory, maxAtomicCounterBuffers,
                                          kAtomicCountersVarName);
 }
 
@@ -320,9 +321,11 @@ bool RewriteAtomicCounters(TCompiler *compiler,
                            TIntermBlock *root,
                            TSymbolTable *symbolTable,
                            const TIntermTyped *acbBufferOffsets,
-                           const TVariable **atomicCountersOut)
+                           const TVariable **atomicCountersOut,
+                           uint32_t maxAtomicCounterBuffers)
 {
-    const TVariable *atomicCounters = DeclareAtomicCountersBuffers(root, symbolTable);
+    const TVariable *atomicCounters =
+        DeclareAtomicCountersBuffers(root, symbolTable, maxAtomicCounterBuffers);
     if (atomicCountersOut)
     {
         *atomicCountersOut = atomicCounters;

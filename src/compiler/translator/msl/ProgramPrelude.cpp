@@ -58,7 +58,6 @@ class ProgramPrelude : public TIntermTraverser
                 mOut << ";\n";
                 break;
             case MetalShaderType::Compute:
-                ASSERT(0 && "compute shaders not currently supported");
                 break;
             default:
                 break;
@@ -288,9 +287,15 @@ class ProgramPrelude : public TIntermTraverser
     void textureSize_2DArray();
     void textureSize_2DArrayShadow();
     void textureSize_2DMS();
+    void integerBuiltins();
+    void imageSize();
     void imageLoad();
     void imageStore();
     void memoryBarrierImage();
+    void storageArgument();
+    void storageAtomics();
+    void computeMemoryFences();
+    void barrier();
     void interpolateAtCenter();
     void interpolateAtCentroid();
     void interpolateAtSample();
@@ -1155,6 +1160,141 @@ ANGLE_ALWAYS_INLINE ANGLE_SwizzleRef<T, N, 4> ANGLE_swizzle_ref(thread metal::ve
 }
 )",
                         vectorElemRef())
+
+// Copy in/out through thread storage without changing the device allocation's
+// GLSL layout. Logical can be a native vector/bool while Physical is packed/uint.
+// Atomics preserve the native address space and return the previous value.
+// A weak compare-exchange must retry spurious failures to implement GLSL CAS.
+PROGRAM_PRELUDE_DECLARE(storageAtomics, R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicAdd(device T &memory, T value)
+{
+    return metal::atomic_fetch_add_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicMin(device T &memory, T value)
+{
+    return metal::atomic_fetch_min_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicMax(device T &memory, T value)
+{
+    return metal::atomic_fetch_max_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicAnd(device T &memory, T value)
+{
+    return metal::atomic_fetch_and_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicOr(device T &memory, T value)
+{
+    return metal::atomic_fetch_or_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicXor(device T &memory, T value)
+{
+    return metal::atomic_fetch_xor_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicExchange(device T &memory, T value)
+{
+    return metal::atomic_exchange_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicCompSwap(device T &memory, T compare, T value)
+{
+    T expected = compare;
+    device metal::atomic<T> *pointer = reinterpret_cast<device metal::atomic<T> *>(&memory);
+    while (!metal::atomic_compare_exchange_weak_explicit(pointer, &expected, value,
+                metal::memory_order_relaxed, metal::memory_order_relaxed) && expected == compare) {}
+    return expected;
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicAdd(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_add_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicMin(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_min_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicMax(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_max_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicAnd(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_and_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicOr(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_or_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicXor(threadgroup T &memory, T value)
+{
+    return metal::atomic_fetch_xor_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicExchange(threadgroup T &memory, T value)
+{
+    return metal::atomic_exchange_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+                            value, metal::memory_order_relaxed);
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_atomicCompSwap(threadgroup T &memory, T compare, T value)
+{
+    T expected = compare;
+    threadgroup metal::atomic<T> *pointer = reinterpret_cast<threadgroup metal::atomic<T> *>(&memory);
+    while (!metal::atomic_compare_exchange_weak_explicit(pointer, &expected, value,
+                metal::memory_order_relaxed, metal::memory_order_relaxed) && expected == compare) {}
+    return expected;
+}
+)")
+
+PROGRAM_PRELUDE_DECLARE(storageArgument, R"(
+template <typename Logical, typename Physical>
+struct ANGLE_StorageArgument
+{
+    Logical value;
+    device Physical &destination;
+    ANGLE_StorageArgument(device Physical &dest, bool copyIn)
+        : value{}, destination(dest)
+    {
+        if (copyIn) value = Logical(dest);
+    }
+    ~ANGLE_StorageArgument() { destination = Physical(value); }
+    operator thread Logical &() thread { return value; }
+};
+template <typename Logical, typename Physical>
+ANGLE_ALWAYS_INLINE ANGLE_StorageArgument<Logical, Physical> ANGLE_storage_out(device Physical &dest)
+{
+    return ANGLE_StorageArgument<Logical, Physical>(dest, false);
+}
+template <typename Logical, typename Physical>
+ANGLE_ALWAYS_INLINE ANGLE_StorageArgument<Logical, Physical> ANGLE_storage_inout(device Physical &dest)
+{
+    return ANGLE_StorageArgument<Logical, Physical>(dest, true);
+}
+)")
 
 PROGRAM_PRELUDE_DECLARE(out, R"(
 template <typename T>
@@ -2879,24 +3019,279 @@ ANGLE_ALWAYS_INLINE auto ANGLE_textureSize(
 )",
                         textureEnv())
 
-PROGRAM_PRELUDE_DECLARE(imageLoad, R"(
-template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageLoad(
-    thread const metal::texture2d<T, Access> &texture,
-    metal::int2 coord)
+PROGRAM_PRELUDE_DECLARE(integerBuiltins, R"(
+template <typename T>
+struct ANGLE_IntegerOutType { using type = T; };
+
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_bitfieldExtract(T value, int offset, int bits)
 {
-    return texture.read(uint2(coord));
+    if (bits <= 0) return T(0);
+    if (bits >= 32) return value;
+    using U = metal::make_unsigned_t<T>;
+    using I = metal::make_signed_t<T>;
+    const uint off = uint(offset) & 31u;
+    const U mask = U(0xffffffffu >> (32u - uint(bits)));
+    const U extracted = (U(value) >> off) & mask;
+    const I extended = as_type<I>(U(value) << ((32u - off - uint(bits)) & 31u)) >> (32u - uint(bits));
+    return metal::select(as_type<T>(extracted), as_type<T>(U(extended)), T(-1) < T(0));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_bitfieldInsert(T base, T insert, int offset, int bits)
+{
+    if (bits <= 0) return base;
+    if (bits >= 32) return insert;
+    using U = metal::make_unsigned_t<T>;
+    const uint off = uint(offset) & 31u;
+    const U mask = U(0xffffffffu >> (32u - uint(bits))) << off;
+    return as_type<T>((U(base) & ~mask) | ((U(insert) << off) & mask));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_bitfieldReverse(T value)
+{
+    using U = metal::make_unsigned_t<T>;
+    return as_type<T>(metal::reverse_bits(U(value)));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::make_signed_t<T> ANGLE_bitCount(T value)
+{
+    using U = metal::make_unsigned_t<T>;
+    using I = metal::make_signed_t<T>;
+    return I(metal::popcount(U(value)));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::make_signed_t<T> ANGLE_findLSB(T value)
+{
+    using U = metal::make_unsigned_t<T>;
+    using I = metal::make_signed_t<T>;
+    const U bits = U(value);
+    const U safe = metal::select(bits, U(1), bits == U(0));
+    return metal::select(I(metal::ctz(safe)), I(-1), bits == U(0));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE metal::make_signed_t<T> ANGLE_findMSB(T value)
+{
+    using U = metal::make_unsigned_t<T>;
+    using I = metal::make_signed_t<T>;
+    const U bits = metal::select(U(value), ~U(value), value < T(0));
+    const U safe = metal::select(bits, U(1), bits == U(0));
+    return metal::select(I(31) - I(metal::clz(safe)), I(-1), bits == U(0));
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_uaddCarry(T x, T y, thread typename ANGLE_IntegerOutType<T>::type &carry)
+{
+    const T sum = x + y;
+    carry = T(sum < x);
+    return sum;
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE T ANGLE_usubBorrow(T x, T y, thread typename ANGLE_IntegerOutType<T>::type &borrow)
+{
+    const T difference = x - y;
+    borrow = T(x < y);
+    return difference;
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_umulExtended(T x, T y,
+    thread typename ANGLE_IntegerOutType<T>::type &msb,
+    thread typename ANGLE_IntegerOutType<T>::type &lsb)
+{
+    const T high = metal::mulhi(x, y);
+    const T low = x * y;
+    msb = high;
+    lsb = low;
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE void ANGLE_imulExtended(T x, T y,
+    thread typename ANGLE_IntegerOutType<T>::type &msb,
+    thread typename ANGLE_IntegerOutType<T>::type &lsb)
+{
+    using U = metal::make_unsigned_t<T>;
+    const T high = metal::mulhi(x, y);
+    const T low = as_type<T>(U(x) * U(y));
+    msb = high;
+    lsb = low;
 }
 )")
 
-PROGRAM_PRELUDE_DECLARE(imageStore, R"(
+PROGRAM_PRELUDE_DECLARE(imageSize, R"(
 template <typename T, metal::access Access>
-ANGLE_ALWAYS_INLINE auto ANGLE_imageStore(
-    thread const metal::texture2d<T, Access> &texture,
-    metal::int2 coord,
-    metal::vec<T, 4> value)
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d<T, Access> &texture)
 {
-    return texture.write(value, uint2(coord));
+    if (metal::is_null_texture(texture)) return metal::int2(0);
+    return metal::int2(texture.get_width(), texture.get_height());
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture3d<T, Access> &texture)
+{
+    if (metal::is_null_texture(texture)) return metal::int3(0);
+    return metal::int3(texture.get_width(), texture.get_height(), texture.get_depth());
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d_array<T, Access> &texture)
+{
+    if (metal::is_null_texture(texture)) return metal::int3(0);
+    return metal::int3(texture.get_width(), texture.get_height(), texture.get_array_size());
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube<T, Access> &texture)
+{
+    if (metal::is_null_texture(texture)) return metal::int2(0);
+    return metal::int2(texture.get_width(), texture.get_height());
+}
+)")
+
+PROGRAM_PRELUDE_DECLARE(imageLoad,
+                        R"(
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d<T, Access> &texture, metal::int2 coord)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return metal::vec<T, 4>(0);
+    }
+    return texture.read(uint2(coord));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture3d<T, Access> &texture, metal::int3 coord)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return metal::vec<T, 4>(0);
+    }
+    return texture.read(uint3(coord));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d_array<T, Access> &texture, metal::int3 coord)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return metal::vec<T, 4>(0);
+    }
+    return texture.read(uint2(coord.xy), uint(coord.z));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texturecube<T, Access> &texture, metal::int3 coord)
+{
+    const auto size = metal::int3(ANGLE_imageSize(texture), 6);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return metal::vec<T, 4>(0);
+    }
+    return texture.read(uint2(coord.xy), uint(coord.z));
+}
+)",
+                        imageSize())
+
+PROGRAM_PRELUDE_DECLARE(imageStore,
+                        R"(
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, Access> &texture, metal::int2 coord, metal::vec<T, 4> value)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return;
+    }
+    texture.write(value, uint2(coord));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture3d<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return;
+    }
+    texture.write(value, uint3(coord));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d_array<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+{
+    const auto size = ANGLE_imageSize(texture);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return;
+    }
+    texture.write(value, uint2(coord.xy), uint(coord.z));
+}
+
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texturecube<T, Access> &texture, metal::int3 coord, metal::vec<T, 4> value)
+{
+    const auto size = metal::int3(ANGLE_imageSize(texture), 6);
+    if (metal::any(coord < 0) || metal::any(coord >= size))
+    {
+        return;
+    }
+    texture.write(value, uint2(coord.xy), uint(coord.z));
+}
+)",
+                        imageSize())
+
+// Memory-only GLSL barriers must be legal in divergent control flow. A Metal
+// threadgroup_barrier or simdgroup_barrier would add an execution rendezvous.
+PROGRAM_PRELUDE_DECLARE(computeMemoryFences, R"(
+#if __METAL_VERSION__ < 320
+#error Compute memory fences require Metal language 3.2 or newer on Apple silicon
+#endif
+ANGLE_ALWAYS_INLINE void ANGLE_computeMemoryBarrier()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_device | metal::mem_flags::mem_threadgroup | metal::mem_flags::mem_texture,
+                               metal::memory_order_seq_cst, metal::thread_scope_device);
+}
+ANGLE_ALWAYS_INLINE void ANGLE_computeGroupMemoryBarrier()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_device | metal::mem_flags::mem_threadgroup | metal::mem_flags::mem_texture,
+                               metal::memory_order_seq_cst, metal::thread_scope_threadgroup);
+}
+ANGLE_ALWAYS_INLINE void ANGLE_computeMemoryBarrierBuffer()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_device,
+                               metal::memory_order_seq_cst, metal::thread_scope_device);
+}
+ANGLE_ALWAYS_INLINE void ANGLE_computeMemoryBarrierAtomicCounter()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_device,
+                               metal::memory_order_seq_cst, metal::thread_scope_device);
+}
+ANGLE_ALWAYS_INLINE void ANGLE_computeMemoryBarrierImage()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_texture,
+                               metal::memory_order_seq_cst, metal::thread_scope_device);
+}
+ANGLE_ALWAYS_INLINE void ANGLE_computeMemoryBarrierShared()
+{
+    metal::atomic_thread_fence(metal::mem_flags::mem_threadgroup,
+                               metal::memory_order_seq_cst, metal::thread_scope_threadgroup);
+}
+ )")
+
+// GLSL barrier() synchronizes the entire workgroup and makes shared writes visible.
+PROGRAM_PRELUDE_DECLARE(barrier, R"(
+ANGLE_ALWAYS_INLINE void ANGLE_barrier()
+{
+    metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup);
 }
 )")
 
@@ -3031,6 +3426,22 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
     putAngle("flatten", EMIT_METHOD(flattenArray));
     putAngle("inout", EMIT_METHOD(inout));
     putAngle("out", EMIT_METHOD(out));
+    putAngle("computeMemoryBarrier", EMIT_METHOD(computeMemoryFences));
+    putAngle("computeGroupMemoryBarrier", EMIT_METHOD(computeMemoryFences));
+    putAngle("computeMemoryBarrierBuffer", EMIT_METHOD(computeMemoryFences));
+    putAngle("computeMemoryBarrierAtomicCounter", EMIT_METHOD(computeMemoryFences));
+    putAngle("computeMemoryBarrierImage", EMIT_METHOD(computeMemoryFences));
+    putAngle("computeMemoryBarrierShared", EMIT_METHOD(computeMemoryFences));
+    putAngle("atomicAdd", EMIT_METHOD(storageAtomics));
+    putAngle("atomicMin", EMIT_METHOD(storageAtomics));
+    putAngle("atomicMax", EMIT_METHOD(storageAtomics));
+    putAngle("atomicAnd", EMIT_METHOD(storageAtomics));
+    putAngle("atomicOr", EMIT_METHOD(storageAtomics));
+    putAngle("atomicXor", EMIT_METHOD(storageAtomics));
+    putAngle("atomicExchange", EMIT_METHOD(storageAtomics));
+    putAngle("atomicCompSwap", EMIT_METHOD(storageAtomics));
+    putAngle("storage_out<>", EMIT_METHOD(storageArgument));
+    putAngle("storage_inout<>", EMIT_METHOD(storageArgument));
     putAngle("swizzle_ref", EMIT_METHOD(swizzleRef));
 
     putBuiltIn("texelFetch", [](ProgramPrelude &pp, const TFunction &func) {
@@ -3440,6 +3851,17 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
                 return pp.textureSize_2D();
         }
     });
+    putBuiltIn("bitfieldExtract", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("bitfieldInsert", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("bitfieldReverse", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("bitCount", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("findLSB", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("findMSB", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("uaddCarry", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("usubBorrow", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("umulExtended", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("imulExtended", EMIT_METHOD(integerBuiltins));
+    putBuiltIn("imageSize", EMIT_METHOD(imageSize));
     putBuiltIn("imageLoad", EMIT_METHOD(imageLoad));
     putBuiltIn("imageStore", EMIT_METHOD(imageStore));
     putBuiltIn("memoryBarrierImage", EMIT_METHOD(memoryBarrierImage));
@@ -3880,6 +4302,10 @@ void ProgramPrelude::visitOperator(TOperator op,
             unpack_half_2x16();
             break;
 
+        case TOperator::EOpBarrier:
+            barrier();
+            break;
+
         case TOperator::EOpBitfieldExtract:
         case TOperator::EOpBitfieldInsert:
         case TOperator::EOpBitfieldReverse:
@@ -3890,7 +4316,9 @@ void ProgramPrelude::visitOperator(TOperator op,
         case TOperator::EOpUsubBorrow:
         case TOperator::EOpUmulExtended:
         case TOperator::EOpImulExtended:
-        case TOperator::EOpBarrier:
+            integerBuiltins();
+            break;
+
         case TOperator::EOpMemoryBarrier:
         case TOperator::EOpMemoryBarrierAtomicCounter:
         case TOperator::EOpMemoryBarrierBuffer:

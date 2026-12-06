@@ -747,6 +747,11 @@ PlatformParameters ES3_METAL()
     return PlatformParameters(3, 0, egl_platform::METAL());
 }
 
+PlatformParameters ES31_METAL()
+{
+    return PlatformParameters(3, 1, egl_platform::METAL());
+}
+
 PlatformParameters ES2_WGL()
 {
     return PlatformParameters(2, 0, GLESDriverType::SystemWGL);

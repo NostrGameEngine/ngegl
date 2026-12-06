@@ -25,5 +25,7 @@ angle_white_box_tests_vulkan_sources = [
 ]
 angle_white_box_tests_metal_sources = [
   "gl_tests/BufferPoolTestMetal.mm",
+  "gl_tests/ComputeShaderTestMetal.mm",
   "gl_tests/IndirectCommandTestMetal.mm",
+  "gl_tests/UniformBufferTest.cpp",
 ]

@@ -67,6 +67,24 @@ ANGLE_INLINE void MarkShaderStorageUsage(const Context *context)
         }
     }
 
+    // Atomic counter writes can alias vertex/index/indirect or uniform storage
+    // even when the allocation is not also bound as an SSBO. Invalidate the GL
+    // buffer's derived data just as for other shader-visible storage writes.
+    const ProgramExecutable *executable = context->getState().getProgramExecutable();
+    if (executable)
+    {
+        for (const AtomicCounterBuffer &counter : executable->getAtomicCounterBuffers())
+        {
+            Buffer *buffer = context->getState()
+                                 .getIndexedAtomicCounterBuffer(counter.pod.inShaderBinding)
+                                 .get();
+            if (buffer)
+            {
+                buffer->onDataChanged(context);
+            }
+        }
+    }
+
     for (size_t index : context->getStateCache().getActiveImageUnitIndices())
     {
         const ImageUnit &imageUnit = context->getState().getImageUnit(index);

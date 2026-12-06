@@ -759,6 +759,16 @@ TextureRef Texture::createViewWithDifferentFormat(MTLPixelFormat format)
     return TextureRef(new Texture(this, format));
 }
 
+TextureRef Texture::createLayeredShaderImageView(const MipmapNativeLevel &level,
+                                                 MTLPixelFormat format)
+{
+    ASSERT(isShaderReadable());
+    ASSERT(isShaderWritable());
+    ASSERT(format == pixelFormat() || supportFormatView());
+    return TextureRef(new Texture(this, format, textureType(), NSMakeRange(level.get(), 1),
+                                  NSMakeRange(0, cubeFacesOrArrayLength())));
+}
+
 TextureRef Texture::createShaderImageView2D(const MipmapNativeLevel &level,
                                             int layer,
                                             MTLPixelFormat format)

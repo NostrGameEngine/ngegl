@@ -1,0 +1,85 @@
+// Copyright 2026 The ANGLE Project Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+#ifndef COMPILER_TRANSLATOR_MSL_STORAGEBUFFER_H_
+#define COMPILER_TRANSLATOR_MSL_STORAGEBUFFER_H_
+
+#include "compiler/translator/IntermNode.h"
+#include "compiler/translator/msl/Layout.h"
+
+namespace sh
+{
+class SymbolEnv;
+class TCompiler;
+class DriverUniformMetal;
+
+// Compute reserves slots 0..7 for storage, 19/17 for default/driver uniforms,
+// and 24 for the UBO argument buffer. GL binding points are resolved at link time.
+constexpr size_t kMetalComputeStorageBuffers = 8;
+// Compute does not use vertex attributes or transform feedback. Keep the driver
+// and default uniform slots fixed so program stages retain their existing ABI.
+constexpr size_t kMetalComputeUniformBuffers                            = 12;
+constexpr size_t kMetalComputeUniformSlots[kMetalComputeUniformBuffers] = {8,  9,  10, 11, 12, 13,
+                                                                           14, 15, 16, 18, 20, 21};
+
+enum class StorageBufferKind
+{
+    Storage,
+    Uniform,
+    AtomicCounter
+};
+
+struct StorageBufferInfo
+{
+    size_t index;
+    TLayoutBlockStorage storage;
+    TLayoutMatrixPacking packing;
+    bool readonly;
+    std::string blockName;
+    StorageBufferKind kind = StorageBufferKind::Storage;
+    size_t descriptorCount = 1;
+    bool descriptorArray   = false;
+    size_t uniformIndex    = 0;
+};
+
+inline size_t StorageBufferSlot(const StorageBufferInfo &info, size_t element)
+{
+    return info.kind == StorageBufferKind::Uniform
+               ? kMetalComputeUniformSlots[info.uniformIndex + element]
+               : info.index + element;
+}
+
+struct StorageBufferAccess
+{
+    const StorageBufferInfo *buffer = nullptr;
+    TIntermTyped *base              = nullptr;
+    TIntermTyped *descriptorElement = nullptr;
+    size_t offset                   = 0;
+    std::vector<std::pair<TIntermTyped *, size_t>> indices;
+    TLayoutBlockStorage storage  = EbsStd430;
+    TLayoutMatrixPacking packing = EmpColumnMajor;
+    // A row-major matrix column is not contiguous, unlike a GLSL vector.
+    size_t componentStride = 4;
+};
+
+bool WrapStorageOutArguments(TCompiler &compiler, TIntermBlock &root, SymbolEnv &env);
+
+bool LowerStorageArrayLength(TCompiler &compiler,
+                             TIntermBlock &root,
+                             SymbolEnv &env,
+                             DriverUniformMetal &uniforms);
+
+Layout StorageBufferLayout(const TType &type,
+                           TLayoutBlockStorage storage,
+                           TLayoutMatrixPacking packing);
+size_t StorageBufferFieldOffset(const TFieldList &fields,
+                                size_t index,
+                                TLayoutBlockStorage storage,
+                                TLayoutMatrixPacking packing);
+size_t StorageBufferArrayStride(const TType &type,
+                                TLayoutBlockStorage storage,
+                                TLayoutMatrixPacking packing);
+bool GetStorageBufferAccess(TIntermTyped *node, const SymbolEnv &env, StorageBufferAccess *access);
+}  // namespace sh
+#endif

@@ -755,6 +755,32 @@ class ComputeCommandEncoder final : public CommandEncoder
     ComputeCommandEncoder &setTexture(const TextureRef &texture, uint32_t index);
     ComputeCommandEncoder &setTextureForWrite(const TextureRef &texture, uint32_t index);
 
+    // Stage-aware adapters let graphics and compute share texture view and
+    // sampler preparation without duplicating their GL semantics.
+    ComputeCommandEncoder &setTexture(gl::ShaderType stage,
+                                      const TextureRef &texture,
+                                      uint32_t index)
+    {
+        ASSERT(stage == gl::ShaderType::Compute);
+        return setTexture(texture, index);
+    }
+    ComputeCommandEncoder &setRWTexture(gl::ShaderType stage,
+                                        const TextureRef &texture,
+                                        uint32_t index)
+    {
+        ASSERT(stage == gl::ShaderType::Compute);
+        return setTextureForWrite(texture, index);
+    }
+    ComputeCommandEncoder &setSamplerState(gl::ShaderType stage,
+                                           id<MTLSamplerState> state,
+                                           float minLod,
+                                           float maxLod,
+                                           uint32_t index)
+    {
+        ASSERT(stage == gl::ShaderType::Compute);
+        return setSamplerState(state, minLod, maxLod, index);
+    }
+
     ComputeCommandEncoder &dispatch(const MTLSize &threadGroupsPerGrid,
                                     const MTLSize &threadsPerGroup);
 

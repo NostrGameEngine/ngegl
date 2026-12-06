@@ -189,7 +189,35 @@ class TextureMtl : public TextureImpl
                                     int layer,
                                     GLenum format);
 
+    angle::Result bindToComputeShader(const gl::Context *context,
+                                      mtl::ComputeCommandEncoder *encoder,
+                                      gl::Sampler *sampler,
+                                      int textureSlotIndex,
+                                      int samplerSlotIndex);
+    angle::Result bindToComputeImage(const gl::Context *context,
+                                     mtl::ComputeCommandEncoder *encoder,
+                                     int textureSlotIndex,
+                                     int level,
+                                     bool layered,
+                                     int layer,
+                                     GLenum format);
+
   private:
+    template <typename Encoder>
+    angle::Result bindToShaderImpl(const gl::Context *context,
+                                   Encoder *encoder,
+                                   gl::ShaderType shaderType,
+                                   gl::Sampler *sampler,
+                                   int textureSlotIndex,
+                                   int samplerSlotIndex);
+    template <typename Encoder>
+    angle::Result bindToShaderImageImpl(const gl::Context *context,
+                                        Encoder *encoder,
+                                        gl::ShaderType shaderType,
+                                        int textureSlotIndex,
+                                        int level,
+                                        int layer,
+                                        GLenum format);
     void deallocateNativeStorage(bool keepImages, bool keepSamplerStateAndFormat = false);
     angle::Result createNativeStorage(const gl::Context *context,
                                       gl::TextureType type,
@@ -376,6 +404,7 @@ class TextureMtl : public TextureImpl
     // May have different formats than the original texture.
     // Indexed by format, then layer, then level.
     std::map<MTLPixelFormat, LayerLevelTextureViewVector> mShaderImageViews;
+    std::map<MTLPixelFormat, TextureViewVector> mLayeredShaderImageViews;
 
     // Mipmap views are indexed from (base GL level -> max GL level):
     mtl::NativeTexLevelArray mLevelViewsWithinBaseMax;

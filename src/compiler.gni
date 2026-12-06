@@ -380,6 +380,8 @@ angle_translator_lib_msl_sources = [
   "src/compiler/translator/msl/RewritePipelines.cpp",
   "src/compiler/translator/msl/RewritePipelines.h",
   "src/compiler/translator/msl/SkippingTraverser.h",
+  "src/compiler/translator/msl/StorageBuffer.cpp",
+  "src/compiler/translator/msl/StorageBuffer.h",
   "src/compiler/translator/msl/SymbolEnv.cpp",
   "src/compiler/translator/msl/SymbolEnv.h",
   "src/compiler/translator/msl/ToposortStructs.cpp",

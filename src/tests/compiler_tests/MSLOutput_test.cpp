@@ -52,6 +52,151 @@ class MSLVertexOutputTest : public MSLOutputTestBase
     MSLVertexOutputTest() : MSLOutputTestBase(GL_VERTEX_SHADER) {}
 };
 
+class MSLComputeOutputTest : public MSLOutputTestBase
+{
+  public:
+    MSLComputeOutputTest() : MSLOutputTestBase(GL_COMPUTE_SHADER)
+    {
+        setDefaultCompileOptions(defaultOptions());
+    }
+    static ShCompileOptions defaultOptions()
+    {
+        auto options                                = MSLOutputTestBase::defaultOptions();
+        options.metal.defaultUniformsBindingIndex   = 19;
+        options.metal.driverUniformsBindingIndex    = 17;
+        options.metal.UBOArgumentBufferBindingIndex = 24;
+        return options;
+    }
+};
+
+TEST_F(MSLComputeOutputTest, EmptyKernel)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 2, local_size_y = 3, local_size_z = 4) in;
+        void main() {}
+    )");
+    EXPECT_TRUE(foundInCode("kernel void main0("));
+}
+
+// Kernel inputs must be forwarded through helper functions without creating
+// module-scope per-invocation variables or graphics stage inputs.
+TEST_F(MSLComputeOutputTest, InvocationBuiltinsInHelper)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 2, local_size_y = 3, local_size_z = 4) in;
+        layout(rgba32ui, binding = 0) uniform writeonly highp uimage2D result;
+        uvec4 values() {
+            return uvec4(gl_WorkGroupID + gl_LocalInvocationID + gl_NumWorkGroups,
+                         gl_LocalInvocationIndex + gl_WorkGroupSize.z);
+        }
+        void main() {
+            imageStore(result, ivec2(gl_GlobalInvocationID.xy), values());
+        }
+    )");
+    EXPECT_TRUE(foundInCode("[[threadgroups_per_grid]]"));
+    EXPECT_TRUE(foundInCode("[[threadgroup_position_in_grid]]"));
+    EXPECT_TRUE(foundInCode("[[thread_position_in_threadgroup]]"));
+    EXPECT_TRUE(foundInCode("[[thread_position_in_grid]]"));
+    EXPECT_TRUE(foundInCode("[[thread_index_in_threadgroup]]"));
+    EXPECT_TRUE(notFoundInCode("[[stage_in]]"));
+    EXPECT_TRUE(notFoundInCode("gl_WorkGroupSize"));
+}
+
+TEST_F(MSLComputeOutputTest, SharedMemoryInHelpers)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 64) in;
+        layout(rgba32ui, binding = 0) uniform writeonly highp uimage2D result;
+        shared uint scratch[64];
+        void storeValue(uint i) { scratch[i] = i; }
+        uint loadValue(uint i) { return scratch[63u - i]; }
+        void synchronize() { barrier(); }
+        void main() {
+            storeValue(gl_LocalInvocationIndex);
+            synchronize();
+            imageStore(result, ivec2(gl_LocalInvocationIndex, 0),
+                       uvec4(loadValue(gl_LocalInvocationIndex)));
+        }
+    )");
+    EXPECT_TRUE(foundInCode("threadgroup ANGLE_SharedGlobals"));
+    EXPECT_TRUE(foundInCode("threadgroup_barrier(metal::mem_flags::mem_threadgroup)"));
+    EXPECT_TRUE(notFoundInCode("simdgroup_barrier"));
+}
+
+TEST_F(MSLComputeOutputTest, StorageBufferScalarAndVectorAccess)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 8) in;
+        layout(std430, binding = 0) buffer Data {
+            vec3 normal;
+            uint count;
+            float weights[];
+        } data;
+        void storeValue(uint index, float value) { data.weights[index] = value; }
+        void main() {
+            uint index = gl_GlobalInvocationID.x;
+            vec3 value = data.normal;
+            storeValue(index, value.x + float(data.count) + float(data.weights.length()));
+            if (index == 0u) data.normal = value * 2.0;
+        }
+    )");
+    EXPECT_TRUE(foundInCode("device uchar *"));
+    EXPECT_TRUE(foundInCode("reinterpret_cast<device"));
+    EXPECT_TRUE(foundInCode("[[buffer(0)]]"));
+    EXPECT_TRUE(notFoundInCode("constant Data"));
+}
+
+TEST_F(MSLComputeOutputTest, AnonymousStorageBlock)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 4) in;
+        layout(std140, binding = 0) buffer Data { uint values[]; };
+        void main() { values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x; }
+    )");
+    EXPECT_TRUE(foundInCode("device uchar *"));
+    EXPECT_TRUE(foundInCode("* 16u"));
+}
+
+TEST_F(MSLComputeOutputTest, StorageMatrixGatherScatter)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 1) in;
+        layout(std430, row_major, binding = 0) buffer Data { mat2 value; } data;
+        void main() { data.value = data.value * 2.0; }
+    )");
+    EXPECT_TRUE(foundInCode("::load("));
+    EXPECT_TRUE(foundInCode("::store("));
+}
+
+TEST_F(MSLComputeOutputTest, StorageBlockArrayDescriptors)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 0) buffer Data { uint prefix; uint values[]; } data[2];
+        void main() {
+            data[1].values[0] = data[0].values[0] + uint(data[1].values.length());
+        }
+    )");
+    EXPECT_TRUE(foundInCode("metal::array<device uchar *, 2>"));
+    EXPECT_TRUE(foundInCode("[[buffer(0)]]"));
+    EXPECT_TRUE(foundInCode("[[buffer(1)]]"));
+}
+
+TEST_F(MSLComputeOutputTest, RejectOverlappingComputeResourceSlots)
+{
+    const std::string source                 = R"(#version 310 es
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 0) buffer Data { uint value; } data;
+        void main() { data.value = 7u; }
+    )";
+    auto options                             = defaultOptions();
+    options.metal.driverUniformsBindingIndex = 0;
+    std::string log;
+    EXPECT_FALSE(compileTestShader(GL_COMPUTE_SHADER, SH_GLES3_1_SPEC, SH_MSL_METAL_OUTPUT, source,
+                                   options, nullptr, &log));
+    EXPECT_NE(log.find("overlap"), std::string::npos) << log;
+}
+
 // Test that having dynamic indexing of a vector inside the right hand side of logical or doesn't
 // trigger asserts in MSL output.
 TEST_F(MSLOutputTest, DynamicIndexingOfVectorOnRightSideOfLogicalOr)

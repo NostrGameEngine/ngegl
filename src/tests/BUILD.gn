@@ -579,6 +579,12 @@ if (is_win || is_linux || is_chromeos || is_android || is_fuchsia || is_apple) {
 
     if (angle_enable_metal) {
       sources += angle_white_box_tests_metal_sources
+      if (angle_metal_enable_compute_tests) {
+        sources += [
+          "gl_tests/ComputeDispatchTestMetal.cpp",
+          "gl_tests/ComputeShaderTest.cpp",
+        ]
+      }
     }
   }
 }

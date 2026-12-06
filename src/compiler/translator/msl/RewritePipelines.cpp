@@ -145,10 +145,14 @@ class GeneratePipelineStruct : private TIntermRebuild
                                mPipeline.type == Pipeline::Type::UserUniforms;
         const bool useAttributeAliasing =
             mPipeline.type == Pipeline::Type::VertexIn && mCompiler.supportsAttributeAliasing();
-        const bool modified = TryCreateModifiedStruct(
-            mCompiler, mSymbolEnv, mIdGen, mPipeline.externalStructModifyConfig(), pipelineStruct,
-            mPipeline.getStructTypeName(Pipeline::Variant::Modified), modifiedMachineries, isUBO,
-            !isUniform, useAttributeAliasing);
+        // Shared storage has no external ABI and must never be copied into per-thread storage.
+        const bool modified =
+            mPipeline.type != Pipeline::Type::SharedGlobals &&
+            mPipeline.type != Pipeline::Type::StorageBuffers &&
+            TryCreateModifiedStruct(mCompiler, mSymbolEnv, mIdGen,
+                                    mPipeline.externalStructModifyConfig(), pipelineStruct,
+                                    mPipeline.getStructTypeName(Pipeline::Variant::Modified),
+                                    modifiedMachineries, isUBO, !isUniform, useAttributeAliasing);
 
         if (modified)
         {
@@ -301,11 +305,19 @@ class GeneratePipelineStruct : private TIntermRebuild
                 for (const TVariable *var : mPipelineVariableList)
                 {
                     auto &type = CloneType(var->getType());
+                    if (mPipeline.type == Pipeline::Type::SharedGlobals)
+                    {
+                        type.setQualifier(EvqTemporary);
+                    }
                     if (mVariableInfos && IsVariableInvariant(*mVariableInfos, var->name()))
                     {
                         type.setInvariant(true);
                     }
                     auto *field = new TField(&type, var->name(), kNoSourceLoc, var->symbolType());
+                    if (const auto *storage = mSymbolEnv.getStorageBuffer(*var))
+                    {
+                        mSymbolEnv.markStorageBuffer(*field, *storage);
+                    }
                     fields.push_back(field);
                 }
             }
@@ -338,7 +350,8 @@ PipelineScoped<TVariable> CreatePipelineMainLocalVar(TSymbolTable &symbolTable,
             symbolTable, *pipelineStruct.external,
             pipeline.getStructInstanceName(pipelineStruct.isUniform()
                                                ? Pipeline::Variant::Original
-                                               : Pipeline::Variant::Modified));
+                                               : Pipeline::Variant::Modified),
+            pipeline.type == Pipeline::Type::SharedGlobals ? EvqShared : EvqTemporary);
     };
 
     auto populateDistinctInternalMainLocalVar = [&]() {
@@ -469,13 +482,41 @@ class PipelineFunctionEnv
                 newFunc                        = &func;
                 mPipelineMainLocalVar.external = vertexIDMetalVar;
             }
-            else if (isMain && (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals))
+            else if (isMain && (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals ||
+                                mPipeline.type == Pipeline::Type::InvocationComputeGlobals))
             {
                 std::vector<const TVariable *> variables;
                 for (const TField *field : mPipelineStruct.external->fields())
                 {
                     variables.push_back(new TVariable(&mSymbolTable, field->name(), field->type(),
                                                       field->symbolType()));
+                }
+                newFunc = &CloneFunctionAndAppendParams(mSymbolTable, nullptr, func, variables);
+            }
+            else if (isMain && mPipeline.type == Pipeline::Type::StorageBuffers)
+            {
+                std::vector<const TVariable *> variables;
+                for (const TField *field : mPipelineStruct.external->fields())
+                {
+                    const auto &info = *mSymbolEnv.getStorageBuffer(*field);
+                    for (size_t element = 0; element < info.descriptorCount; ++element)
+                    {
+                        const Name name = mIdGen.createNewName({field->name()});
+                        auto *type      = new TType(*field->type());
+                        if (info.descriptorArray)
+                        {
+                            type->toArrayElementType();
+                        }
+                        auto *var =
+                            new TVariable(&mSymbolTable, name.rawName(), type, name.symbolType());
+                        auto parameter  = info;
+                        parameter.index = StorageBufferSlot(info, element);
+                        parameter.uniformIndex += element;
+                        parameter.descriptorArray = false;
+                        parameter.descriptorCount = 1;
+                        mSymbolEnv.markStorageBuffer(*var, parameter);
+                        variables.push_back(var);
+                    }
                 }
                 newFunc = &CloneFunctionAndAppendParams(mSymbolTable, nullptr, func, variables);
             }
@@ -814,7 +855,35 @@ class UpdatePipelineFunctions : private TIntermRebuild
             ASSERT(mPipelineMainLocalVar.isTotallyFull());
 
             auto *newBody = new TIntermBlock();
-            newBody->appendStatement(new TIntermDeclaration{mPipelineMainLocalVar.internal});
+            if (mPipeline.type == Pipeline::Type::StorageBuffers)
+            {
+                newBody->appendStatement(new TIntermDeclaration{mPipelineMainLocalVar.internal});
+                size_t parameter  = mEnv.getFirstParamIdxInMainFn();
+                size_t fieldIndex = 0;
+                for (const TField *field : mPipelineStruct.internal->fields())
+                {
+                    const auto &info = *mSymbolEnv.getStorageBuffer(*field);
+                    for (size_t element = 0; element < info.descriptorCount; ++element)
+                    {
+                        TIntermTyped *destination = new TIntermBinary(
+                            EOpIndexDirectStruct, new TIntermSymbol(mPipelineMainLocalVar.internal),
+                            CreateIndexNode(static_cast<int>(fieldIndex)));
+                        if (info.descriptorArray)
+                        {
+                            destination =
+                                new TIntermBinary(EOpIndexDirect, destination,
+                                                  CreateIndexNode(static_cast<int>(element)));
+                        }
+                        newBody->appendStatement(new TIntermBinary(
+                            EOpAssign, destination, new TIntermSymbol(func.getParam(parameter++))));
+                    }
+                    ++fieldIndex;
+                }
+            }
+            else
+            {
+                newBody->appendStatement(new TIntermDeclaration{mPipelineMainLocalVar.internal});
+            }
 
             if (mPipeline.type == Pipeline::Type::InvocationVertexGlobals)
             {
@@ -831,13 +900,18 @@ class UpdatePipelineFunctions : private TIntermRebuild
                     &AsType(mSymbolEnv, *new TType(TBasicType::EbtInt), *vertexIDMetal));
                 newBody->appendStatement(assignNode);
             }
-            else if (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals)
+            else if (mPipeline.type == Pipeline::Type::InvocationFragmentGlobals ||
+                     mPipeline.type == Pipeline::Type::InvocationComputeGlobals)
             {
                 // Populate struct instance with references to global pipeline variables.
+                size_t parameterIndex = mEnv.getFirstParamIdxInMainFn();
                 for (const TField *field : mPipelineStruct.external->fields())
                 {
-                    auto *var        = new TVariable(&mSymbolTable, field->name(), field->type(),
-                                                     field->symbolType());
+                    const TVariable *var =
+                        mPipeline.type == Pipeline::Type::InvocationComputeGlobals
+                            ? func.getParam(parameterIndex++)
+                            : new TVariable(&mSymbolTable, field->name(), field->type(),
+                                            field->symbolType());
                     auto *symbol     = new TIntermSymbol(var);
                     auto &accessNode = AccessField(*mPipelineMainLocalVar.internal, Name(*var));
                     auto *assignNode = new TIntermBinary(TOperator::EOpAssign, &accessNode, symbol);
@@ -1034,7 +1108,28 @@ bool RewritePipeline(TCompiler &compiler,
         return false;
     }
 
-    if (!pipeline.globalInstanceVar)
+    if (pipeline.globalInstanceVar && compiler.getShaderType() == GL_COMPUTE_SHADER)
+    {
+        // Graphics historically relies on textual driver-uniform renaming.
+        // Compute keeps AST reference validation enabled and must use the actual
+        // parameter variable, including references introduced for storage lengths.
+        if (!MapSymbols(compiler, root,
+                        [&](const TFunction *owner, TIntermSymbol &symbol) -> TIntermNode & {
+                            if (!owner || &symbol.variable() != pipeline.globalInstanceVar)
+                            {
+                                return symbol;
+                            }
+                            const TVariable *instance =
+                                owner->isMain() && pipelineMainLocalVar.internal
+                                    ? pipelineMainLocalVar.internal
+                                    : owner->getParam(0);
+                            return *new TIntermSymbol(instance);
+                        }))
+        {
+            return false;
+        }
+    }
+    else if (!pipeline.globalInstanceVar)
     {
         if (!UpdatePipelineSymbols(pipeline.type, compiler, root, symbolEnv, psi.pipelineVariables,
                                    pipelineMainLocalVar))
@@ -1076,6 +1171,8 @@ bool sh::RewritePipelines(TCompiler &compiler,
         {Pipeline::Type::Texture, outStructs.image, nullptr, nullptr},
         {Pipeline::Type::Image, outStructs.texture, nullptr, nullptr},
         {Pipeline::Type::NonConstantGlobals, outStructs.nonConstantGlobals, nullptr, nullptr},
+        {Pipeline::Type::SharedGlobals, outStructs.sharedGlobals, nullptr, nullptr},
+        {Pipeline::Type::StorageBuffers, outStructs.storageBuffers, nullptr, nullptr},
         {Pipeline::Type::AngleUniforms, outStructs.angleUniforms,
          angleUniformsGlobalInstanceVar.getDriverUniformsVariable(), nullptr},
         {Pipeline::Type::UserUniforms, outStructs.userUniforms, nullptr, nullptr},
@@ -1087,6 +1184,8 @@ bool sh::RewritePipelines(TCompiler &compiler,
          nullptr},
         {Pipeline::Type::InvocationFragmentGlobals, outStructs.invocationFragmentGlobals, nullptr,
          &inputVaryings},
+        {Pipeline::Type::InvocationComputeGlobals, outStructs.invocationComputeGlobals, nullptr,
+         nullptr},
         {Pipeline::Type::UniformBuffer, outStructs.uniformBuffers, nullptr, nullptr},
     };
 
@@ -1099,10 +1198,15 @@ bool sh::RewritePipelines(TCompiler &compiler,
             (compiler.getShaderType() != GL_FRAGMENT_SHADER &&
              (info.pipelineType == Pipeline::Type::FragmentIn ||
               info.pipelineType == Pipeline::Type::FragmentOut ||
-              info.pipelineType == Pipeline::Type::InvocationFragmentGlobals)))
+              info.pipelineType == Pipeline::Type::InvocationFragmentGlobals)) ||
+            (compiler.getShaderType() != GL_COMPUTE_SHADER &&
+             (info.pipelineType == Pipeline::Type::InvocationComputeGlobals ||
+              info.pipelineType == Pipeline::Type::SharedGlobals)))
+        {
             continue;
+        }
 
-        Pipeline pipeline{info.pipelineType, info.globalInstanceVar};
+        Pipeline pipeline{info.pipelineType, info.globalInstanceVar, &symbolEnv};
         if (!RewritePipeline(compiler, root, idGen, pipeline, symbolEnv, info.variableInfo,
                              info.outStruct))
         {

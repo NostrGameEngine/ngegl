@@ -100,7 +100,10 @@ class Rewriter : public TIntermRebuild
             // ANGLE_inout and ANGLE_out overloads in ProgramPrelude are both
             // unnecessary and incompatible.
             if (func && func->symbolType() == SymbolType::AngleInternal &&
-                (func->name() == "swizzle_ref" || func->name() == "elem_ref"))
+                (func->name() == "swizzle_ref" || func->name() == "elem_ref" ||
+                 func->name().beginsWith("storage_swizzle_") ||
+                 func->name().beginsWith("storage_out<") ||
+                 func->name().beginsWith("storage_inout<")))
             {
                 return true;
             }

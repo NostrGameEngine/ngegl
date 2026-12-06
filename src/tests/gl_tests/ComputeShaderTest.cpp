@@ -5397,7 +5397,7 @@ void main()
     ASSERT_GL_NO_ERROR();
     glBindImageTexture(0, texture, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA32F);
 
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     ASSERT_GL_NO_ERROR();
 
     // Step 2: load this image through compute
@@ -5421,9 +5421,11 @@ void main()
         EXPECT_EQ(1.0, *(ptr + idx));
     }
 
+    EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+
     // Step3: use the first program sample texture again
     glUseProgram(program);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     ASSERT_GL_NO_ERROR();
 
     EXPECT_PIXEL_COLOR_EQ(1, 1, GLColor::white);
@@ -5822,12 +5824,22 @@ void main() {
 }
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ComputeShaderTest);
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+ANGLE_INSTANTIATE_TEST_ES31_AND(ComputeShaderTest,
+                                ES31_VULKAN().enable(Feature::ForceRobustResourceInit),
+                                ES31_METAL());
+#else
 ANGLE_INSTANTIATE_TEST_ES31_AND(ComputeShaderTest,
                                 ES31_VULKAN().enable(Feature::ForceRobustResourceInit));
+#endif
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ComputeShaderTestES3);
 ANGLE_INSTANTIATE_TEST_ES3(ComputeShaderTestES3);
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(StorageImageRenderProgramTest);
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+ANGLE_INSTANTIATE_TEST_ES31_AND(StorageImageRenderProgramTest, ES31_METAL());
+#else
 ANGLE_INSTANTIATE_TEST_ES31(StorageImageRenderProgramTest);
+#endif
 }  // namespace

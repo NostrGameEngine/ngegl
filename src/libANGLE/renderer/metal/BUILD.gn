@@ -13,9 +13,13 @@ if (metal_internal_shader_compilation_supported) {
 
 assert(is_mac || is_ios)
 assert(angle_enable_metal)
+assert(!angle_metal_enable_compute_tests || (is_mac && angle_build_tests))
 
 config("angle_metal_backend_config") {
   defines = [ "ANGLE_ENABLE_METAL" ]
+  if (angle_metal_enable_compute_tests) {
+    defines += [ "ANGLE_METAL_COMPUTE_TESTS" ]
+  }
   ldflags = [
     "-weak_framework",
     "Metal",

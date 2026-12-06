@@ -855,6 +855,11 @@ class TextureMtl::NativeTextureWrapperWithViewSupport : public NativeTextureWrap
         return mNativeTexture->createMipView(getNativeLevel(glLevel));
     }
     // Create a view for a shader image binding.
+    mtl::TextureRef createLayeredShaderImageView(GLuint glLevel, MTLPixelFormat format)
+    {
+        return mNativeTexture->createLayeredShaderImageView(getNativeLevel(glLevel), format);
+    }
+
     mtl::TextureRef createShaderImageView2D(GLuint glLevel, int layer, MTLPixelFormat format)
     {
         return mNativeTexture->createShaderImageView2D(getNativeLevel(glLevel), layer, format);
@@ -889,6 +894,7 @@ void TextureMtl::deallocateNativeStorage(bool keepImages, bool keepSamplerStateA
     {
         mTexImageDefs.clear();
         mShaderImageViews.clear();
+        mLayeredShaderImageViews.clear();
     }
     else if (mNativeTextureStorage)
     {
@@ -1061,7 +1067,11 @@ angle::Result TextureMtl::createNativeStorage(const gl::Context *context,
 
     // Create actual texture object:
     mSlices              = 1;
+    // Immutable image storage may be accessed through any GLES-compatible image format.
+    // Metal requires PixelFormatView usage at allocation time for those aliases.
     bool allowFormatView =
+        (mState.getImmutableFormat() &&
+         contextMtl->getNativeFormatCaps(format.metalFormat).writable) ||
         format.hasDepthAndStencilBits() ||
         needsFormatViewForPixelLocalStorage(
             contextMtl->getDisplay()->getNativePixelLocalStorageOptions(), format);
@@ -1980,6 +1990,28 @@ angle::Result TextureMtl::bindToShader(const gl::Context *context,
                                        int textureSlotIndex,
                                        int samplerSlotIndex)
 {
+    return bindToShaderImpl(context, cmdEncoder, shaderType, sampler, textureSlotIndex,
+                            samplerSlotIndex);
+}
+
+angle::Result TextureMtl::bindToComputeShader(const gl::Context *context,
+                                              mtl::ComputeCommandEncoder *encoder,
+                                              gl::Sampler *sampler,
+                                              int textureSlotIndex,
+                                              int samplerSlotIndex)
+{
+    return bindToShaderImpl(context, encoder, gl::ShaderType::Compute, sampler, textureSlotIndex,
+                            samplerSlotIndex);
+}
+
+template <typename Encoder>
+angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
+                                           Encoder *cmdEncoder,
+                                           gl::ShaderType shaderType,
+                                           gl::Sampler *sampler,
+                                           int textureSlotIndex,
+                                           int samplerSlotIndex)
+{
     ASSERT(mNativeTextureStorage);
     ASSERT(mViewFromBaseToMaxLevel);
 
@@ -2072,6 +2104,50 @@ angle::Result TextureMtl::bindToShaderImage(const gl::Context *context,
                                             int level,
                                             int layer,
                                             GLenum format)
+{
+    return bindToShaderImageImpl(context, cmdEncoder, shaderType, textureSlotIndex, level, layer,
+                                 format);
+}
+
+angle::Result TextureMtl::bindToComputeImage(const gl::Context *context,
+                                             mtl::ComputeCommandEncoder *encoder,
+                                             int textureSlotIndex,
+                                             int level,
+                                             bool layered,
+                                             int layer,
+                                             GLenum format)
+{
+    if (!layered || mState.getType() == gl::TextureType::_2D)
+    {
+        return bindToShaderImageImpl(context, encoder, gl::ShaderType::Compute, textureSlotIndex,
+                                     level, mState.getType() == gl::TextureType::_2D ? 0 : layer,
+                                     format);
+    }
+    ASSERT(mNativeTextureStorage);
+    ASSERT(mState.getImmutableFormat());
+    ASSERT(0 <= level && static_cast<uint32_t>(level) < mState.getImmutableLevels());
+    const auto imageAccessFormat =
+        mtl::GetImpl(context)->getPixelFormat(angle::Format::InternalFormatToID(format));
+    auto &views = mLayeredShaderImageViews[imageAccessFormat.metalFormat];
+    views.resize(mState.getImmutableLevels());
+    auto &view = views[level];
+    if (!view)
+    {
+        view = mNativeTextureStorage->createLayeredShaderImageView(level,
+                                                                   imageAccessFormat.metalFormat);
+    }
+    encoder->setRWTexture(gl::ShaderType::Compute, view, textureSlotIndex);
+    return angle::Result::Continue;
+}
+
+template <typename Encoder>
+angle::Result TextureMtl::bindToShaderImageImpl(const gl::Context *context,
+                                                Encoder *cmdEncoder,
+                                                gl::ShaderType shaderType,
+                                                int textureSlotIndex,
+                                                int level,
+                                                int layer,
+                                                GLenum format)
 {
     ASSERT(mNativeTextureStorage);
     ASSERT(mState.getImmutableFormat());

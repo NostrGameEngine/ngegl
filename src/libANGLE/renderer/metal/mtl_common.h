@@ -86,6 +86,16 @@ namespace mtl
 {
 
 // NOTE(hqle): support variable max number of vertex attributes
+// Must match DriverUniformMetal::createComputeUniformFields. Sizes describe
+// GL-visible storage ranges, not the remaining bytes in a Metal allocation.
+constexpr size_t kMaxComputeStorageBuffers = 8;
+struct alignas(16) ComputeDriverUniforms
+{
+    std::array<uint32_t, 4> acbBufferOffsets                           = {};
+    std::array<uint32_t, kMaxComputeStorageBuffers> storageBufferSizes = {};
+};
+static_assert(sizeof(ComputeDriverUniforms) == 48);
+
 constexpr uint32_t kMaxVertexAttribs = gl::MAX_VERTEX_ATTRIBS;
 // Note: This is the max number of render targets the backend supports.
 // It is NOT how many the device supports which may be lower. If you
@@ -118,6 +128,9 @@ constexpr size_t kInlineConstDataMaxSize = 4 * 1024;
 constexpr size_t kDefaultUniformsMaxSize = 16 * 1024;
 constexpr uint32_t kMaxViewports         = 1;
 constexpr uint32_t kMaxShaderImages      = gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_STORAGE_PLANES;
+// Compute textures and samplers use different native index spaces. Images do
+// not consume sampler slots and can coexist with all sixteen sampled textures.
+constexpr uint32_t kMaxComputeTextures = kMaxShaderSamplers + kMaxShaderImages;
 
 // Restrict in-flight resource usage to 400 MB.
 // A render pass can use more than 400MB, but the command buffer
@@ -142,8 +155,8 @@ constexpr uint32_t kTextureToBufferBlittingAlignment = 256;
 constexpr size_t kConstantBufferOffsetAlignment = 32;  // Metal3 minimum constant buffer alignment.
 
 // Front end binding limits
-constexpr uint32_t kMaxGLSamplerBindings = 2 * kMaxShaderSamplers;
-constexpr uint32_t kMaxGLUBOBindings     = 2 * kMaxShaderUBOs;
+constexpr uint32_t kMaxGLSamplerBindings = 3 * kMaxShaderSamplers;
+constexpr uint32_t kMaxGLUBOBindings     = 3 * kMaxShaderUBOs;
 
 // Binding index start for vertex data buffers:
 constexpr uint32_t kVboBindingIndexStart = 0;

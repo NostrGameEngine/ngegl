@@ -28,10 +28,15 @@ class Reducer : public TIntermRebuild
     std::unordered_map<const TInterfaceBlock *, const TVariable *> mLiftedMap;
     std::unordered_map<const TVariable *, const TVariable *> mInstanceMap;
     InterfaceBlockInstanceVarNameGen &mInstanceVarNameGen;
+    std::function<void(const TVariable &, const TVariable &)> mOnReduce;
 
   public:
-    Reducer(TCompiler &compiler, InterfaceBlockInstanceVarNameGen &instanceVarNameGen)
-        : TIntermRebuild(compiler, true, false), mInstanceVarNameGen(instanceVarNameGen)
+    Reducer(TCompiler &compiler,
+            InterfaceBlockInstanceVarNameGen &instanceVarNameGen,
+            std::function<void(const TVariable &, const TVariable &)> onReduce)
+        : TIntermRebuild(compiler, true, false),
+          mInstanceVarNameGen(instanceVarNameGen),
+          mOnReduce(std::move(onReduce))
     {}
 
     PreResult visitDeclarationPre(TIntermDeclaration &declNode) override
@@ -60,13 +65,19 @@ class Reducer : public TIntermRebuild
                     CreateInstanceVariable(mSymbolTable, structure, newInstanceVarName,
                                            TQualifier::EvqBuffer, &type.getArraySizes());
 
+                if (mOnReduce)
+                {
+                    mOnReduce(var, instanceVar);
+                }
+
                 if (isEmptySymbol)
                 {
                     mLiftedMap[interfaceBlock] = &instanceVar;
                 }
                 else
                 {
-                    ASSERT(type.getQualifier() == TQualifier::EvqUniform);
+                    ASSERT(type.getQualifier() == TQualifier::EvqUniform ||
+                           type.getQualifier() == TQualifier::EvqBuffer);
                     mInstanceMap[&var] = &instanceVar;
                 }
 
@@ -108,9 +119,10 @@ class Reducer : public TIntermRebuild
 
 bool sh::ReduceInterfaceBlocks(TCompiler &compiler,
                                TIntermBlock &root,
-                               InterfaceBlockInstanceVarNameGen nameGen)
+                               InterfaceBlockInstanceVarNameGen nameGen,
+                               std::function<void(const TVariable &, const TVariable &)> onReduce)
 {
-    Reducer reducer(compiler, nameGen);
+    Reducer reducer(compiler, nameGen, std::move(onReduce));
     if (!reducer.rebuildRoot(root))
     {
         return false;

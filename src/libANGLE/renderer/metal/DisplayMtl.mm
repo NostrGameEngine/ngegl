@@ -425,17 +425,23 @@ ExternalImageSiblingImpl *DisplayMtl::createExternalImageSibling(const gl::Conte
 
 gl::Version DisplayMtl::getMaxSupportedESVersion() const
 {
-#if TARGET_OS_SIMULATOR
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+    // Explicitly requested, non-conformant integration profile; normal builds
+    // retain their production capability gate below.
+    return gl::Version(3, 1);
+#else
+#    if TARGET_OS_SIMULATOR
     // Simulator should be able to support ES3, despite not supporting iOS GPU
     // Family 3 in its entirety.
     // FIXME: None of the feature conditions are checked for simulator support.
     return gl::Version(3, 0);
-#else
+#    else
     if (supportsEitherGPUFamily(4, 1))
     {
         return mtl::kMaxSupportedGLVersion;
     }
     return gl::Version(2, 0);
+#    endif
 #endif
 }
 
@@ -871,11 +877,11 @@ void DisplayMtl::ensureCapsInitialized() const
 
     mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Vertex]   = mtl::kMaxShaderUBOs;
     mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Fragment] = mtl::kMaxShaderUBOs;
-    mNativeCaps.maxCombinedUniformBlocks                         = mtl::kMaxGLUBOBindings;
+    mNativeCaps.maxCombinedUniformBlocks                         = 2 * mtl::kMaxShaderUBOs;
 
     // Note that we currently implement textures as combined image+samplers, so the limit is
     // the minimum of supported samplers and sampled images.
-    mNativeCaps.maxCombinedTextureImageUnits                         = mtl::kMaxGLSamplerBindings;
+    mNativeCaps.maxCombinedTextureImageUnits                         = 2 * mtl::kMaxShaderSamplers;
     mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Fragment] = mtl::kMaxShaderSamplers;
     mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Vertex]   = mtl::kMaxShaderSamplers;
 
@@ -918,6 +924,43 @@ void DisplayMtl::ensureCapsInitialized() const
     }
 
     mNativeCaps.maxCombinedShaderOutputResources = 0;
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+    mNativeCaps.maxUniformLocations = maxDefaultUniformVectors + mtl::kMaxShaderSamplers + 4;
+    mNativeCaps.maxShaderUniformBlocks[gl::ShaderType::Compute] = 12;
+    mNativeCaps.maxCombinedUniformBlocks                        = 2 * mtl::kMaxShaderUBOs + 12;
+    mNativeCaps.maxUniformBufferBindings                        = mtl::kMaxGLUBOBindings;
+    mNativeCaps.maxCombinedTextureImageUnits                    = mtl::kMaxGLSamplerBindings;
+    mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Compute] =
+        maxDefaultUniformComponents + mtl::kMaxUBOSize * 12 / 4;
+    mNativeCaps.maxComputeWorkGroupCount       = {65535, 65535, 65535};
+    // Use the device dimensions instead of restricting all kernels to the GLES minimum.
+    // Link-time pipeline validation still checks the native kernel's own thread limit.
+    const MTLSize nativeThreadgroupSize        = mMetalDevice.get().maxThreadsPerThreadgroup;
+    mNativeCaps.maxComputeWorkGroupSize        = {static_cast<GLint>(nativeThreadgroupSize.width),
+                                                  static_cast<GLint>(nativeThreadgroupSize.height),
+                                                  static_cast<GLint>(nativeThreadgroupSize.depth)};
+    mNativeCaps.maxComputeWorkGroupInvocations = static_cast<GLint>(nativeThreadgroupSize.width);
+    mNativeCaps.maxComputeSharedMemorySize =
+        static_cast<GLint>(mMetalDevice.get().maxThreadgroupMemoryLength);
+    mNativeCaps.maxShaderUniformComponents[gl::ShaderType::Compute] = maxDefaultUniformComponents;
+    mNativeCaps.maxShaderStorageBlocks[gl::ShaderType::Compute] = mtl::kMaxComputeStorageBuffers;
+    mNativeCaps.maxCombinedShaderStorageBlocks                  = mtl::kMaxComputeStorageBuffers;
+    mNativeCaps.maxShaderStorageBufferBindings                  = mtl::kMaxComputeStorageBuffers;
+    mNativeCaps.maxShaderStorageBlockSize =
+        std::min<GLint64>(mMetalDevice.get().maxBufferLength, 1 << 27);
+    mNativeCaps.shaderStorageBufferOffsetAlignment                  = 256;
+    mNativeCaps.maxShaderTextureImageUnits[gl::ShaderType::Compute] = mtl::kMaxShaderSamplers;
+    mNativeCaps.maxCombinedShaderOutputResources = mtl::kMaxComputeStorageBuffers + 4;
+    mNativeCaps.maxShaderAtomicCounterBuffers[gl::ShaderType::Compute] = 1;
+    mNativeCaps.maxShaderAtomicCounters[gl::ShaderType::Compute]       = 8;
+    mNativeCaps.maxCombinedAtomicCounterBuffers                        = 1;
+    mNativeCaps.maxCombinedAtomicCounters                              = 8;
+    mNativeCaps.maxAtomicCounterBufferBindings                         = 1;
+    mNativeCaps.maxAtomicCounterBufferSize                             = mtl::kMaxUBOSize;
+    mNativeCaps.maxShaderImageUniforms[gl::ShaderType::Compute] = 4;
+    mNativeCaps.maxCombinedImageUniforms                        = 4;
+    mNativeCaps.maxImageUnits = std::max(mNativeCaps.maxImageUnits, 4);
+#endif
 
     mNativeCaps.maxTransformFeedbackInterleavedComponents =
         gl::IMPLEMENTATION_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS;
@@ -987,7 +1030,13 @@ void DisplayMtl::initializeExtensions() const
     mNativeExtensions.robustnessEXT               = true;
     mNativeExtensions.robustnessKHR               = true;
     mNativeExtensions.textureBorderClampOES       = false;  // not implemented yet
-    mNativeExtensions.multiDrawIndirectEXT        = true;
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+    mNativeExtensions.multiDrawIndirectEXT = true;
+#else
+    // The production profile must not expose entry points whose primitive and
+    // index conversions are still being integrated in the internal test build.
+    mNativeExtensions.multiDrawIndirectEXT = false;
+#endif
     mNativeExtensions.translatedShaderSourceANGLE = true;
     mNativeExtensions.discardFramebufferEXT       = true;
 

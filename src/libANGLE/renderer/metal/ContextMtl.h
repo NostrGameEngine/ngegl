@@ -454,6 +454,18 @@ class ContextMtl : public ContextImpl, public mtl::Context
                                      GLint baseVertex,
                                      GLuint baseInstance);
 
+    angle::Result prepareIndexedIndirectConversion(gl::PrimitiveMode mode,
+                                                   gl::DrawElementsType type,
+                                                   const mtl::BufferRef &arguments,
+                                                   size_t argumentOffset,
+                                                   const mtl::BufferRef &indices,
+                                                   size_t indexBytes,
+                                                   mtl::BufferSlice *converted);
+    angle::Result prepareIndirectLineLoop(const mtl::BufferRef &arguments,
+                                          size_t argumentOffset,
+                                          const mtl::BufferSlice &indices,
+                                          gl::DrawElementsType nativeIndexType,
+                                          mtl::BufferSlice *closing);
     angle::Result drawLineLoopArraysNonInstanced(const gl::Context *context,
                                                  GLint first,
                                                  GLsizei count);
@@ -634,6 +646,9 @@ class ContextMtl : public ContextImpl, public mtl::Context
     // Lineloop and TriFan index buffer
     mtl::BufferPool mLineLoopIndexBuffer;
     mtl::BufferPool mLineLoopLastSegmentIndexBuffer;
+    angle::ObjCPtr<id<MTLFunction>> mIndirectLineLoopFunction;
+    angle::ObjCPtr<id<MTLFunction>> mIndirectIndexConversionFunction;
+    mtl::BufferRef mIndirectIndexConversionBuffer;
     mtl::BufferPool mTriFanIndexBuffer;
     // one buffer can be reused for any starting vertex in DrawArrays()
     mtl::BufferRef mTriFanArraysIndexBuffer;

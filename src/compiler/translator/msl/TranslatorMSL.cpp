@@ -24,6 +24,7 @@
 #include "compiler/translator/tree_ops/PreTransformTextureCubeGradDerivatives.h"
 #include "compiler/translator/tree_ops/ReduceInterfaceBlocks.h"
 #include "compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.h"
+#include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "compiler/translator/tree_ops/RewriteDfdy.h"
 #include "compiler/translator/tree_ops/RewriteStructSamplers.h"
 #include "compiler/translator/tree_ops/UseGeneratedNamesForAnonymousStructs.h"
@@ -859,7 +860,6 @@ static inline MetalShaderType metalShaderTypeFromGLSL(sh::GLenum shaderType)
         case GL_FRAGMENT_SHADER:
             return MetalShaderType::Fragment;
         case GL_COMPUTE_SHADER:
-            ASSERT(0 && "compute shaders not currently supported");
             return MetalShaderType::Compute;
         default:
             ASSERT(0 && "Invalid shader type.");
@@ -927,7 +927,8 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     {
         UnsupportedFunctionArgsBitSet args{UnsupportedFunctionArgs::StructContainingSamplers,
                                            UnsupportedFunctionArgs::ArrayOfArrayOfSamplerOrImage,
-                                           UnsupportedFunctionArgs::Image};
+                                           UnsupportedFunctionArgs::Image,
+                                           UnsupportedFunctionArgs::AtomicCounter};
         if (!MonomorphizeUnsupportedFunctions(this, root, &getSymbolTable(), args))
         {
             return false;
@@ -963,18 +964,31 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         }
     }
 
-    ASSERT(getShaderType() != GL_COMPUTE_SHADER && "compute shaders not currently supported");
-
     if (compileOptions.useIR)
     {
         driverUniforms->findDeclarationAddedByIR(root);
+    }
+    else if (getShaderType() == GL_COMPUTE_SHADER)
+    {
+        driverUniforms->addComputeDriverUniformsToShader(root, &getSymbolTable());
+        const bool atomicCounters =
+            std::any_of(mUniforms.begin(), mUniforms.end(), [](const ShaderVariable &uniform) {
+                return uniform.active && gl::IsAtomicCounterType(uniform.type);
+            });
+        if (atomicCounters &&
+            !RewriteAtomicCounters(this, root, &getSymbolTable(),
+                                   driverUniforms->getAcbBufferOffsets(), nullptr, 1))
+        {
+            return false;
+        }
     }
     else
     {
         driverUniforms->addGraphicsDriverUniformsToShader(root, &getSymbolTable());
     }
 
-    if (!ReplaceGLDepthRangeWithDriverUniform(this, root, driverUniforms, &getSymbolTable()))
+    if (getShaderType() != GL_COMPUTE_SHADER &&
+        !ReplaceGLDepthRangeWithDriverUniform(this, root, driverUniforms, &getSymbolTable()))
     {
         return false;
     }
@@ -1006,6 +1020,20 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         if (usesVertexId)
         {
             AddBuiltInDeclaration(*root, symbolTable, *BuiltInVariable::gl_VertexID());
+        }
+    }
+    if (getShaderType() == GL_COMPUTE_SHADER)
+    {
+        const TVariable *builtins[] = {
+            BuiltInVariable::gl_NumWorkGroups(), BuiltInVariable::gl_WorkGroupID(),
+            BuiltInVariable::gl_LocalInvocationID(), BuiltInVariable::gl_GlobalInvocationID(),
+            BuiltInVariable::gl_LocalInvocationIndex()};
+        for (const TVariable *builtin : builtins)
+        {
+            if (FindSymbolNode(root, builtin->name()))
+            {
+                AddBuiltInDeclaration(*root, symbolTable, *builtin);
+            }
         }
     }
     SymbolEnv symbolEnv(*this, *root);
@@ -1328,8 +1356,116 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         return false;
     }
 
-    if (!ReduceInterfaceBlocks(*this, *root,
-                               [&idGen]() { return idGen.createNewName().rawName(); }))
+    size_t storageIndex   = 0;
+    size_t computeUniformIndex = 0;
+    bool storageSupported = true;
+    if (!ReduceInterfaceBlocks(
+            *this, *root, [&idGen]() { return idGen.createNewName().rawName(); },
+            [&](const TVariable &oldVar, const TVariable &newVar) {
+                const TType &type = oldVar.getType();
+                const bool uniform =
+                    type.getQualifier() == EvqUniform && getShaderType() == GL_COMPUTE_SHADER;
+                if (type.getQualifier() != EvqBuffer && !uniform)
+                {
+                    return;
+                }
+                const bool atomic  = oldVar.symbolType() == SymbolType::AngleInternal &&
+                                     type.getInterfaceBlock()->name() == "ANGLEAtomicCounters";
+                const size_t count = type.getArraySizeProduct();
+                if (getShaderType() != GL_COMPUTE_SHADER ||
+                    (!atomic && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
+                                         : storageIndex + count > kMetalComputeStorageBuffers)))
+                {
+                    getInfoSink().info << "Metal compute supports at most eight storage block "
+                                          "elements and twelve uniform block elements.\n";
+                    storageSupported = false;
+                    return;
+                }
+                const size_t index = atomic    ? 22
+                                     : uniform ? kMetalComputeUniformSlots[computeUniformIndex]
+                                               : storageIndex;
+                StorageBufferInfo info{index, type.getLayoutQualifier().blockStorage,
+                                       type.getLayoutQualifier().matrixPacking,
+                                       type.getMemoryQualifier().readonly,
+                                       type.getInterfaceBlock()->name().data()};
+                info.kind            = atomic    ? StorageBufferKind::AtomicCounter
+                                       : uniform ? StorageBufferKind::Uniform
+                                                 : StorageBufferKind::Storage;
+                info.uniformIndex    = computeUniformIndex;
+                info.descriptorCount = count;
+                info.descriptorArray = type.isArray();
+                if (uniform)
+                {
+                    computeUniformIndex += count;
+                }
+                else if (!atomic)
+                {
+                    storageIndex += count;
+                }
+                // Match the GL layout directly, including uniforms written by a
+                // preceding GPU dispatch. No CPU layout conversion is permitted.
+                if (info.storage != EbsStd140 && info.storage != EbsStd430)
+                {
+                    info.storage = uniform ? EbsStd140 : EbsStd430;
+                }
+                if (info.packing == EmpUnspecified)
+                {
+                    info.packing = EmpColumnMajor;
+                }
+                const auto &fields = type.getInterfaceBlock()->fields();
+                info.readonly = uniform || info.readonly ||
+                                std::all_of(fields.begin(), fields.end(), [](const TField *field) {
+                                    return field->type()->getMemoryQualifier().readonly;
+                                });
+                for (size_t element = 0; element < count; ++element)
+                {
+                    const size_t slot = StorageBufferSlot(info, element);
+                    if (slot ==
+                            static_cast<size_t>(compileOptions.metal.driverUniformsBindingIndex) ||
+                        slot ==
+                            static_cast<size_t>(compileOptions.metal.defaultUniformsBindingIndex) ||
+                        slot ==
+                            static_cast<size_t>(compileOptions.metal.UBOArgumentBufferBindingIndex))
+                    {
+                        getInfoSink().info
+                            << "Metal compute buffer bindings overlap reserved uniform slots.\n";
+                        storageSupported = false;
+                        return;
+                    }
+                }
+                symbolEnv.markStorageBuffer(newVar, info);
+                symbolEnv.markStorageBlock(*newVar.getType().getStruct());
+                if (uniform)
+                {
+                    std::vector<size_t> slots;
+                    for (size_t element = 0; element < count; ++element)
+                    {
+                        slots.push_back(StorageBufferSlot(info, element));
+                    }
+                    translatorMetalReflection.addComputeUniformBinding(info.blockName,
+                                                                       std::move(slots));
+                }
+                else if (!atomic)
+                {
+                    translatorMetalReflection.addStorageBufferBinding(info.blockName, info.index);
+                }
+            }))
+    {
+        return false;
+    }
+
+    if (storageIndex && (compileOptions.metal.defaultUniformsBindingIndex <
+                             static_cast<int>(kMetalComputeStorageBuffers) ||
+                         compileOptions.metal.driverUniformsBindingIndex <
+                             static_cast<int>(kMetalComputeStorageBuffers) ||
+                         compileOptions.metal.UBOArgumentBufferBindingIndex <
+                             static_cast<int>(kMetalComputeStorageBuffers)))
+    {
+        getInfoSink().info
+            << "Metal compute uniform bindings overlap the reserved storage slots.\n";
+        return false;
+    }
+    if (!storageSupported || !LowerStorageArrayLength(*this, *root, symbolEnv, *driverUniforms))
     {
         return false;
     }
@@ -1343,12 +1479,18 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     // as an incoming argument.
     mValidateASTOptions.validateQualifiers = false;
 
+    // Pipeline rewriting lifts global declarations before replacing all uses.
+    // Check variable identity again after the coordinated rewrite is complete.
+    const bool validateVariableReferences          = mValidateASTOptions.validateVariableReferences;
+    mValidateASTOptions.validateVariableReferences = false;
+
     PipelineStructs pipelineStructs;
     if (!RewritePipelines(*this, *root, getInputVaryings(), getOutputVaryings(), idGen,
                           *driverUniforms, symbolEnv, pipelineStructs))
     {
         return false;
     }
+    mValidateASTOptions.validateVariableReferences = validateVariableReferences;
     if (getShaderType() == GL_VERTEX_SHADER)
     {
         // This has to happen after RewritePipelines.
@@ -1363,7 +1505,8 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
         return false;
     }
 
-    if (!RewriteUnaddressableReferences(*this, *root, symbolEnv))
+    if (!WrapStorageOutArguments(*this, *root, symbolEnv) ||
+        !RewriteUnaddressableReferences(*this, *root, symbolEnv))
     {
         return false;
     }
@@ -1399,6 +1542,7 @@ bool TranslatorMSL::translate(TIntermBlock *root,
         return false;
     }
 
+    translatorMetalReflection.resetStorageBufferBindings();
     // TODO: refactor the code in TranslatorMSL to not issue raw function calls.
     // http://anglebug.com/42264589#comment3
     mValidateASTOptions.validateNoRawFunctionCalls = false;

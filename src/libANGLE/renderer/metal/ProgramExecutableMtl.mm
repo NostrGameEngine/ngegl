@@ -55,8 +55,13 @@ void InitDefaultUniformBlock(const std::vector<sh::Uniform> &uniforms,
         return;
     }
 
+    // Atomic counters reside exclusively in their indexed device buffer. The
+    // default-uniform encoder must never assign them a native value layout.
+    std::vector<sh::Uniform> defaultUniforms;
+    std::copy_if(uniforms.begin(), uniforms.end(), std::back_inserter(defaultUniforms),
+                 [](const sh::Uniform &uniform) { return !gl::IsAtomicCounterType(uniform.type); });
     mtl::BlockLayoutEncoderMTL blockEncoder;
-    sh::GetActiveUniformBlockInfo(uniforms, "", &blockEncoder, blockLayoutMapOut);
+    sh::GetActiveUniformBlockInfo(defaultUniforms, "", &blockEncoder, blockLayoutMapOut);
     size_t blockAlign = GetAlignmentOfUniformGroup(blockLayoutMapOut);
     size_t blockSize  = roundUp(blockEncoder.getCurrentOffset(), blockAlign);
 
@@ -81,167 +86,6 @@ class [[nodiscard]] ScopedAutoClearVector
   private:
     std::vector<T> &mArray;
 };
-
-inline void memcpy_guarded(void *dst, const void *src, const void *maxSrcPtr, size_t size)
-{
-    size_t bytesAvailable = maxSrcPtr > src ? (const uint8_t *)maxSrcPtr - (const uint8_t *)src : 0;
-    size_t bytesToCopy    = std::min(size, bytesAvailable);
-    size_t bytesToZero    = size - bytesToCopy;
-
-    if (bytesToCopy)
-        ANGLE_UNSAFE_TODO(memcpy(dst, src, bytesToCopy));
-    if (bytesToZero)
-        ANGLE_UNSAFE_TODO(memset((uint8_t *)dst + bytesToCopy, 0, bytesToZero));
-}
-
-// Copy matrix one column at a time
-inline void copy_matrix(void *dst,
-                        const void *src,
-                        const void *maxSrcPtr,
-                        size_t srcStride,
-                        size_t dstStride,
-                        GLenum type)
-{
-    size_t elemSize      = mtl::GetMetalSizeForGLType(gl::VariableComponentType(type));
-    const size_t dstRows = gl::VariableRowCount(type);
-    const size_t dstCols = gl::VariableColumnCount(type);
-
-    for (size_t col = 0; col < dstCols; col++)
-    {
-        size_t srcOffset = col * srcStride;
-        ANGLE_UNSAFE_TODO(memcpy_guarded(((uint8_t *)dst) + dstStride * col,
-                                         (const uint8_t *)src + srcOffset, maxSrcPtr,
-                                         elemSize * dstRows));
-    }
-}
-
-// Copy matrix one element at a time to transpose.
-inline void copy_matrix_row_major(void *dst,
-                                  const void *src,
-                                  const void *maxSrcPtr,
-                                  size_t srcStride,
-                                  size_t dstStride,
-                                  GLenum type)
-{
-    size_t elemSize      = mtl::GetMetalSizeForGLType(gl::VariableComponentType(type));
-    const size_t dstRows = gl::VariableRowCount(type);
-    const size_t dstCols = gl::VariableColumnCount(type);
-
-    for (size_t col = 0; col < dstCols; col++)
-    {
-        for (size_t row = 0; row < dstRows; row++)
-        {
-            size_t srcOffset = row * srcStride + col * elemSize;
-            ANGLE_UNSAFE_TODO(memcpy_guarded((uint8_t *)dst + dstStride * col + row * elemSize,
-                                             (const uint8_t *)src + srcOffset, maxSrcPtr,
-                                             elemSize));
-        }
-    }
-}
-// TODO(http://anglebug.com/42266442) Upgrade ANGLE Uniform buffer remapper to compute shaders
-angle::Result ConvertUniformBufferData(ContextMtl *contextMtl,
-                                       const UBOConversionInfo &blockConversionInfo,
-                                       mtl::BufferPool *dynamicBuffer,
-                                       const uint8_t *sourceData,
-                                       size_t sizeToCopy,
-                                       mtl::BufferSlice *outBuffer)
-{
-    const uint8_t *maxSrcPtr = ANGLE_UNSAFE_TODO(sourceData + sizeToCopy);
-    dynamicBuffer->releaseInFlightBuffers(contextMtl);
-
-    // When converting a UBO buffer, we convert all of the data
-    // supplied in a buffer at once (sizeToCopy = bufferMtl->size() - initial offset).
-    // It's possible that a buffer could represent multiple instances of
-    // a uniform block, so we loop over the number of block conversions we intend
-    // to do.
-    size_t numBlocksToCopy =
-        (sizeToCopy + blockConversionInfo.stdSize() - 1) / blockConversionInfo.stdSize();
-    size_t bytesToAllocate = numBlocksToCopy * blockConversionInfo.metalSize();
-    angle::Span<uint8_t> dst;
-    ANGLE_TRY(dynamicBuffer->allocateAndMap(contextMtl, bytesToAllocate, &dst, outBuffer));
-
-    const std::vector<sh::BlockMemberInfo> &stdConversions = blockConversionInfo.stdInfo();
-    const std::vector<sh::BlockMemberInfo> &mtlConversions = blockConversionInfo.metalInfo();
-    for (size_t i = 0; i < numBlocksToCopy; ++i)
-    {
-        auto stdIterator = stdConversions.begin();
-        auto mtlIterator = mtlConversions.begin();
-
-        while (stdIterator != stdConversions.end())
-        {
-            for (int arraySize = 0; arraySize < stdIterator->arraySize; ++arraySize)
-            {
-                // For every entry in an array, calculate the offset based off of the
-                // array element size.
-
-                // Offset of a single entry is
-                // blockIndex*blockSize + arrayOffset*arraySize + offset of field in base struct.
-                // Fields are copied per block, per member, per array entry of member.
-
-                size_t stdArrayOffset = stdIterator->arrayStride * arraySize;
-                size_t mtlArrayOffset = mtlIterator->arrayStride * arraySize;
-
-                if (gl::IsMatrixType(mtlIterator->type))
-                {
-
-                    void *dstMat = dst.subspan(mtlIterator->offset + mtlArrayOffset +
-                                               blockConversionInfo.metalSize() * i)
-                                       .data();
-                    const void *srcMat =
-                        ANGLE_UNSAFE_TODO(sourceData + stdIterator->offset + stdArrayOffset +
-                                          blockConversionInfo.stdSize() * i);
-                    // Transpose matricies into column major order, if they're row major encoded.
-                    if (stdIterator->isRowMajorMatrix)
-                    {
-                        copy_matrix_row_major(dstMat, srcMat, maxSrcPtr, stdIterator->matrixStride,
-                                              mtlIterator->matrixStride, mtlIterator->type);
-                    }
-                    else
-                    {
-                        copy_matrix(dstMat, srcMat, maxSrcPtr, stdIterator->matrixStride,
-                                    mtlIterator->matrixStride, mtlIterator->type);
-                    }
-                }
-                // Compress bool from four bytes to one byte because bool values in GLSL
-                // are uint-sized: ES 3.0 Section 2.12.6.3 "Uniform Buffer Object Storage".
-                // Bools in metal are byte-sized. (Metal shading language spec Table 2.2)
-                else if (gl::VariableComponentType(mtlIterator->type) == GL_BOOL)
-                {
-                    for (int boolCol = 0; boolCol < gl::VariableComponentCount(mtlIterator->type);
-                         boolCol++)
-                    {
-                        const uint8_t *srcBool =
-                            ANGLE_UNSAFE_TODO((sourceData + stdIterator->offset + stdArrayOffset +
-                                               blockConversionInfo.stdSize() * i +
-                                               gl::VariableComponentSize(GL_BOOL) * boolCol));
-                        unsigned int srcValue =
-                            srcBool < maxSrcPtr ? *((unsigned int *)(srcBool)) : 0;
-                        uint8_t *dstBool = dst.subspan(mtlIterator->offset + mtlArrayOffset +
-                                                       blockConversionInfo.metalSize() * i +
-                                                       sizeof(bool) * boolCol)
-                                               .data();
-                        *dstBool = (srcValue != 0);
-                    }
-                }
-                else
-                {
-                    ANGLE_UNSAFE_TODO(
-                        memcpy_guarded(dst.subspan(mtlIterator->offset + mtlArrayOffset +
-                                                   blockConversionInfo.metalSize() * i)
-                                           .data(),
-                                       sourceData + stdIterator->offset + stdArrayOffset +
-                                           blockConversionInfo.stdSize() * i,
-                                       maxSrcPtr, mtl::GetMetalSizeForGLType(mtlIterator->type)));
-                }
-            }
-            ++stdIterator;
-            ++mtlIterator;
-        }
-    }
-
-    ANGLE_TRY(dynamicBuffer->commit(contextMtl));
-    return angle::Result::Continue;
-}
 
 constexpr size_t PipelineParametersToFragmentShaderVariantIndex(bool multisampledRendering,
                                                                 bool allowFragDepthWrite)
@@ -362,6 +206,164 @@ class StdMTLBLockLayoutEncoderFactory : public gl::CustomBlockLayoutEncoderFacto
 };
 }  // anonymous namespace
 
+angle::Result UBOConversionInfo::getByteConversionMap(ContextMtl *context,
+                                                      mtl::BufferRef *mapOut) const
+{
+    if (!mByteConversionMap)
+    {
+        // Each destination byte either copies one source byte, normalizes a
+        // four-byte GL boolean, or is padding. Reflection supplies every offset;
+        // no application buffer contents are inspected on the CPU.
+        constexpr uint32_t kBoolean = 0x80000000u;
+        constexpr uint32_t kPadding = 0xffffffffu;
+        std::vector<uint32_t> map(metalSize(), kPadding);
+        const auto &source      = stdInfo();
+        const auto &destination = metalInfo();
+        ASSERT(source.size() == destination.size());
+        for (size_t member = 0; member < source.size(); ++member)
+        {
+            const auto &src = source[member];
+            const auto &dst = destination[member];
+            for (int element = 0; element < src.arraySize; ++element)
+            {
+                const size_t srcBase = src.offset + element * src.arrayStride;
+                const size_t dstBase = dst.offset + element * dst.arrayStride;
+                if (gl::IsMatrixType(dst.type))
+                {
+                    for (int col = 0; col < gl::VariableColumnCount(dst.type); ++col)
+                    {
+                        for (int row = 0; row < gl::VariableRowCount(dst.type); ++row)
+                        {
+                            const size_t from =
+                                srcBase + (src.isRowMajorMatrix ? row * src.matrixStride + col * 4
+                                                                : col * src.matrixStride + row * 4);
+                            const size_t to = dstBase + col * dst.matrixStride + row * 4;
+                            ASSERT(to + 4 <= map.size());
+                            for (size_t byte = 0; byte < 4; ++byte)
+                            {
+                                map[to + byte] = static_cast<uint32_t>(from + byte);
+                            }
+                        }
+                    }
+                }
+                else if (gl::VariableComponentType(dst.type) == GL_BOOL)
+                {
+                    for (int component = 0; component < gl::VariableComponentCount(dst.type);
+                         ++component)
+                    {
+                        ASSERT(dstBase + component < map.size());
+                        map[dstBase + component] =
+                            kBoolean | static_cast<uint32_t>(srcBase + component * 4);
+                    }
+                }
+                else
+                {
+                    const size_t bytes = gl::VariableComponentCount(dst.type) * 4;
+                    ASSERT(dstBase + bytes <= map.size());
+                    for (size_t byte = 0; byte < bytes; ++byte)
+                    {
+                        map[dstBase + byte] = static_cast<uint32_t>(srcBase + byte);
+                    }
+                }
+            }
+        }
+        mtl::BufferRef buffer;
+        ANGLE_TRY(mtl::Buffer::MakeBuffer(context, map.size() * sizeof(uint32_t), &buffer));
+        auto data = buffer->mapNoSync(context);
+        ANGLE_UNSAFE_TODO(memcpy(data.data(), map.data(), map.size() * sizeof(uint32_t)));
+        buffer->unmapAndFlushSubset(context, 0, map.size() * sizeof(uint32_t));
+        mByteConversionMap = std::move(buffer);
+    }
+    *mapOut = mByteConversionMap;
+    return angle::Result::Continue;
+}
+
+angle::Result ProgramExecutableMtl::convertUniformBufferData(ContextMtl *context,
+                                                             const UBOConversionInfo &info,
+                                                             mtl::BufferPool *pool,
+                                                             const mtl::BufferRef &source,
+                                                             size_t sourceOffset,
+                                                             size_t sourceSize,
+                                                             mtl::BufferSlice *destination)
+{
+    if (!mUniformConversionFunction)
+    {
+        mtl::TranslatedShaderInfo shader;
+        shader.metalShaderSource = std::make_shared<const std::string>(R"(
+#include <metal_stdlib>
+using namespace metal;
+struct CopyParams {
+    uint sourceOffsetLow, sourceOffsetHigh, sourceSizeLow, sourceSizeHigh;
+    uint sourceStride, destinationStride, totalSize;
+};
+kernel void main0(const device uchar *source [[buffer(0)]],
+                  device uchar *destination [[buffer(1)]],
+                  const device uint *map [[buffer(2)]],
+                  constant CopyParams &params [[buffer(3)]],
+                  uint index [[thread_position_in_grid]])
+{
+    if (ulong(index) >= params.totalSize) return;
+    const ulong sourceOffset = ulong(params.sourceOffsetLow) | (ulong(params.sourceOffsetHigh) << 32u);
+    const ulong sourceSize = ulong(params.sourceSizeLow) | (ulong(params.sourceSizeHigh) << 32u);
+    const ulong block = ulong(index) / params.destinationStride;
+    const uint entry = map[ulong(index) % params.destinationStride];
+    uchar value = 0;
+    if (entry != 0xffffffffu)
+    {
+        const ulong offset = block * params.sourceStride + ulong(entry & 0x7fffffffu);
+        if ((entry & 0x80000000u) != 0u)
+        {
+            // Byte reads also handle incomplete trailing source blocks without
+            // alignment assumptions or reading beyond the allocation.
+            for (uint byte = 0; byte < 4u; ++byte)
+                if (offset + byte < sourceSize)
+                    value |= source[sourceOffset + offset + byte];
+            value = value != 0;
+        }
+        else if (offset < sourceSize)
+            value = source[sourceOffset + offset];
+    }
+    destination[index] = value;
+}
+)");
+        gl::InfoLog log;
+        ANGLE_TRY(CreateMslShaderLib(context, log, &shader, {}));
+        mUniformConversionFunction =
+            angle::adoptObjCPtr([shader.metalLibrary.get() newFunctionWithName:@"main0"]);
+        ANGLE_CHECK(context, mUniformConversionFunction, "Missing uniform conversion kernel",
+                    GL_INVALID_OPERATION);
+    }
+    angle::ObjCPtr<id<MTLComputePipelineState>> pipeline;
+    ANGLE_TRY(context->getPipelineCache().getComputePipeline(
+        context, mUniformConversionFunction.get(), &pipeline));
+    mtl::BufferRef map;
+    ANGLE_TRY(info.getByteConversionMap(context, &map));
+    const size_t blocks =
+        std::max<size_t>(1, sourceSize / info.stdSize() + (sourceSize % info.stdSize() != 0));
+    ANGLE_CHECK(context, info.metalSize() && blocks <= UINT32_MAX / info.metalSize(),
+                "Uniform conversion allocation exceeds the GPU index range", GL_OUT_OF_MEMORY);
+    const size_t totalSize = blocks * info.metalSize();
+    pool->releaseInFlightBuffers(context);
+    ANGLE_TRY(pool->allocate(context, totalSize, destination));
+    ANGLE_TRY(pool->commit(context));
+    // MSL 2.1 permits 64-bit arithmetic, but not ulong members in buffer
+    // parameter types. Preserve full source offsets through pairs of uints.
+    const std::array<uint32_t, 7> params = {
+        static_cast<uint32_t>(sourceOffset),   static_cast<uint32_t>(sourceOffset >> 32),
+        static_cast<uint32_t>(sourceSize),     static_cast<uint32_t>(sourceSize >> 32),
+        static_cast<uint32_t>(info.stdSize()), static_cast<uint32_t>(info.metalSize()),
+        static_cast<uint32_t>(totalSize)};
+    auto *encoder = context->getComputeCommandEncoder();
+    encoder->setComputePipelineState(pipeline.get());
+    encoder->setBuffer(source, 0, 0);
+    encoder->setBufferForWrite(destination->buffer(), destination->offset(), 1);
+    encoder->setBuffer(map, 0, 2);
+    encoder->setData(params, 3);
+    const size_t width = std::min<size_t>(64, pipeline.get().maxTotalThreadsPerThreadgroup);
+    encoder->dispatch(MTLSizeMake((totalSize + width - 1) / width, 1, 1), MTLSizeMake(width, 1, 1));
+    return angle::Result::Continue;
+}
+
 angle::Result CreateMslShaderLib(mtl::Context *context,
                                  gl::InfoLog &infoLog,
                                  mtl::TranslatedShaderInfo *translatedMslInfo,
@@ -375,9 +377,14 @@ angle::Result CreateMslShaderLib(mtl::Context *context,
         angle::ObjCPtr<NSError> err;
         const bool disableFastMath      = translatedMslInfo->hasIsnanOrIsinf;
         const bool usesInvariance       = translatedMslInfo->hasInvariant;
+        auto macros                     = substitutionMacros;
+        if (translatedMslInfo->requiresComputeMemoryFences)
+        {
+            macros["ANGLE_METAL_COMPUTE_MEMORY_FENCES"] = "1";
+        }
         translatedMslInfo->metalLibrary = libraryCache.getOrCompileShaderLibrary(
-            context->getDisplay(), translatedMslInfo->metalShaderSource, substitutionMacros,
-            disableFastMath, usesInvariance, &err);
+            context->getDisplay(), translatedMslInfo->metalShaderSource, macros, disableFastMath,
+            usesInvariance, &err);
         if (err || !translatedMslInfo->metalLibrary)
         {
             infoLog << "Internal error while linking shader. MSL compilation error:\n"
@@ -418,6 +425,8 @@ void ProgramExecutableMtl::destroy(const gl::Context *context)
 void ProgramExecutableMtl::reset(ContextMtl *context)
 {
     mProgramHasFlatAttributes = false;
+    mUniformConversionFunction = nil;
+    mLegalizedOffsetedUniformBuffers.clear();
 
     for (auto &block : mDefaultUniformBlocks)
     {
@@ -440,7 +449,9 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
         var.reset(context);
     }
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    mComputeFunction = nil;
+    mComputePipeline = nil;
+    for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
         if (mDefaultUniformBufferPools[shaderType])
         {
@@ -452,6 +463,8 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
 
 angle::Result ProgramExecutableMtl::load(ContextMtl *contextMtl, gl::BinaryInputStream *stream)
 {
+    mComputeFunction = nil;
+    mComputePipeline = nil;
     loadTranslatedShaders(stream);
     loadShaderInternalInfo(stream);
     ANGLE_TRY(loadDefaultUniformBlocksInfo(contextMtl, stream));
@@ -562,6 +575,9 @@ void ProgramExecutableMtl::saveShaderInternalInfo(gl::BinaryOutputStream *stream
         {
             stream->writeInt<uint32_t>(uboBinding);
         }
+        stream->writeVector(mMslShaderTranslateInfo[shaderType].actualSSBOBindings);
+        stream->writeVector(mMslShaderTranslateInfo[shaderType].actualComputeImageBindings);
+        stream->writeBool(mMslShaderTranslateInfo[shaderType].requiresComputeMemoryFences);
         stream->writeBool(mMslShaderTranslateInfo[shaderType].hasInvariant);
     }
     for (size_t xfbBindIndex = 0; xfbBindIndex < mtl::kMaxShaderXFBs; xfbBindIndex++)
@@ -616,6 +632,9 @@ void ProgramExecutableMtl::loadShaderInternalInfo(gl::BinaryInputStream *stream)
         {
             uboBinding = stream->readInt<uint32_t>();
         }
+        stream->readVector(&mMslShaderTranslateInfo[shaderType].actualSSBOBindings);
+        stream->readVector(&mMslShaderTranslateInfo[shaderType].actualComputeImageBindings);
+        mMslShaderTranslateInfo[shaderType].requiresComputeMemoryFences = stream->readBool();
         mMslShaderTranslateInfo[shaderType].hasInvariant = stream->readBool();
     }
 
@@ -695,6 +714,10 @@ void ProgramExecutableMtl::linkUpdateHasFlatAttributes(
     const gl::SharedCompiledShaderState &vertexShader)
 {
     mProgramHasFlatAttributes = false;
+    if (!vertexShader)
+    {
+        return;
+    }
 
     const auto &programInputs = mExecutable->getProgramInputs();
     for (auto &attribute : programInputs)
@@ -726,7 +749,7 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
     gl::ShaderMap<size_t> requiredBufferSize;
     requiredBufferSize.fill(0);
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         const gl::SharedCompiledShaderState &shader = shaders[shaderType];
         if (shader)
@@ -735,7 +758,10 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
             InitDefaultUniformBlock(uniforms, &layoutMap[shaderType],
                                     &requiredBufferSize[shaderType]);
             // Set up block conversion buffer
-            initUniformBlocksRemapper(shader);
+            if (shaderType != gl::ShaderType::Compute)
+            {
+                initUniformBlocksRemapper(shader);
+            }
         }
     }
 
@@ -750,7 +776,8 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
         if (location.used() && !location.ignored)
         {
             const gl::LinkedUniform &uniform = uniforms[location.index];
-            if (uniform.isInDefaultBlock() && !uniform.isSampler() && !uniform.isImage())
+            if (uniform.isInDefaultBlock() && !uniform.isSampler() && !uniform.isImage() &&
+                !uniform.isAtomicCounter())
             {
                 std::string uniformName = uniformNames[location.index];
                 if (uniform.isArray())
@@ -761,7 +788,7 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
 
                 bool found = false;
 
-                for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+                for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
                 {
                     auto it = layoutMap[shaderType].find(uniformName);
                     if (it != layoutMap[shaderType].end())
@@ -775,7 +802,7 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
             }
         }
 
-        for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+        for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
         {
             mDefaultUniformBlocks[shaderType].uniformLayout.push_back(layoutInfo[shaderType]);
         }
@@ -788,7 +815,7 @@ angle::Result ProgramExecutableMtl::resizeDefaultUniformBlocksMemory(
     mtl::Context *context,
     const gl::ShaderMap<size_t> &requiredBufferSize)
 {
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         if (requiredBufferSize[shaderType] > 0)
         {
@@ -886,6 +913,281 @@ mtl::BufferPool *ProgramExecutableMtl::getBufferPool(ContextMtl *context, gl::Sh
         pool->initialize(context, bufferSize, mtl::kUniformBufferSettingOffsetMinAlignment, 0);
     }
     return pool.get();
+}
+
+void ProgramExecutableMtl::installLinkedShaders(gl::ShaderMap<mtl::TranslatedShaderInfo> shaders)
+{
+    mMslShaderTranslateInfo     = std::move(shaders);
+    mMslXfbOnlyVertexShaderInfo = mMslShaderTranslateInfo[gl::ShaderType::Vertex];
+    mComputeFunction            = nil;
+    mComputePipeline            = nil;
+}
+
+angle::Result ProgramExecutableMtl::initializeComputePipelineForLink(mtl::Context *context,
+                                                                     gl::InfoLog &infoLog)
+{
+    ANGLE_MTL_OBJC_SCOPE
+    {
+        const auto &info = getComputeShaderInfo();
+        auto function = angle::adoptObjCPtr([info.metalLibrary.get() newFunctionWithName:@"main0"]);
+        if (!function)
+        {
+            infoLog << "Metal compute entry point is missing.";
+            return angle::Result::Stop;
+        }
+        id<MTLDevice> device = context->getDisplay()->getMetalDevice();
+        NSError *error       = nil;
+        auto pipeline =
+            angle::adoptObjCPtr([device newComputePipelineStateWithFunction:function.get()
+                                                                      error:&error]);
+        if (!pipeline || error)
+        {
+            infoLog << "Metal compute pipeline creation failed: "
+                    << (error ? error.localizedDescription.UTF8String : "unknown error");
+            return angle::Result::Stop;
+        }
+        const auto &size         = mExecutable->getComputeShaderLocalSize();
+        const size_t invocations = size_t(size[0]) * size_t(size[1]) * size_t(size[2]);
+        if (invocations > pipeline.get().maxTotalThreadsPerThreadgroup)
+        {
+            infoLog << "Compute local size exceeds the Metal pipeline's threadgroup limit.";
+            return angle::Result::Stop;
+        }
+        if (pipeline.get().staticThreadgroupMemoryLength > device.maxThreadgroupMemoryLength)
+        {
+            infoLog << "Compute static threadgroup memory exceeds the Metal device limit.";
+            return angle::Result::Stop;
+        }
+        mComputeFunction = std::move(function);
+        mComputePipeline = std::move(pipeline);
+        return angle::Result::Continue;
+    }
+}
+
+angle::Result ProgramExecutableMtl::getComputePipeline(
+    ContextMtl *context,
+    angle::ObjCPtr<id<MTLComputePipelineState>> *pipelineOut)
+{
+    ANGLE_CHECK(context, mExecutable->hasLinkedShaderStage(gl::ShaderType::Compute),
+                "Program has no linked compute stage", GL_INVALID_OPERATION);
+    if (!mComputePipeline)
+    {
+        auto &info = mMslShaderTranslateInfo[gl::ShaderType::Compute];
+        if (!info.metalLibrary)
+        {
+            ANGLE_TRY(CreateMslShaderLib(context, mExecutable->getInfoLog(), &info, {}));
+        }
+        mComputeFunction =
+            angle::adoptObjCPtr([info.metalLibrary.get() newFunctionWithName:@"main0"]);
+        ANGLE_CHECK(context, mComputeFunction, "Metal compute entry point is missing",
+                    GL_INVALID_OPERATION);
+        ANGLE_TRY(context->getPipelineCache().getComputePipeline(context, mComputeFunction.get(),
+                                                                 &mComputePipeline));
+    }
+    else
+    {
+        // Publish the linked state into this context's normal pipeline cache.
+        // Linking may run on a worker and must not touch that cache there.
+        ANGLE_TRY(context->getPipelineCache().getComputePipeline(
+            context, mComputeFunction.get(), &mComputePipeline, mComputePipeline.get()));
+    }
+    *pipelineOut = mComputePipeline;
+    return angle::Result::Continue;
+}
+
+angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
+                                                  mtl::ComputeCommandEncoder **encoderOut)
+{
+    ContextMtl *context = mtl::GetImpl(glContext);
+    angle::ObjCPtr<id<MTLComputePipelineState>> pipeline;
+    ANGLE_TRY(getComputePipeline(context, &pipeline));
+    const auto &size         = mExecutable->getComputeShaderLocalSize();
+    const size_t invocations = size[0] * size[1] * size[2];
+    ANGLE_CHECK(context, invocations <= pipeline.get().maxTotalThreadsPerThreadgroup,
+                "Compute local size exceeds this Metal pipeline's limit", GL_INVALID_OPERATION);
+    const auto &glState = glContext->getState();
+    const auto &info    = getComputeShaderInfo();
+    mtl::ComputeDriverUniforms driver;
+    std::array<mtl::BufferRef, mtl::kMaxComputeStorageBuffers> buffers;
+    std::array<size_t, mtl::kMaxComputeStorageBuffers> offsets = {};
+    const auto &blocks = mExecutable->getShaderStorageBlocks();
+    for (size_t block = 0; block < blocks.size(); ++block)
+    {
+        const uint32_t slot = info.actualSSBOBindings[block];
+        if (slot >= mtl::kMaxComputeStorageBuffers)
+        {
+            continue;
+        }
+        const auto &binding =
+            glState.getIndexedShaderStorageBuffer(mExecutable->getShaderStorageBlockBinding(block));
+        ANGLE_CHECK(context, binding.get(), "Missing shader storage buffer", GL_INVALID_OPERATION);
+        buffers[slot] = mtl::GetImpl(binding.get())->getCurrentBuffer();
+        offsets[slot] = static_cast<size_t>(binding.getOffset());
+        driver.storageBufferSizes[slot] =
+            static_cast<uint32_t>(gl::GetBoundBufferAvailableSize(binding));
+    }
+    // Resource classes share the same allocation and dependency tracking used by
+    // graphics. MarkShaderStorageUsage in the frontend invalidates GL caches.
+    auto &uniform = mDefaultUniformBlocks[gl::ShaderType::Compute].uniformData;
+    mtl::BufferSlice uploaded;
+    if (uniform.size() > mtl::kInlineConstDataMaxSize)
+    {
+        auto *pool = getBufferPool(context, gl::ShaderType::Compute);
+        pool->releaseInFlightBuffers(context);
+        angle::Span<uint8_t> mapped;
+        ANGLE_TRY(pool->allocateAndMap(context, uniform.size(), &mapped, &uploaded));
+        angle::SpanMemcpy(mapped, uniform.span());
+        ANGLE_TRY(pool->commit(context));
+    }
+    std::array<mtl::BufferRef, mtl::kMaxShaderBuffers> uniformBuffers;
+    std::array<size_t, mtl::kMaxShaderBuffers> uniformOffsets = {};
+    for (size_t i = 0; i < mExecutable->getUniformBlocks().size(); ++i)
+    {
+        const uint32_t slot = info.actualUBOBindings[i];
+        if (slot >= mtl::kMaxShaderBuffers)
+        {
+            continue;
+        }
+        const auto &binding =
+            glState.getIndexedUniformBuffer(mExecutable->getUniformBlockBinding(i));
+        ANGLE_CHECK(context, binding.get(), "Missing compute uniform buffer", GL_INVALID_OPERATION);
+        uniformBuffers[slot] = mtl::GetImpl(binding.get())->getCurrentBuffer();
+        uniformOffsets[slot] = static_cast<size_t>(binding.getOffset());
+    }
+    mtl::BufferRef atomicBuffer;
+    size_t atomicOffset = 0;
+    if (!mExecutable->getAtomicCounterBuffers().empty())
+    {
+        const auto &binding = glState.getIndexedAtomicCounterBuffer(0);
+        ANGLE_CHECK(context, binding.get(), "Missing compute atomic counter buffer",
+                    GL_INVALID_OPERATION);
+        atomicBuffer = mtl::GetImpl(binding.get())->getCurrentBuffer();
+        atomicOffset = static_cast<size_t>(binding.getOffset());
+    }
+    struct SampledTexture
+    {
+        TextureMtl *texture;
+        gl::Sampler *sampler;
+        uint32_t textureSlot;
+        uint32_t samplerSlot;
+    };
+    std::vector<SampledTexture> sampledTextures;
+    const auto &completeTextures = glState.getActiveTexturesCache();
+    for (size_t i = 0; i < mExecutable->getSamplerBindings().size(); ++i)
+    {
+        const auto &binding      = mExecutable->getSamplerBindings()[i];
+        const auto &metalBinding = info.actualSamplerBindings[i];
+        if (metalBinding.samplerBinding >= mtl::kMaxShaderSamplers ||
+            metalBinding.textureBinding >= mtl::kMaxComputeTextures)
+        {
+            continue;
+        }
+        for (uint32_t element = 0; element < binding.textureUnitsCount; ++element)
+        {
+            const GLuint unit =
+                binding.getTextureUnit(mExecutable->getSamplerBoundTextureUnits(), element);
+            gl::Texture *texture = completeTextures[unit];
+            if (!texture)
+            {
+                ANGLE_TRY(context->getIncompleteTexture(glContext, binding.textureType,
+                                                        binding.format, &texture));
+            }
+            TextureMtl *backend = mtl::GetImpl(texture);
+            ANGLE_TRY(backend->ensureNativeStorageCreated(glContext, true,
+                                                          ImageMipLevels::EnabledLevels));
+            sampledTextures.push_back({backend, context->getState().getSampler(unit),
+                                       metalBinding.textureBinding + element,
+                                       metalBinding.samplerBinding + element});
+        }
+    }
+    struct StorageImage
+    {
+        TextureMtl *texture;
+        const gl::ImageUnit *unit;
+        uint32_t slot;
+    };
+    std::vector<StorageImage> storageImages;
+    for (size_t i = 0; i < mExecutable->getImageBindings().size(); ++i)
+    {
+        const uint32_t slot = info.actualComputeImageBindings[i];
+        if (slot >= mtl::kMaxComputeTextures)
+        {
+            continue;
+        }
+        const auto &binding = mExecutable->getImageBindings()[i];
+        for (size_t element = 0; element < binding.boundImageUnits.size(); ++element)
+        {
+            const auto &unit = glState.getImageUnit(binding.boundImageUnits[element]);
+            if (!unit.texture.get())
+            {
+                storageImages.push_back({nullptr, &unit, static_cast<uint32_t>(slot + element)});
+                continue;
+            }
+            ANGLE_CHECK(context, unit.layered || unit.texture->getType() != gl::TextureType::_3D,
+                        "Non-layered 3D compute images require a shader variant",
+                        GL_INVALID_OPERATION);
+            TextureMtl *texture = mtl::GetImpl(unit.texture.get());
+            ANGLE_TRY(texture->ensureNativeStorageCreated(glContext, true,
+                                                          ImageMipLevels::EnabledLevels));
+            storageImages.push_back({texture, &unit, static_cast<uint32_t>(slot + element)});
+        }
+    }
+    // Texture allocation/uploads can end the current compute encoder. Obtain
+    // it only after every resource is ready, then bind this dispatch's state.
+    auto *encoder = context->getComputeCommandEncoder();
+    encoder->setComputePipelineState(pipeline.get());
+    for (size_t slot = 0; slot < buffers.size(); ++slot)
+    {
+        if (buffers[slot])
+        {
+            encoder->setBufferForWrite(buffers[slot], offsets[slot], static_cast<uint32_t>(slot));
+        }
+    }
+    for (size_t slot = 0; slot < uniformBuffers.size(); ++slot)
+    {
+        if (uniformBuffers[slot])
+        {
+            encoder->setBuffer(uniformBuffers[slot], uniformOffsets[slot],
+                               static_cast<uint32_t>(slot));
+        }
+    }
+    if (atomicBuffer)
+    {
+        encoder->setBufferForWrite(atomicBuffer, atomicOffset, 22);
+    }
+    encoder->setData(driver, mtl::kDriverUniformsBindingIndex);
+    if (uniform.size())
+    {
+        if (uploaded.buffer())
+        {
+            encoder->setBuffer(uploaded.buffer(), uploaded.offset(),
+                               mtl::kDefaultUniformsBindingIndex);
+        }
+        else
+        {
+            encoder->setBytes(uniform.data(), uniform.size(), mtl::kDefaultUniformsBindingIndex);
+        }
+    }
+    for (const auto &texture : sampledTextures)
+    {
+        ANGLE_TRY(texture.texture->bindToComputeShader(glContext, encoder, texture.sampler,
+                                                       texture.textureSlot, texture.samplerSlot));
+    }
+    for (const auto &image : storageImages)
+    {
+        if (!image.texture)
+        {
+            // Clear the native slot as well as the GL binding. Guarded image
+            // helpers define null reads/sizes as zero and discard stores.
+            encoder->setTexture({}, image.slot);
+            continue;
+        }
+        ANGLE_TRY(image.texture->bindToComputeImage(glContext, encoder, image.slot,
+                                                    image.unit->level, image.unit->layered,
+                                                    image.unit->layer, image.unit->format));
+    }
+    *encoderOut = encoder;
+    return angle::Result::Continue;
 }
 
 angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
@@ -1075,7 +1377,7 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
 angle::Result ProgramExecutableMtl::commitUniforms(ContextMtl *context,
                                                    mtl::RenderCommandEncoder *cmdEncoder)
 {
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         if (!mDefaultUniformBlocksDirty[shaderType] || !mCurrentShaderVariants[shaderType])
         {
@@ -1126,7 +1428,7 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
     const auto &glState                             = glContext->getState();
     const gl::ActiveTexturesCache &completeTextures = glState.getActiveTexturesCache();
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         if ((!mSamplerBindingsDirty[shaderType] && !forceUpdate) ||
             !mCurrentShaderVariants[shaderType])
@@ -1220,13 +1522,11 @@ angle::Result ProgramExecutableMtl::updateUniformBuffers(
     ScopedAutoClearVector<uint32_t> scopeArrayClear(&mArgumentBufferRenderStageUsages);
     ScopedAutoClearVector<mtl::BufferSlice> scopeArrayClear2(&mLegalizedOffsetedUniformBuffers);
     mArgumentBufferRenderStageUsages.resize(blocks.size());
-    mLegalizedOffsetedUniformBuffers.resize(blocks.size());
-
-    ANGLE_TRY(legalizeUniformBufferOffsets(context));
+    ASSERT(mLegalizedOffsetedUniformBuffers.size() == blocks.size());
 
     const gl::State &glState = context->getState();
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         if (!mCurrentShaderVariants[shaderType])
         {
@@ -1271,10 +1571,13 @@ angle::Result ProgramExecutableMtl::updateUniformBuffers(
     return angle::Result::Continue;
 }
 
-angle::Result ProgramExecutableMtl::legalizeUniformBufferOffsets(ContextMtl *context)
+angle::Result ProgramExecutableMtl::prepareUniformBuffers(ContextMtl *context)
 {
     const gl::State &glState                      = context->getState();
     const std::vector<gl::InterfaceBlock> &blocks = mExecutable->getUniformBlocks();
+
+    mLegalizedOffsetedUniformBuffers.clear();
+    mLegalizedOffsetedUniformBuffers.resize(blocks.size());
 
     for (uint32_t bufferIndex = 0; bufferIndex < blocks.size(); ++bufferIndex)
     {
@@ -1305,12 +1608,11 @@ angle::Result ProgramExecutableMtl::legalizeUniformBufferOffsets(ContextMtl *con
             // Has the content of the buffer has changed since last conversion?
             if (conversion->dirty)
             {
-                angle::Span<const uint8_t> source =
-                    bufferMtl->getBufferDataReadOnly(context, conversion->initialSrcOffset());
-
+                const size_t initialOffset = conversion->initialSrcOffset();
                 mtl::BufferSlice converted;
-                ANGLE_TRY(ConvertUniformBufferData(context, conversionInfo, &conversion->bufferPool,
-                                                   source.data(), source.size(), &converted));
+                ANGLE_TRY(convertUniformBufferData(context, conversionInfo, &conversion->bufferPool,
+                                                   bufferMtl->getCurrentBuffer(), initialOffset,
+                                                   bufferMtl->size() - initialOffset, &converted));
                 conversion->buffer = std::move(converted);
                 conversion->dirty = false;
             }
@@ -1510,7 +1812,7 @@ void ProgramExecutableMtl::setUniformImpl(GLint location,
 
     if (linkedUniform.getType() == entryPointType)
     {
-        for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+        for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
         {
             DefaultUniformBlockMtl &uniformBlock  = mDefaultUniformBlocks[shaderType];
             const sh::BlockMemberInfo &layoutInfo = uniformBlock.uniformLayout[location];
@@ -1532,7 +1834,7 @@ void ProgramExecutableMtl::setUniformImpl(GLint location,
     }
     else
     {
-        for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+        for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
         {
             DefaultUniformBlockMtl &uniformBlock  = mDefaultUniformBlocks[shaderType];
             const sh::BlockMemberInfo &layoutInfo = uniformBlock.uniformLayout[location];
@@ -1689,7 +1991,7 @@ void ProgramExecutableMtl::setUniformMatrixfv(GLint location,
     const gl::VariableLocation &locationInfo = mExecutable->getUniformLocations()[location];
     const gl::LinkedUniform &linkedUniform   = mExecutable->getUniforms()[locationInfo.index];
 
-    for (gl::ShaderType shaderType : gl::kAllGLES2ShaderTypes)
+    for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
         DefaultUniformBlockMtl &uniformBlock  = mDefaultUniformBlocks[shaderType];
         const sh::BlockMemberInfo &layoutInfo = uniformBlock.uniformLayout[location];

@@ -66,6 +66,13 @@ class VertexArrayMtl : public VertexArrayImpl
                                           mtl::BufferSlice *outIndexBuffer,
                                           gl::DrawElementsType *outIndexBufferType);
 
+    // Indirect commands keep their firstIndex in GPU memory. Promote the
+    // complete index allocation without the direct-draw CPU fallback.
+    angle::Result getIndexBufferForIndirect(const gl::Context *context,
+                                            gl::DrawElementsType type,
+                                            mtl::BufferSlice *bufferOut,
+                                            gl::DrawElementsType *typeOut);
+
   private:
     void reset(ContextMtl *context);
 
@@ -77,7 +84,8 @@ class VertexArrayMtl : public VertexArrayImpl
     angle::Result convertIndexBuffer(const gl::Context *glContext,
                                      gl::DrawElementsType indexType,
                                      size_t offset,
-                                     mtl::BufferSlice *outIdxBuffer);
+                                     mtl::BufferSlice *outIdxBuffer,
+                                     bool gpuOnly = false);
     angle::Result streamIndexBufferFromClient(const gl::Context *glContext,
                                               gl::DrawElementsType indexType,
                                               size_t indexCount,

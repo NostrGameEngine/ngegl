@@ -13,6 +13,7 @@
 #include "compiler/translator/Name.h"
 #include "compiler/translator/Types.h"
 #include "compiler/translator/msl/Reference.h"
+#include "compiler/translator/msl/StorageBuffer.h"
 
 namespace sh
 {
@@ -22,6 +23,7 @@ enum class AddressSpace
     Constant,
     Device,
     Thread,
+    Threadgroup,
 };
 
 char const *toString(AddressSpace space);
@@ -145,6 +147,21 @@ class SymbolEnv
 
     TSymbolTable &symbolTable() { return mSymbolTable; }
 
+    void markStorageBuffer(VarField field, const StorageBufferInfo &info)
+    {
+        mStorageBuffers.emplace(field, info);
+    }
+    const StorageBufferInfo *getStorageBuffer(VarField field) const
+    {
+        auto it = mStorageBuffers.find(field);
+        return it == mStorageBuffers.end() ? nullptr : &it->second;
+    }
+    bool isStorageBlock(const TStructure &structure) const
+    {
+        return mStorageBlocks.count(&structure) != 0;
+    }
+    void markStorageBlock(const TStructure &structure) { mStorageBlocks.insert(&structure); }
+
     // There exist Angle rewrites that can lead to incoherent structs
     //
     // Example
@@ -218,6 +235,8 @@ class SymbolEnv
     std::unordered_map<VarField, AddressSpace> mReferences;
     std::unordered_set<const TField *> mPackedFields;
     std::unordered_set<VarField> mUboFields;
+    std::unordered_map<VarField, StorageBufferInfo> mStorageBuffers;
+    std::unordered_set<const TStructure *> mStorageBlocks;
 };
 
 Name GetTextureTypeName(TBasicType samplerType);

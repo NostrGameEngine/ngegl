@@ -87,6 +87,7 @@ class GenMetalTraverser : public TIntermTraverser
                       SymbolEnv &symbolEnv,
                       const ShCompileOptions &compileOptions);
 
+    bool storageAccessSupported() const { return mStorageAccessSupported; }
     void visitSymbol(TIntermSymbol *) override;
     void visitConstantUnion(TIntermConstantUnion *) override;
     bool visitSwizzle(Visit, TIntermSwizzle *) override;
@@ -129,6 +130,26 @@ class GenMetalTraverser : public TIntermTraverser
         const EmitVariableDeclarationConfig *evdConfig = nullptr;
     };
 
+    struct StorageAggregateLayout
+    {
+        const TType *type;
+        TLayoutBlockStorage storage;
+        TLayoutMatrixPacking packing;
+        size_t componentStride;
+        bool emitted = false;
+    };
+    static bool needsStorageAggregate(const TType &type, const StorageBufferAccess &access);
+    size_t storageAggregateLayout(const TType &type, const StorageBufferAccess &access);
+    void emitStorageAddress(const StorageBufferAccess &access);
+    void emitStorageAggregateHelpers(TIntermBlock &body);
+    void emitStorageTransfers(const TType &type,
+                              TLayoutBlockStorage storage,
+                              TLayoutMatrixPacking packing,
+                              size_t componentStride,
+                              const std::string &value,
+                              const std::string &address,
+                              bool store);
+    bool emitStorageAccess(TIntermTyped *node);
     void emitIndentation();
     void emitOpeningPointerParen();
     void emitClosingPointerParen();
@@ -203,6 +224,11 @@ class GenMetalTraverser : public TIntermTraverser
     size_t mDriverUniformsBindingIndex     = 0;
     size_t mUBOArgumentBufferBindingIndex  = 0;
     bool mRasterOrderGroupsSupported       = false;
+    bool mStorageAccessSupported           = true;
+    std::vector<StorageAggregateLayout> mStorageLayouts;
+    std::unordered_map<std::string, size_t> mStorageLayoutIndices;
+    size_t mStorageLoopIndex     = 0;
+    bool mStorageArgumentEmitted = false;
 };
 }  // anonymous namespace
 
@@ -670,22 +696,34 @@ static const char *GetOperatorString(TOperator op,
         case TOperator::EOpUnpackHalf2x16:
             return "ANGLE_unpack_half_2x16";
 
+        case TOperator::EOpBarrier:
+            return "ANGLE_barrier";
+
         case TOperator::EOpNumSamples:
             return "metal::get_num_samples";
         case TOperator::EOpSamplePosition:
             return "metal::get_sample_position";
 
         case TOperator::EOpBitfieldExtract:
+            return "ANGLE_bitfieldExtract";
         case TOperator::EOpBitfieldInsert:
+            return "ANGLE_bitfieldInsert";
         case TOperator::EOpBitfieldReverse:
+            return "ANGLE_bitfieldReverse";
         case TOperator::EOpBitCount:
+            return "ANGLE_bitCount";
         case TOperator::EOpFindLSB:
+            return "ANGLE_findLSB";
         case TOperator::EOpFindMSB:
+            return "ANGLE_findMSB";
         case TOperator::EOpUaddCarry:
+            return "ANGLE_uaddCarry";
         case TOperator::EOpUsubBorrow:
+            return "ANGLE_usubBorrow";
         case TOperator::EOpUmulExtended:
+            return "ANGLE_umulExtended";
         case TOperator::EOpImulExtended:
-        case TOperator::EOpBarrier:
+            return "ANGLE_imulExtended";
         case TOperator::EOpMemoryBarrier:
         case TOperator::EOpMemoryBarrierAtomicCounter:
         case TOperator::EOpMemoryBarrierBuffer:
@@ -867,6 +905,37 @@ void GenMetalTraverser::emitPostQualifier(const EmitVariableDeclarationConfig &e
             }
             break;
 
+        case TQualifier::EvqNumWorkGroups:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[threadgroups_per_grid]]";
+            }
+            break;
+        case TQualifier::EvqWorkGroupID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[threadgroup_position_in_grid]]";
+            }
+            break;
+        case TQualifier::EvqLocalInvocationID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_position_in_threadgroup]]";
+            }
+            break;
+        case TQualifier::EvqGlobalInvocationID:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_position_in_grid]]";
+            }
+            break;
+        case TQualifier::EvqLocalInvocationIndex:
+            if (evdConfig.isMainParameter)
+            {
+                mOut << " [[thread_index_in_threadgroup]]";
+            }
+            break;
+
         case TQualifier::EvqFrontFacing:
             if (evdConfig.isMainParameter)
             {
@@ -1016,27 +1085,41 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
             }
             else if (IsImage(basicType))
             {
-                mOut << "metal::texture2d<";
-                switch (type.getBasicType())
+                if (IsImage2D(basicType))
                 {
-                    case EbtImage2D:
-                        mOut << "float";
-                        break;
-                    case EbtIImage2D:
-                        mOut << "int";
-                        break;
-                    case EbtUImage2D:
-                        mOut << "uint";
-                        break;
-                    default:
-                        UNIMPLEMENTED();
-                        break;
+                    mOut << "metal::texture2d<";
                 }
-                if (type.getMemoryQualifier().readonly || type.getMemoryQualifier().writeonly)
+                else if (IsImage3D(basicType))
+                {
+                    mOut << "metal::texture3d<";
+                }
+                else if (IsImage2DArray(basicType))
+                {
+                    mOut << "metal::texture2d_array<";
+                }
+                else if (IsImageCube(basicType))
+                {
+                    mOut << "metal::texturecube<";
+                }
+                else
                 {
                     UNIMPLEMENTED();
                 }
-                mOut << ", metal::access::read_write>";
+                mOut << (IsFloatImage(basicType)     ? "float"
+                         : IsIntegerImage(basicType) ? "int"
+                                                     : "uint");
+                if (type.getMemoryQualifier().readonly)
+                {
+                    mOut << ", metal::access::read>";
+                }
+                else if (type.getMemoryQualifier().writeonly)
+                {
+                    mOut << ", metal::access::write>";
+                }
+                else
+                {
+                    mOut << ", metal::access::read_write>";
+                }
             }
             else
             {
@@ -1056,7 +1139,10 @@ void GenMetalTraverser::emitType(const TType &type, const EmitTypeConfig &etConf
         {
             if (type.isArray())
             {
-                mOut << "metal::array<";
+                for (size_t dimension = 0; dimension < type.getNumArraySizes(); ++dimension)
+                {
+                    mOut << "metal::array<";
+                }
             }
         }
         if (evdConfig.isPointer)
@@ -1075,7 +1161,10 @@ void GenMetalTraverser::emitType(const TType &type, const EmitTypeConfig &etConf
     {
         if (type.isArray())
         {
-            mOut << "metal::array<";
+            for (size_t dimension = 0; dimension < type.getNumArraySizes(); ++dimension)
+            {
+                mOut << "metal::array<";
+            }
         }
     }
 
@@ -1128,9 +1217,8 @@ void GenMetalTraverser::emitType(const TType &type, const EmitTypeConfig &etConf
         {
             for (auto size : type.getArraySizes())
             {
-                mOut << ", " << size;
+                mOut << ", " << size << ">";
             }
-            mOut << ">";
         }
     }
 
@@ -1151,9 +1239,8 @@ void GenMetalTraverser::emitType(const TType &type, const EmitTypeConfig &etConf
             {
                 for (auto size : type.getArraySizes())
                 {
-                    mOut << ", " << size;
+                    mOut << ", " << size << ">";
                 }
-                mOut << ">";
             }
         }
     }
@@ -1313,10 +1400,6 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
 
     if (IsImage(type.getBasicType()))
     {
-        if (type.getArraySizeProduct() != 1)
-        {
-            UNIMPLEMENTED();
-        }
         mOut << " [[";
         if (type.getLayoutQualifier().rasterOrdered)
         {
@@ -1324,9 +1407,26 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
         }
         mOut << "texture(" << mMainTextureIndex << ")]]";
         TranslatorMetalReflection *reflection = mtl::getTranslatorMetalReflection(&mCompiler);
-        reflection->addRWTextureBinding(type.getLayoutQualifier().binding,
-                                        static_cast<int>(mMainTextureIndex));
-        ++mMainTextureIndex;
+        if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+        {
+            TInfoSinkBase mappedName;
+            Name(field).emit(mappedName, kUserVariableNamePrefix);
+            reflection->addComputeImageBinding(mappedName.c_str(), mMainTextureIndex);
+            // Retain declared-unit reflection for the native translation tests.
+            // Runtime GLES bindings use the uniform-name map above.
+            if (type.getLayoutQualifier().binding >= 0 &&
+                reflection->getRWTextureBinding(type.getLayoutQualifier().binding) < 0)
+            {
+                reflection->addRWTextureBinding(type.getLayoutQualifier().binding,
+                                                static_cast<int>(mMainTextureIndex));
+            }
+        }
+        else
+        {
+            reflection->addRWTextureBinding(type.getLayoutQualifier().binding,
+                                            static_cast<int>(mMainTextureIndex));
+        }
+        mMainTextureIndex += type.getArraySizeProduct();
     }
 }
 
@@ -1438,6 +1538,11 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
     ASSERT(type.getBasicType() == TBasicType::EbtStruct);
     ASSERT(type.isStructSpecifier());
 
+    if (mSymbolEnv.isStorageBlock(*type.getStruct()))
+    {
+        mOut << "/* byte-addressed storage block */";
+        return;
+    }
     mOut << "struct ";
     emitBareTypeName(type, {});
 
@@ -1514,6 +1619,32 @@ void GenMetalTraverser::emitOrdinaryVariableDeclaration(
     etConfig.evdConfig = &evdConfig;
 
     const TType &type = decl.type();
+    const auto *storage = decl.isField() ? mSymbolEnv.getStorageBuffer(decl.field())
+                                         : mSymbolEnv.getStorageBuffer(decl.variable());
+    if (storage)
+    {
+        if (storage->descriptorArray)
+        {
+            mOut << "metal::array<";
+        }
+        mOut << (storage->readonly ? "const device uchar *" : "device uchar *");
+        if (storage->descriptorArray)
+        {
+            mOut << ", " << storage->descriptorCount << ">";
+        }
+        mOut << " ";
+        emitNameOf(decl);
+        if (evdConfig.isMainParameter)
+        {
+            mOut << " [[buffer(" << storage->index << ")]]";
+        }
+        return;
+    }
+    if (type.getQualifier() == TQualifier::EvqShared)
+    {
+        ASSERT(!evdConfig.isParameter);
+        mOut << "threadgroup ";
+    }
     if (type.getQualifier() == TQualifier::EvqClipDistance)
     {
         // Clip distance output uses float[n] type instead of metal::array.
@@ -1715,6 +1846,29 @@ void GenMetalTraverser::visitConstantUnion(TIntermConstantUnion *constValueNode)
 
 bool GenMetalTraverser::visitSwizzle(Visit, TIntermSwizzle *swizzleNode)
 {
+    StorageBufferAccess access;
+    const auto &indices = swizzleNode->getSwizzleOffsets();
+    if (indices.size() > 1 &&
+        GetStorageBufferAccess(swizzleNode->getOperand(), mSymbolEnv, &access))
+    {
+        mOut << "ANGLE_StorageLayout"
+             << storageAggregateLayout(swizzleNode->getOperand()->getType(), access)
+             << "::swizzleLoad<" << indices.size();
+        for (size_t i = 0; i < 4; ++i)
+        {
+            mOut << ", " << (i < indices.size() ? indices[i] : 0);
+        }
+        mOut << ", ";
+        emitType(swizzleNode->getType(), {});
+        mOut << ">(";
+        emitStorageAddress(access);
+        mOut << ")";
+        return false;
+    }
+    if (emitStorageAccess(swizzleNode))
+    {
+        return false;
+    }
     groupedTraverse(*swizzleNode->getOperand());
     mOut << ".";
 
@@ -1762,8 +1916,439 @@ const TField &GenMetalTraverser::getDirectField(const TIntermTyped &fieldsNode,
     return getDirectField(*fieldListCollection, index);
 }
 
+bool GenMetalTraverser::needsStorageAggregate(const TType &type, const StorageBufferAccess &access)
+{
+    return type.isArray() || type.getStruct() || type.isMatrix() ||
+           (type.isVector() && access.componentStride != 4);
+}
+
+size_t GenMetalTraverser::storageAggregateLayout(const TType &type,
+                                                 const StorageBufferAccess &access)
+{
+    const std::string key = std::string(type.getMangledName()) + ":" +
+                            std::to_string(static_cast<int>(access.storage)) + ":" +
+                            std::to_string(static_cast<int>(access.packing)) + ":" +
+                            std::to_string(access.componentStride);
+    auto found            = mStorageLayoutIndices.find(key);
+    if (found != mStorageLayoutIndices.end())
+    {
+        return found->second;
+    }
+    const size_t index = mStorageLayouts.size();
+    mStorageLayouts.push_back({&type, access.storage, access.packing, access.componentStride});
+    mStorageLayoutIndices.emplace(key, index);
+    return index;
+}
+
+void GenMetalTraverser::emitStorageAddress(const StorageBufferAccess &access)
+{
+    mOut << "((";
+    groupedTraverse(*access.base);
+    mOut << ") + " << access.offset << "u";
+    for (const auto &index : access.indices)
+    {
+        mOut << " + size_t(";
+        groupedTraverse(*index.first);
+        mOut << ") * " << index.second << "u";
+    }
+    mOut << ")";
+}
+
+void GenMetalTraverser::emitStorageTransfers(const TType &type,
+                                             TLayoutBlockStorage storage,
+                                             TLayoutMatrixPacking packing,
+                                             size_t componentStride,
+                                             const std::string &value,
+                                             const std::string &address,
+                                             bool store)
+{
+    storage        = Overlay(storage, type);
+    packing        = Overlay(packing, type);
+    const auto add = [](const std::string &base, size_t offset) {
+        return "(" + base + " + " + std::to_string(offset) + "u)";
+    };
+    if (type.isArray())
+    {
+        TType element(type);
+        element.toArrayElementType();
+        const size_t stride     = StorageBufferArrayStride(type, storage, packing);
+        const std::string index = "ANGLE_i" + std::to_string(mStorageLoopIndex++);
+        mOut << "    for (uint " << index << " = 0u; " << index << " < "
+             << type.getOutermostArraySize() << "u; ++" << index << ") {\n";
+        emitStorageTransfers(
+            element, storage, packing, 4, value + "[" + index + "]",
+            "(" + address + " + size_t(" + index + ") * " + std::to_string(stride) + "u)", store);
+        mOut << "    }\n";
+    }
+    else if (const TStructure *structure = type.getStruct())
+    {
+        const auto &fields = structure->fields();
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            TInfoSinkBase name;
+            Name(*fields[i]).emit(name, kUserVariableNamePrefix);
+            emitStorageTransfers(
+                *fields[i]->type(), storage, packing, 4, value + "." + name.c_str(),
+                add(address, StorageBufferFieldOffset(fields, i, storage, packing)), store);
+        }
+    }
+    else if (type.isMatrix())
+    {
+        const Layout layout = StorageBufferLayout(type, storage, packing);
+        const bool rowMajor = packing == EmpRowMajor;
+        const size_t stride = layout.sizeOf / (rowMajor ? type.getRows() : type.getCols());
+        const TType scalar(type.getBasicType(), EbpHigh);
+        for (size_t column = 0; column < type.getCols(); ++column)
+        {
+            for (size_t row = 0; row < type.getRows(); ++row)
+            {
+                emitStorageTransfers(
+                    scalar, storage, packing, 4,
+                    value + "[" + std::to_string(column) + "][" + std::to_string(row) + "]",
+                    add(address, rowMajor ? row * stride + column * 4 : column * stride + row * 4),
+                    store);
+            }
+        }
+    }
+    else if (type.isVector())
+    {
+        const TType scalar(type.getBasicType(), EbpHigh);
+        for (size_t i = 0; i < type.getNominalSize(); ++i)
+        {
+            emitStorageTransfers(scalar, storage, packing, 4, value + "[" + std::to_string(i) + "]",
+                                 add(address, i * componentStride), store);
+        }
+    }
+    else
+    {
+        TType physical(type.getBasicType() == EbtBool ? EbtUInt : type.getBasicType(), EbpHigh);
+        mOut << "    ";
+        if (!store)
+        {
+            mOut << value << " = ";
+        }
+        mOut << "(*reinterpret_cast<" << (store ? "device " : "const device ");
+        emitType(physical, {});
+        mOut << " *>(" << address << "))";
+        if (store)
+        {
+            mOut << " = ";
+            emitType(physical, {});
+            mOut << "(" << value << ")";
+        }
+        else if (type.getBasicType() == EbtBool)
+        {
+            mOut << " != 0u";
+        }
+        mOut << ";\n";
+    }
+}
+
+void GenMetalTraverser::emitStorageAggregateHelpers(TIntermBlock &body)
+{
+    class Collector final : public TIntermTraverser
+    {
+      public:
+        Collector(const SymbolEnv &env) : TIntermTraverser(true, false, false), mEnv(env) {}
+        std::vector<TIntermTyped *> nodes;
+
+      private:
+        void add(TIntermTyped *node)
+        {
+            StorageBufferAccess access;
+            auto *parent = getParentNode();
+            auto *unary  = parent ? parent->getAsUnaryNode() : nullptr;
+            const bool increment =
+                unary && (unary->getOp() == EOpPreIncrement || unary->getOp() == EOpPostIncrement ||
+                          unary->getOp() == EOpPreDecrement || unary->getOp() == EOpPostDecrement);
+            auto *call                = parent ? parent->getAsAggregate() : nullptr;
+            const TFunction *function = call ? call->getFunction() : nullptr;
+            const bool storageWrapper = function &&
+                                        function->symbolType() == SymbolType::AngleInternal &&
+                                        (function->name().beginsWith("storage_increment_") ||
+                                         function->name().beginsWith("storage_decrement_") ||
+                                         function->name().beginsWith("storage_swizzle_"));
+            auto *swizzle             = parent ? parent->getAsSwizzleNode() : nullptr;
+            const bool swizzleAccess  = swizzle && swizzle->getSwizzleOffsets().size() > 1;
+            if (!GetStorageBufferAccess(node, mEnv, &access) || access.base == node ||
+                (!needsStorageAggregate(node->getType(), access) && !increment && !storageWrapper &&
+                 !swizzleAccess))
+            {
+                return;
+            }
+            if (node->getType().isArray() && node->getType().getOutermostArraySize() == 0)
+            {
+                return;
+            }
+            auto *binary = parent ? parent->getAsBinaryNode() : nullptr;
+            StorageBufferAccess parentAccess;
+            if (binary && binary->getLeft() == node &&
+                GetStorageBufferAccess(binary, mEnv, &parentAccess))
+            {
+                return;
+            }
+            nodes.push_back(node);
+        }
+        bool visitBinary(Visit, TIntermBinary *node) override
+        {
+            add(node);
+            return true;
+        }
+        bool visitSwizzle(Visit, TIntermSwizzle *node) override
+        {
+            add(node);
+            return true;
+        }
+        const SymbolEnv &mEnv;
+    } collector(mSymbolEnv);
+    body.traverse(&collector);
+    for (TIntermTyped *node : collector.nodes)
+    {
+        StorageBufferAccess access;
+        GetStorageBufferAccess(node, mSymbolEnv, &access);
+        storageAggregateLayout(node->getType(), access);
+    }
+    // ToposortStructs may interleave equality helpers with struct declarations.
+    // Emit layouts only before the function that uses them, after their value
+    // types have been declared, rather than before the first module function.
+    for (size_t i = 0; i < mStorageLayouts.size(); ++i)
+    {
+        auto &layout = mStorageLayouts[i];
+        if (layout.emitted)
+        {
+            continue;
+        }
+        layout.emitted = true;
+        mOut << "struct ANGLE_StorageLayout" << i << " {\n  using Value = ";
+        emitType(*layout.type, {});
+        mOut << ";\n  static Value load(const device uchar *ANGLE_data) {\n    Value value{};\n";
+        emitStorageTransfers(*layout.type, layout.storage, layout.packing, layout.componentStride,
+                             "value", "ANGLE_data", false);
+        mOut << "    return value;\n  }\n  static Value store(device uchar *ANGLE_data, Value "
+                "value) {\n";
+        emitStorageTransfers(*layout.type, layout.storage, layout.packing, layout.componentStride,
+                             "value", "ANGLE_data", true);
+        mOut << "    return value;\n  }\n";
+        const TType &type = *layout.type;
+        if (!type.isArray() && !type.getStruct() && type.getBasicType() != EbtBool)
+        {
+            mOut << "  static Value increment(device uchar *destination, bool post, bool "
+                    "decrement) {\n"
+                    "    Value old = load(destination);\n    Value value = old;\n";
+            const size_t columns = type.isMatrix() ? type.getCols() : 1;
+            const size_t rows    = type.isMatrix() ? type.getRows() : type.getNominalSize();
+            for (size_t column = 0; column < columns; ++column)
+            {
+                for (size_t row = 0; row < rows; ++row)
+                {
+                    const std::string element =
+                        "value" + (type.isMatrix()   ? "[" + std::to_string(column) + "][" +
+                                                           std::to_string(row) + "]"
+                                   : type.isVector() ? "[" + std::to_string(row) + "]"
+                                                     : "");
+                    mOut << "    " << element << " = ";
+                    if (type.getBasicType() == EbtInt)
+                    {
+                        mOut << "as_type<int>(as_type<uint>(" << element
+                             << ") + (decrement ? 0xffffffffu : 1u))";
+                    }
+                    else if (type.getBasicType() == EbtUInt)
+                    {
+                        mOut << element << " + (decrement ? 0xffffffffu : 1u)";
+                    }
+                    else
+                    {
+                        mOut << element << " + (decrement ? -1.0f : 1.0f)";
+                    }
+                    mOut << ";\n";
+                }
+            }
+            mOut << "    store(destination, value);\n    return post ? old : value;\n  }\n";
+        }
+        if (!type.isArray() && type.isVector())
+        {
+            TType physical(type.getBasicType() == EbtBool ? EbtUInt : type.getBasicType(), EbpHigh);
+            mOut << "  template<uint Count, uint A, uint B, uint C, uint D, typename T>\n"
+                    "  static T swizzleLoad(const device uchar *source) {\n"
+                    "    const uint indices[4] = {A,B,C,D};\n    T value{};\n"
+                    "    for(uint i=0u; i<Count; ++i) value[i] = (*reinterpret_cast<const device ";
+            emitType(physical, {});
+            mOut << " *>(source + indices[i] * " << layout.componentStride << "u))";
+            if (type.getBasicType() == EbtBool)
+            {
+                mOut << " != 0u";
+            }
+            mOut << ";\n    return value;\n  }\n"
+                    "  template<uint Count, uint A, uint B, uint C, uint D, typename T>\n"
+                    "  static T swizzleStore(device uchar *destination, T value) {\n"
+                    "    const uint indices[4] = {A,B,C,D};\n"
+                    "    for(uint i=0u; i<Count; ++i) (*reinterpret_cast<device ";
+            emitType(physical, {});
+            mOut << " *>(destination + indices[i] * " << layout.componentStride << "u)) = ";
+            emitType(physical, {});
+            mOut << "(value[i]);\n    return value;\n  }\n";
+            mOut << "  template<uint Count, uint A, uint B, uint C, uint D, typename T>\n"
+                    "  static T swizzleIncrement(device uchar *destination, bool post, bool "
+                    "decrement) {\n"
+                    "    T old = swizzleLoad<Count,A,B,C,D,T>(destination);\n    T value = old;\n"
+                    "    for(uint i=0u; i<Count; ++i) value[i] = ";
+            if (type.getBasicType() == EbtInt)
+            {
+                mOut << "as_type<int>(as_type<uint>(value[i]) + (decrement ? 0xffffffffu : 1u))";
+            }
+            else if (type.getBasicType() == EbtUInt)
+            {
+                mOut << "value[i] + (decrement ? 0xffffffffu : 1u)";
+            }
+            else
+            {
+                mOut << "value[i] + (decrement ? -1.0f : 1.0f)";
+            }
+            mOut << ";\n    swizzleStore<Count,A,B,C,D>(destination,value);\n"
+                    "    return post ? old : value;\n  }\n";
+        }
+        mOut << "};\n\n";
+    }
+    if (!mStorageLayouts.empty() && !mStorageArgumentEmitted)
+    {
+        mStorageArgumentEmitted = true;
+        mOut << R"(
+template <typename Layout>
+struct ANGLE_StorageAggregateArgument
+{
+    using Value = typename Layout::Value;
+    Value value;
+    device uchar *destination;
+    ANGLE_StorageAggregateArgument(device uchar *dest, bool copyIn) : value{}, destination(dest)
+    {
+        if (copyIn) value = Layout::load(dest);
+    }
+    ~ANGLE_StorageAggregateArgument() { Layout::store(destination, value); }
+    operator thread Value &() thread { return value; }
+};
+template <typename Layout, uint Count, uint A, uint B, uint C, uint D, typename T>
+struct ANGLE_StorageSwizzleArgument
+{
+    T value;
+    device uchar *destination;
+    ANGLE_StorageSwizzleArgument(device uchar *dest, bool copyIn) : value{}, destination(dest)
+    {
+        if (copyIn) value = Layout::template swizzleLoad<Count,A,B,C,D,T>(dest);
+    }
+    ~ANGLE_StorageSwizzleArgument() { Layout::template swizzleStore<Count,A,B,C,D>(destination,value); }
+    operator thread T &() thread { return value; }
+};
+)";
+    }
+}
+
+bool GenMetalTraverser::emitStorageAccess(TIntermTyped *node)
+{
+    StorageBufferAccess access;
+    if (!GetStorageBufferAccess(node, mSymbolEnv, &access) || access.base == node)
+    {
+        return false;
+    }
+    const TType &type = node->getType();
+    if (needsStorageAggregate(type, access))
+    {
+        if (type.isArray() && type.getOutermostArraySize() == 0)
+        {
+            mStorageAccessSupported = false;
+            mOut << "0 /* unsized array value has no aggregate representation */";
+            return true;
+        }
+        mOut << "ANGLE_StorageLayout" << storageAggregateLayout(type, access) << "::load(";
+        emitStorageAddress(access);
+        mOut << ")";
+        return true;
+    }
+    auto *parent       = getParentNode();
+    const auto *binary = parent ? parent->getAsBinaryNode() : nullptr;
+    const bool write   = binary && binary->getLeft() == node && IsAssignment(binary->getOp());
+    const bool vector3 = type.isVector() && type.getNominalSize() == 3;
+    auto *call         = parent ? parent->getAsAggregate() : nullptr;
+    const TFunction *function   = call ? call->getFunction() : nullptr;
+    const bool storageReference = function && function->symbolType() == SymbolType::AngleInternal &&
+                                  (function->name().beginsWith("storage_out<") ||
+                                   function->name().beginsWith("storage_inout<"));
+    const bool cast = (vector3 || type.getBasicType() == EbtBool) && !write && !storageReference &&
+                      !(parent && parent->getAsSwizzleNode());
+    if (cast)
+    {
+        emitType(type, {});
+        mOut << "(";
+    }
+    mOut << "(*reinterpret_cast<";
+    if (access.buffer->readonly)
+    {
+        mOut << "const ";
+    }
+    mOut << "device ";
+    TType memoryType(type);
+    if (memoryType.getBasicType() == EbtBool)
+    {
+        memoryType.setBasicType(EbtUInt);
+    }
+    EmitVariableDeclarationConfig config;
+    config.isPacked = vector3;
+    emitType(memoryType, EmitTypeConfig{&config});
+    mOut << " *>((";
+    groupedTraverse(*access.base);
+    mOut << ") + " << access.offset << "u";
+    for (const auto &index : access.indices)
+    {
+        mOut << " + size_t(";
+        groupedTraverse(*index.first);
+        mOut << ") * " << index.second << "u";
+    }
+    mOut << "))";
+    if (cast)
+    {
+        mOut << ")";
+    }
+    return true;
+}
+
 bool GenMetalTraverser::visitBinary(Visit, TIntermBinary *binaryNode)
 {
+    StorageBufferAccess destination;
+    auto *swizzle = binaryNode->getLeft()->getAsSwizzleNode();
+    if (binaryNode->getOp() == EOpAssign && swizzle && swizzle->getSwizzleOffsets().size() > 1 &&
+        GetStorageBufferAccess(swizzle->getOperand(), mSymbolEnv, &destination))
+    {
+        const auto &indices = swizzle->getSwizzleOffsets();
+        mOut << "ANGLE_StorageLayout"
+             << storageAggregateLayout(swizzle->getOperand()->getType(), destination)
+             << "::swizzleStore<" << indices.size();
+        for (size_t i = 0; i < 4; ++i)
+        {
+            mOut << ", " << (i < indices.size() ? indices[i] : 0);
+        }
+        mOut << ">(";
+        emitStorageAddress(destination);
+        mOut << ", ";
+        groupedTraverse(*binaryNode->getRight());
+        mOut << ")";
+        return false;
+    }
+    if (binaryNode->getOp() == EOpAssign &&
+        GetStorageBufferAccess(binaryNode->getLeft(), mSymbolEnv, &destination) &&
+        destination.base != binaryNode->getLeft() &&
+        needsStorageAggregate(binaryNode->getLeft()->getType(), destination))
+    {
+        mOut << "ANGLE_StorageLayout"
+             << storageAggregateLayout(binaryNode->getLeft()->getType(), destination) << "::store(";
+        emitStorageAddress(destination);
+        mOut << ", ";
+        groupedTraverse(*binaryNode->getRight());
+        mOut << ")";
+        return false;
+    }
+    if (emitStorageAccess(binaryNode))
+    {
+        return false;
+    }
     const TOperator op      = binaryNode->getOp();
     TIntermTyped &leftNode  = *binaryNode->getLeft();
     TIntermTyped &rightNode = *binaryNode->getRight();
@@ -1904,6 +2489,28 @@ static bool IsPostfix(TOperator op)
 
 bool GenMetalTraverser::visitUnary(Visit, TIntermUnary *unaryNode)
 {
+    const TOperator storageOp = unaryNode->getOp();
+    if (storageOp == EOpPreIncrement || storageOp == EOpPostIncrement ||
+        storageOp == EOpPreDecrement || storageOp == EOpPostDecrement)
+    {
+        StorageBufferAccess access;
+        if (GetStorageBufferAccess(unaryNode->getOperand(), mSymbolEnv, &access) &&
+            access.base != unaryNode->getOperand())
+        {
+            mOut << "ANGLE_StorageLayout"
+                 << storageAggregateLayout(unaryNode->getOperand()->getType(), access)
+                 << "::increment(";
+            emitStorageAddress(access);
+            mOut << ", "
+                 << ((storageOp == EOpPostIncrement || storageOp == EOpPostDecrement) ? "true"
+                                                                                      : "false")
+                 << ", "
+                 << ((storageOp == EOpPreDecrement || storageOp == EOpPostDecrement) ? "true"
+                                                                                     : "false")
+                 << ")";
+            return false;
+        }
+    }
     const TOperator op      = unaryNode->getOp();
     const TType &resultType = unaryNode->getType();
 
@@ -2066,7 +2673,12 @@ void GenMetalTraverser::emitFunctionReturn(const TFunction &func)
     if (isMain)
     {
         const TStructure *structure = returnType.getStruct();
-        if (mPipelineStructs.fragmentOut.matches(*structure))
+        if (mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+        {
+            ASSERT(returnType.getBasicType() == EbtVoid);
+            mOut << "kernel ";
+        }
+        else if (mPipelineStructs.fragmentOut.matches(*structure))
         {
             if (mCompiler.isEarlyFragmentTestsSpecified())
             {
@@ -2173,12 +2785,13 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
 {
     const TFunction &func = *funcDefNode->getFunction();
     TIntermBlock &body    = *funcDefNode->getBody();
+    emitStorageAggregateHelpers(body);
     if (func.isMain())
     {
         const TType &returnType     = func.getReturnType();
         const TStructure *structure = returnType.getStruct();
-        isTraversingVertexMain      = (mPipelineStructs.vertexOut.matches(*structure)) &&
-                                 mCompiler.getShaderType() == GL_VERTEX_SHADER;
+        isTraversingVertexMain      = mCompiler.getShaderType() == GL_VERTEX_SHADER && structure &&
+                                      mPipelineStructs.vertexOut.matches(*structure);
     }
     emitIndentation();
     emitFunctionSignature(func);
@@ -2232,6 +2845,17 @@ GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
     putAngle("textureProjLodOffset");
     putAngle("textureProjOffset");
     putAngle("textureSize");
+    putAngle("bitfieldExtract");
+    putAngle("bitfieldInsert");
+    putAngle("bitfieldReverse");
+    putAngle("bitCount");
+    putAngle("findLSB");
+    putAngle("findMSB");
+    putAngle("uaddCarry");
+    putAngle("usubBorrow");
+    putAngle("umulExtended");
+    putAngle("imulExtended");
+    putAngle("imageSize");
     putAngle("imageLoad");
     putAngle("imageStore");
     putAngle("memoryBarrierImage");
@@ -2242,6 +2866,80 @@ GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
 bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
 {
     const TIntermSequence &args = *aggregateNode->getSequence();
+    const TFunction *storageFunction = aggregateNode->getFunction();
+    if (storageFunction && storageFunction->symbolType() == SymbolType::AngleInternal &&
+        (storageFunction->name().beginsWith("storage_increment_") ||
+         storageFunction->name().beginsWith("storage_decrement_")))
+    {
+        TIntermTyped *argument = args[0]->getAsTyped();
+        StorageBufferAccess access;
+        GetStorageBufferAccess(argument, mSymbolEnv, &access);
+        mOut << "ANGLE_StorageLayout" << storageAggregateLayout(argument->getType(), access)
+             << "::increment(";
+        emitStorageAddress(access);
+        const auto &name = storageFunction->name();
+        mOut << ", " << (name.contains("_post") ? "true" : "false") << ", "
+             << (name.beginsWith("storage_decrement_") ? "true" : "false") << ")";
+        return false;
+    }
+    if (storageFunction && storageFunction->symbolType() == SymbolType::AngleInternal &&
+        storageFunction->name().beginsWith("storage_swizzle_"))
+    {
+        TIntermTyped *argument = args[0]->getAsTyped();
+        StorageBufferAccess access;
+        GetStorageBufferAccess(argument, mSymbolEnv, &access);
+        const auto &name = storageFunction->name();
+        if (name.contains("increment_") || name.contains("decrement_"))
+        {
+            mOut << "ANGLE_StorageLayout" << storageAggregateLayout(argument->getType(), access)
+                 << "::swizzleIncrement<" << args.size() - 1;
+            for (size_t i = 0; i < 4; ++i)
+            {
+                mOut << ", "
+                     << (i + 1 < args.size() ? args[i + 1]->getAsConstantUnion()->getIConst(0) : 0);
+            }
+            mOut << ", ";
+            emitType(aggregateNode->getType(), {});
+            mOut << ">(";
+            emitStorageAddress(access);
+            mOut << ", " << (name.contains("_post") ? "true" : "false") << ", "
+                 << (name.contains("decrement_") ? "true" : "false") << ")";
+            return false;
+        }
+        mOut << "ANGLE_StorageSwizzleArgument<ANGLE_StorageLayout"
+             << storageAggregateLayout(argument->getType(), access) << ", " << args.size() - 1;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            mOut << ", "
+                 << (i + 1 < args.size() ? args[i + 1]->getAsConstantUnion()->getIConst(0) : 0);
+        }
+        mOut << ", ";
+        emitType(aggregateNode->getType(), {});
+        mOut << ">(";
+        emitStorageAddress(access);
+        mOut << ", " << (storageFunction->name() == "storage_swizzle_inout" ? "true" : "false")
+             << ")";
+        return false;
+    }
+    if (storageFunction && storageFunction->symbolType() == SymbolType::AngleInternal &&
+        (storageFunction->name().beginsWith("storage_out<") ||
+         storageFunction->name().beginsWith("storage_inout<")) &&
+        args.size() == 1)
+    {
+        TIntermTyped *argument = args[0]->getAsTyped();
+        StorageBufferAccess access;
+        if (GetStorageBufferAccess(argument, mSymbolEnv, &access) &&
+            needsStorageAggregate(argument->getType(), access))
+        {
+            mOut << "ANGLE_StorageAggregateArgument<ANGLE_StorageLayout"
+                 << storageAggregateLayout(argument->getType(), access) << ">(";
+            emitStorageAddress(access);
+            mOut << ", "
+                 << (storageFunction->name().beginsWith("storage_inout<") ? "true" : "false")
+                 << ")";
+            return false;
+        }
+    }
 
     auto emitArgList = [&](const char *open, const char *close) {
         mOut << open;
@@ -2831,6 +3529,12 @@ bool sh::EmitMetal(TCompiler &compiler,
         GenMetalTraverser gen(compiler, outWrapper, idGen, pipelineStructs, symbolEnv,
                               compileOptions);
         root.traverse(&gen);
+        if (!gen.storageAccessSupported())
+        {
+            compiler.getInfoSink().info << "Metal storage aggregate loads/stores require "
+                                           "gather/scatter lowering.\n";
+            return false;
+        }
     }
 
     out << "\n";

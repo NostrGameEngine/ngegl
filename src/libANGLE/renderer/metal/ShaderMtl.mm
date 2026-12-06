@@ -60,7 +60,9 @@ std::shared_ptr<ShaderTranslateTask> ShaderMtl::compile(const gl::Context *conte
 
     // TODO(jcunningham): Remove this workaround once correct fix to move validation to the very end
     // is in place. https://bugs.webkit.org/show_bug.cgi?id=224991
-    options->validateAST = false;
+    // The compute translator preserves variable identities through pipeline
+    // rewriting. Keep its final AST validation enabled during integration.
+    options->validateAST = mState.getShaderType() == gl::ShaderType::Compute;
 
     options->simplifyLoopConditions = true;
 

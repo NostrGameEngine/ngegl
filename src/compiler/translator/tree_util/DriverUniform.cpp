@@ -45,11 +45,38 @@ constexpr const char kDriverUniformsVarNameMSL[] = "ANGLE_angleUniforms";
 // Class DriverUniform
 void DriverUniform::addComputeDriverUniformsToShader(TIntermBlock *root, TSymbolTable *symbolTable)
 {
+    ASSERT(!mDriverUniforms);
+    TFieldList *driverFieldList = createComputeUniformFields(symbolTable);
+
+    // Define a driver uniform block "ANGLEUniformBlock" with instance name "ANGLEUniforms".
+    TLayoutQualifier layoutQualifier = TLayoutQualifier::Create();
+    layoutQualifier.blockStorage     = EbsStd140;
+    layoutQualifier.pushConstant     = true;
+
+    if (mMode == DriverUniformMode::InterfaceBlock)
+    {
+        const TInterfaceBlock *interfaceBlock = DeclareInterfaceBlock(
+            symbolTable, driverFieldList, layoutQualifier, kDriverUniformsBlockName);
+        mDriverUniforms = DeclareInterfaceBlockVariable(
+            root, symbolTable, EvqUniform, interfaceBlock, layoutQualifier,
+            TMemoryQualifier::Create(), 0, kDriverUniformsVarName);
+    }
+    else
+    {
+        const ImmutableString varName(kDriverUniformsVarNameMSL);
+        auto result =
+            DeclareStructure(root, symbolTable, driverFieldList, EvqUniform,
+                             TMemoryQualifier::Create(), 0, kDriverUniformsBlockName, &varName);
+        mDriverUniforms = result.second;
+    }
+}
+
+TFieldList *DriverUniform::createComputeUniformFields(TSymbolTable *symbolTable)
+{
     constexpr size_t kNumComputeDriverUniforms                                               = 1;
     constexpr std::array<const char *, kNumComputeDriverUniforms> kComputeDriverUniformNames = {
         {kAcbBufferOffsets}};
 
-    ASSERT(!mDriverUniforms);
     // This field list mirrors the structure of ComputeDriverUniforms in ContextVk.cpp.
     TFieldList *driverFieldList = new TFieldList;
 
@@ -66,16 +93,7 @@ void DriverUniform::addComputeDriverUniformsToShader(TIntermBlock *root, TSymbol
         driverFieldList->push_back(driverUniformField);
     }
 
-    // Define a driver uniform block "ANGLEUniformBlock" with instance name "ANGLEUniforms".
-    TLayoutQualifier layoutQualifier = TLayoutQualifier::Create();
-    layoutQualifier.blockStorage     = EbsStd140;
-    layoutQualifier.pushConstant     = true;
-
-    const TInterfaceBlock *interfaceBlock = DeclareInterfaceBlock(
-        symbolTable, driverFieldList, layoutQualifier, kDriverUniformsBlockName);
-    mDriverUniforms = DeclareInterfaceBlockVariable(root, symbolTable, EvqUniform, interfaceBlock,
-                                                    layoutQualifier, TMemoryQualifier::Create(), 0,
-                                                    kDriverUniformsVarName);
+    return driverFieldList;
 }
 
 TFieldList *DriverUniform::createUniformFields(TSymbolTable *symbolTable)
