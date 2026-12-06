@@ -216,6 +216,21 @@ enum SrcType
 constexpr size_t kArrayLen = 0x00000002;
 }  // namespace ImageCopyFloat_frag
 
+namespace SoftwareBvhInstances_comp
+{
+constexpr size_t kArrayLen = 0x00000001;
+}  // namespace SoftwareBvhInstances_comp
+
+namespace SoftwareBvhLeaves_comp
+{
+constexpr size_t kArrayLen = 0x00000001;
+}  // namespace SoftwareBvhLeaves_comp
+
+namespace SoftwareBvhLevel_comp
+{
+constexpr size_t kArrayLen = 0x00000001;
+}  // namespace SoftwareBvhLevel_comp
+
 }  // namespace InternalShader
 
 class ShaderLibrary final : angle::NonCopyable
@@ -274,6 +289,15 @@ class ShaderLibrary final : angle::NonCopyable
     angle::Result getImageCopyFloat_frag(ErrorContext *context,
                                          uint32_t shaderFlags,
                                          ShaderModulePtr *shaderOut);
+    angle::Result getSoftwareBvhInstances_comp(ErrorContext *context,
+                                               uint32_t shaderFlags,
+                                               ShaderModulePtr *shaderOut);
+    angle::Result getSoftwareBvhLeaves_comp(ErrorContext *context,
+                                            uint32_t shaderFlags,
+                                            ShaderModulePtr *shaderOut);
+    angle::Result getSoftwareBvhLevel_comp(ErrorContext *context,
+                                           uint32_t shaderFlags,
+                                           ShaderModulePtr *shaderOut);
 
   private:
     ShaderModulePtr mBlit3DSrc_frag_shaders[InternalShader::Blit3DSrc_frag::kArrayLen];
@@ -297,6 +321,12 @@ class ShaderLibrary final : angle::NonCopyable
     ShaderModulePtr mImageClear_frag_shaders[InternalShader::ImageClear_frag::kArrayLen];
     ShaderModulePtr mImageCopy_frag_shaders[InternalShader::ImageCopy_frag::kArrayLen];
     ShaderModulePtr mImageCopyFloat_frag_shaders[InternalShader::ImageCopyFloat_frag::kArrayLen];
+    ShaderModulePtr
+        mSoftwareBvhInstances_comp_shaders[InternalShader::SoftwareBvhInstances_comp::kArrayLen];
+    ShaderModulePtr
+        mSoftwareBvhLeaves_comp_shaders[InternalShader::SoftwareBvhLeaves_comp::kArrayLen];
+    ShaderModulePtr
+        mSoftwareBvhLevel_comp_shaders[InternalShader::SoftwareBvhLevel_comp::kArrayLen];
 };
 }  // namespace vk
 }  // namespace rx

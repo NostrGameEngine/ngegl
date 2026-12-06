@@ -144,6 +144,7 @@ class DisplayMtl : public DisplayImpl, public ThreadSafeDisplayMtl
     // Check whether either of the specified iOS or Mac GPU family is supported
     bool supportsEitherGPUFamily(uint8_t iOSFamily, uint8_t macFamily) const;
     bool supportsMetalGLES31() const;
+    bool supportsNativeNGERayQuery() const;
     bool supportsAppleGPUFamily(uint8_t iOSFamily) const;
     bool supportsMacGPUFamily(uint8_t macFamily) const;
     bool supportsDepth24Stencil8PixelFormat() const;
@@ -227,6 +228,7 @@ class DisplayMtl : public DisplayImpl, public ThreadSafeDisplayMtl
     mutable bool mCapsInitialized;
     mutable gl::TextureCapsMap mNativeTextureCaps;
     mutable gl::Extensions mNativeExtensions;
+    mutable bool mNativeNGERayQuery = false;
     mutable gl::Caps mNativeCaps;
     mutable gl::Limitations mNativeLimitations;
     mutable ShPixelLocalStorageOptions mNativePLSOptions;

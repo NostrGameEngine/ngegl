@@ -2346,7 +2346,8 @@ angle::Result TextureVk::setTextureView(const gl::Context *context,
     {
         ANGLE_VK_CHECK(contextVk,
                        mState.getType() == gl::TextureType::_2D &&
-                           source->getType() == gl::TextureType::_2D &&
+                           (source->getType() == gl::TextureType::_2D ||
+                            source->getType() == gl::TextureType::_2DArray) &&
                            contextVk->getRenderer()->hasImageFormatFeatureBits(
                                viewFormatID, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT),
                        VK_ERROR_FORMAT_NOT_SUPPORTED);

@@ -1073,16 +1073,24 @@ void DisplayMtl::ensureCapsInitialized() const
     }
 }
 
+bool DisplayMtl::supportsNativeNGERayQuery() const
+{
+    ensureCapsInitialized();
+    return mNativeNGERayQuery;
+}
+
 void DisplayMtl::initializeExtensions() const
 {
     // Reset
     mNativeExtensions = gl::Extensions();
+    mNativeNGERayQuery = false;
     if (@available(macOS 12.0, iOS 16.0, *))
     {
-        mNativeExtensions.rayQueryNGE = angle::GetBoolEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY") &&
+        mNativeNGERayQuery = angle::GetBoolEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY") &&
             mMetalDevice.get().supportsRaytracing && mMetalDevice.get().supportsRaytracingFromRender &&
             mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
     }
+    mNativeExtensions.rayQueryNGE = mNativeNGERayQuery;
 
 
     // Enable this for simple buffer readback testing, but some functionality is missing.

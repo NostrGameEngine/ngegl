@@ -1514,6 +1514,13 @@ void UtilsVk::destroy(ContextVk *contextVk)
         mImageCopyWithSamplerDescriptorPools[samplerDesc].destroy(device);
     }
 
+    mSoftwareBvhLevel.program.destroy(renderer);
+    mSoftwareBvhLevel.pipelines.destroy(contextVk);
+    mSoftwareBvhLeaves.program.destroy(renderer);
+    mSoftwareBvhLeaves.pipelines.destroy(contextVk);
+    mSoftwareBvhInstances.program.destroy(renderer);
+    mSoftwareBvhInstances.pipelines.destroy(contextVk);
+
     for (ComputeShaderProgramAndPipelines &programAndPipelines : mConvertIndex)
     {
         programAndPipelines.program.destroy(renderer);
@@ -1664,6 +1671,43 @@ angle::Result UtilsVk::ensureResourcesInitialized(ContextVk *contextVk,
                                                                     &mPipelineLayouts[function]));
 
     return angle::Result::Continue;
+}
+
+angle::Result UtilsVk::ensureSoftwareBvhInstancesResourcesInitialized(ContextVk *contextVk)
+{
+    if (mPipelineLayouts[Function::SoftwareBvhInstances])
+    {
+        return angle::Result::Continue;
+    }
+    VkDescriptorPoolSize setSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+                                       {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+                                       {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
+    return ensureResourcesInitialized(contextVk, Function::SoftwareBvhInstances, setSizes,
+                                      ArraySize(setSizes), sizeof(SoftwareBvhInstancesShaderParams));
+}
+
+angle::Result UtilsVk::ensureSoftwareBvhLeavesResourcesInitialized(ContextVk *contextVk)
+{
+    if (mPipelineLayouts[Function::SoftwareBvhLeaves])
+    {
+        return angle::Result::Continue;
+    }
+    VkDescriptorPoolSize setSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+                                       {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
+                                       {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
+    return ensureResourcesInitialized(contextVk, Function::SoftwareBvhLeaves, setSizes,
+                                      ArraySize(setSizes), sizeof(SoftwareBvhLeavesShaderParams));
+}
+
+angle::Result UtilsVk::ensureSoftwareBvhLevelResourcesInitialized(ContextVk *contextVk)
+{
+    if (mPipelineLayouts[Function::SoftwareBvhLevel])
+    {
+        return angle::Result::Continue;
+    }
+    VkDescriptorPoolSize setSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1}};
+    return ensureResourcesInitialized(contextVk, Function::SoftwareBvhLevel, setSizes,
+                                      ArraySize(setSizes), sizeof(SoftwareBvhLevelShaderParams));
 }
 
 angle::Result UtilsVk::ensureConvertIndexResourcesInitialized(ContextVk *contextVk)
@@ -2133,6 +2177,240 @@ angle::Result UtilsVk::setupGraphicsProgram(ContextVk *contextVk,
     return setupGraphicsProgramWithLayout(
         contextVk, *mPipelineLayouts[function], vsShader, fsShader, programAndPipelines,
         pipelineDesc, descriptorSet, pushConstants, pushConstantsSize, commandBuffer);
+}
+
+angle::Result UtilsVk::buildSoftwareBvhInstances(ContextVk *contextVk,
+                                                   vk::BufferHelper *bottomNodes,
+                                                   vk::BufferHelper *instances,
+                                                   vk::BufferHelper *world,
+                                                   uint32_t bottomNodeCount,
+                                                   uint32_t instanceCount,
+                                                   uint32_t leafCount)
+{
+    ANGLE_VK_CHECK(contextVk, bottomNodes && instances && world && world != bottomNodes &&
+                                  world != instances && bottomNodeCount && instanceCount &&
+                                  leafCount && (leafCount & (leafCount - 1)) == 0 &&
+                                  leafCount <= (uint32_t{1} << 30) && instanceCount <= leafCount,
+                   VK_ERROR_INITIALIZATION_FAILED);
+    const uint64_t nodeCount = uint64_t(leafCount) * 2 - 1;
+    const uint64_t recordOffsetWords = nodeCount * 2;
+    const uint64_t worldWords = recordOffsetWords + uint64_t(instanceCount) * 9;
+    const uint64_t bottomBytes = uint64_t(bottomNodeCount) * 32;
+    const uint64_t instanceBytes = uint64_t(instanceCount) * 96;
+    const uint64_t worldBytes = worldWords * 16;
+    const auto &limits = contextVk->getRenderer()->getPhysicalDeviceProperties().limits;
+    ANGLE_VK_CHECK(contextVk, worldWords <= UINT32_MAX && bottomBytes <= bottomNodes->getSize() &&
+                                  instanceBytes <= instances->getSize() && worldBytes <= world->getSize() &&
+                                  bottomBytes <= limits.maxStorageBufferRange &&
+                                  instanceBytes <= limits.maxStorageBufferRange &&
+                                  worldBytes <= limits.maxStorageBufferRange &&
+                                  limits.maxComputeWorkGroupSize[0] >= 64 &&
+                                  limits.maxComputeWorkGroupInvocations >= 64 &&
+                                  limits.maxComputeWorkGroupCount[0] > 0,
+                   VK_ERROR_INITIALIZATION_FAILED);
+    ANGLE_TRY(ensureSoftwareBvhInstancesResourcesInitialized(contextVk));
+    vk::ShaderModulePtr shader;
+    ANGLE_TRY(contextVk->getShaderLibrary().getSoftwareBvhInstances_comp(contextVk, 0, &shader));
+    const uint64_t capacity = uint64_t(limits.maxComputeWorkGroupCount[0]) * 64;
+    for (uint32_t first = 0; first < leafCount;)
+    {
+        uint32_t count = static_cast<uint32_t>(std::min(uint64_t(leafCount - first), capacity));
+        vk::CommandResources resources;
+        resources.onBufferComputeShaderRead(bottomNodes);
+        if (instances != bottomNodes) resources.onBufferComputeShaderRead(instances);
+        resources.onBufferComputeShaderWrite(world);
+        vk::OutsideRenderPassCommandBufferHelper *commands;
+        ANGLE_TRY(contextVk->getOutsideRenderPassCommandBufferHelper(resources, &commands));
+        VkDescriptorSet descriptorSet;
+        ANGLE_TRY(allocateDescriptorSet(contextVk, commands, Function::SoftwareBvhInstances,
+                                        &descriptorSet));
+        std::array<VkDescriptorBufferInfo, 3> buffers = {{
+            {bottomNodes->getBuffer().getHandle(), bottomNodes->getOffset(), bottomBytes},
+            {instances->getBuffer().getHandle(), instances->getOffset(), instanceBytes},
+            {world->getBuffer().getHandle(), world->getOffset(), worldBytes},
+        }};
+        VkWriteDescriptorSet write = {};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = descriptorSet;
+        write.dstBinding = 0;
+        write.descriptorCount = static_cast<uint32_t>(buffers.size());
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        write.pBufferInfo = buffers.data();
+        VK_CALL(vkUpdateDescriptorSets, contextVk->getDevice(), 1, &write, 0, nullptr);
+        SoftwareBvhInstancesShaderParams params = {leafCount, instanceCount, bottomNodeCount,
+                                                   static_cast<uint32_t>(recordOffsetWords),
+                                                   first, {0, 0, 0}};
+        ANGLE_TRY(setupComputeProgram(contextVk, Function::SoftwareBvhInstances, shader,
+                                      &mSoftwareBvhInstances, descriptorSet, &params,
+                                      sizeof(params), commands));
+        commands->getCommandBuffer().dispatch((count + 63) / 64, 1, 1);
+        first += count;
+    }
+    return buildSoftwareBvhLevels(contextVk, world, 0, leafCount);
+}
+
+angle::Result UtilsVk::buildSoftwareBvhGeometry(ContextVk *contextVk,
+                                                 vk::BufferHelper *tree,
+                                                 vk::BufferHelper *geometry,
+                                                 vk::BufferHelper *indices,
+                                                 const SoftwareBvhGeometry &params)
+{
+    ANGLE_VK_CHECK(contextVk, tree && geometry && tree != geometry &&
+                                  (!indices || tree != indices),
+                   VK_ERROR_INITIALIZATION_FAILED);
+    if (params.leafCount == 0 && params.primitiveCount == 0)
+    {
+        return angle::Result::Continue;
+    }
+    ANGLE_VK_CHECK(contextVk,
+                   params.leafCount && (params.leafCount & (params.leafCount - 1)) == 0 &&
+                       params.leafCount <= (uint32_t{1} << 30) &&
+                       params.primitiveCount <= params.leafCount && params.geometryType <= 1 &&
+                       params.geometryOpaque <= 1 && params.indexType <= 2 &&
+                       (params.geometryType == 0 || params.indexType == 0) &&
+                       (params.indexType == 0 || indices),
+                   VK_ERROR_INITIALIZATION_FAILED);
+    const bool triangles = params.geometryType == 0;
+    ANGLE_VK_CHECK(contextVk,
+                   params.geometryStrideWords >= (triangles ? 3u : 6u) &&
+                       (!triangles || params.primitiveCount == 0 || params.vertexCount > 0) &&
+                       (!triangles || params.indexType != 0 ||
+                        uint64_t(params.primitiveCount) * 3 <= params.vertexCount) &&
+                       (params.indexType == 0 ||
+                        (params.indexOffsetBytes % (params.indexType == 1 ? 2 : 4)) == 0),
+                   VK_ERROR_INITIALIZATION_FAILED);
+    const uint64_t elementCount = triangles ? params.vertexCount : params.primitiveCount;
+    const uint64_t endWords = elementCount ? uint64_t(params.geometryOffsetWords) +
+        (elementCount - 1) * params.geometryStrideWords + (triangles ? 3 : 6) : 1;
+    const uint64_t rawIndexBytes = params.indexType == 0 ? 0 :
+        uint64_t(params.indexOffsetBytes) + uint64_t(params.primitiveCount) * 3 *
+        (params.indexType == 1 ? 2 : 4);
+    const uint64_t indexBytes = params.indexType == 0 ? 4 :
+        std::max(uint64_t{4}, (rawIndexBytes + 3) & ~uint64_t{3});
+    const uint64_t endNode = uint64_t(params.nodeBase) + uint64_t(params.leafCount) * 2 - 1;
+    const uint64_t treeBytes = endNode * 32;
+    const auto &limits = contextVk->getRenderer()->getPhysicalDeviceProperties().limits;
+    vk::BufferHelper *indexBuffer = indices ? indices : geometry;
+    ANGLE_VK_CHECK(contextVk,
+                   endWords <= uint64_t{UINT32_MAX} + 1 && endWords * 4 <= geometry->getSize() &&
+                       rawIndexBytes <= UINT32_MAX && indexBytes <= indexBuffer->getSize() &&
+                       endNode <= uint64_t{UINT32_MAX} + 1 && treeBytes <= tree->getSize() &&
+                       treeBytes <= limits.maxStorageBufferRange &&
+                       endWords * 4 <= limits.maxStorageBufferRange &&
+                       indexBytes <= limits.maxStorageBufferRange &&
+                       limits.maxComputeWorkGroupSize[0] >= 64 &&
+                       limits.maxComputeWorkGroupInvocations >= 64 &&
+                       limits.maxComputeWorkGroupCount[0] > 0,
+                   VK_ERROR_INITIALIZATION_FAILED);
+    ANGLE_TRY(ensureSoftwareBvhLeavesResourcesInitialized(contextVk));
+    vk::ShaderModulePtr shader;
+    ANGLE_TRY(contextVk->getShaderLibrary().getSoftwareBvhLeaves_comp(contextVk, 0, &shader));
+    const uint64_t capacity = uint64_t(limits.maxComputeWorkGroupCount[0]) * 64;
+    for (uint32_t first = 0; first < params.leafCount;)
+    {
+        uint32_t count = static_cast<uint32_t>(std::min(uint64_t(params.leafCount - first), capacity));
+        vk::CommandResources resources;
+        resources.onBufferComputeShaderWrite(tree);
+        resources.onBufferComputeShaderRead(geometry);
+        if (indexBuffer != geometry)
+        {
+            resources.onBufferComputeShaderRead(indexBuffer);
+        }
+        vk::OutsideRenderPassCommandBufferHelper *commands;
+        ANGLE_TRY(contextVk->getOutsideRenderPassCommandBufferHelper(resources, &commands));
+        VkDescriptorSet descriptorSet;
+        ANGLE_TRY(allocateDescriptorSet(contextVk, commands, Function::SoftwareBvhLeaves,
+                                        &descriptorSet));
+        std::array<VkDescriptorBufferInfo, 3> buffers = {{
+            {tree->getBuffer().getHandle(), tree->getOffset(), treeBytes},
+            {geometry->getBuffer().getHandle(), geometry->getOffset(), endWords * 4},
+            {indexBuffer->getBuffer().getHandle(), indexBuffer->getOffset(), indexBytes},
+        }};
+        VkWriteDescriptorSet write = {};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = descriptorSet;
+        write.dstBinding = 0;
+        write.descriptorCount = static_cast<uint32_t>(buffers.size());
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        write.pBufferInfo = buffers.data();
+        VK_CALL(vkUpdateDescriptorSets, contextVk->getDevice(), 1, &write, 0, nullptr);
+        SoftwareBvhLeavesShaderParams shaderParams = {
+            params.nodeBase, params.leafCount, params.primitiveCount, params.geometryType,
+            params.geometryOpaque, params.geometryOffsetWords, params.geometryStrideWords,
+            params.vertexCount, params.indexOffsetBytes, params.indexType, first, 0};
+        ANGLE_TRY(setupComputeProgram(contextVk, Function::SoftwareBvhLeaves, shader,
+                                      &mSoftwareBvhLeaves, descriptorSet, &shaderParams,
+                                      sizeof(shaderParams), commands));
+        commands->getCommandBuffer().dispatch((count + 63) / 64, 1, 1);
+        first += count;
+    }
+    return buildSoftwareBvhLevels(contextVk, tree, params.nodeBase, params.leafCount);
+}
+
+angle::Result UtilsVk::buildSoftwareBvhLevels(ContextVk *contextVk,
+                                              vk::BufferHelper *tree,
+                                              uint32_t nodeBase,
+                                              uint32_t leafCount)
+{
+    // The shader indexes nodes using uint arithmetic and traversal uses signed
+    // node indices. Bound all offsets and storage before recording commands.
+    ANGLE_VK_CHECK(contextVk, tree != nullptr, VK_ERROR_INITIALIZATION_FAILED);
+    if (leafCount == 0)
+    {
+        return angle::Result::Continue;
+    }
+    ANGLE_VK_CHECK(contextVk,
+                   (leafCount & (leafCount - 1)) == 0 && leafCount <= (uint32_t{1} << 30),
+                   VK_ERROR_INITIALIZATION_FAILED);
+    const uint64_t endNode = uint64_t(nodeBase) + uint64_t(leafCount) * 2 - 1;
+    const uint64_t bytes   = endNode * 32;
+    const auto &limits     = contextVk->getRenderer()->getPhysicalDeviceProperties().limits;
+    ANGLE_VK_CHECK(
+        contextVk,
+        endNode <= uint64_t{UINT32_MAX} + 1 && bytes <= tree->getSize() &&
+            bytes <= limits.maxStorageBufferRange && limits.maxComputeWorkGroupSize[0] >= 64 &&
+            limits.maxComputeWorkGroupInvocations >= 64 && limits.maxComputeWorkGroupCount[0] > 0,
+        VK_ERROR_INITIALIZATION_FAILED);
+    if (leafCount == 1)
+    {
+        return angle::Result::Continue;
+    }
+    ANGLE_TRY(ensureSoftwareBvhLevelResourcesInitialized(contextVk));
+    vk::ShaderModulePtr shader;
+    ANGLE_TRY(contextVk->getShaderLibrary().getSoftwareBvhLevel_comp(contextVk, 0, &shader));
+    const uint64_t dispatchCapacity = uint64_t(limits.maxComputeWorkGroupCount[0]) * 64;
+    for (uint32_t nodes = leafCount / 2; nodes != 0; nodes /= 2)
+    {
+        for (uint32_t first = 0; first < nodes;)
+        {
+            uint32_t count =
+                static_cast<uint32_t>(std::min(uint64_t(nodes - first), dispatchCapacity));
+            vk::CommandResources resources;
+            resources.onBufferComputeShaderWrite(tree);
+            vk::OutsideRenderPassCommandBufferHelper *commands;
+            ANGLE_TRY(contextVk->getOutsideRenderPassCommandBufferHelper(resources, &commands));
+            VkDescriptorSet descriptorSet;
+            ANGLE_TRY(allocateDescriptorSet(contextVk, commands, Function::SoftwareBvhLevel,
+                                            &descriptorSet));
+            VkDescriptorBufferInfo buffer = {tree->getBuffer().getHandle(), tree->getOffset(),
+                                             bytes};
+            VkWriteDescriptorSet write    = {};
+            write.sType                   = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet                  = descriptorSet;
+            write.dstBinding              = 0;
+            write.descriptorCount         = 1;
+            write.descriptorType          = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            write.pBufferInfo             = &buffer;
+            VK_CALL(vkUpdateDescriptorSets, contextVk->getDevice(), 1, &write, 0, nullptr);
+            SoftwareBvhLevelShaderParams params = {nodeBase, nodes - 1, nodes, first};
+            ANGLE_TRY(setupComputeProgram(contextVk, Function::SoftwareBvhLevel, shader,
+                                          &mSoftwareBvhLevel, descriptorSet, &params,
+                                          sizeof(params), commands));
+            commands->getCommandBuffer().dispatch((count + 63) / 64, 1, 1);
+            first += count;
+        }
+    }
+    return angle::Result::Continue;
 }
 
 angle::Result UtilsVk::convertIndexBuffer(ContextVk *contextVk,

@@ -1,0 +1,33 @@
+// Copyright 2026 The ANGLE Project Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+//
+// Build one level of a software BVH from its two child levels.
+#version 450 core
+layout(local_size_x = 64) in;
+struct Node { vec4 lo; vec4 hi; };
+layout(set = 0, binding = 0, std430) buffer Bounds { Node nodes[]; } tree;
+layout(push_constant) uniform PushConstants
+{
+    uint nodeBase;
+    uint firstNode;
+    uint nodeCount;
+    uint baseInvocation;
+} params;
+void main()
+{
+    uint index = params.baseInvocation + gl_GlobalInvocationID.x;
+    if (index >= params.nodeCount) return;
+    uint node = params.firstNode + index;
+    uint left = 2u * node + 1u;
+    uint right = left + 1u;
+    vec4 leftLo = tree.nodes[params.nodeBase + left].lo;
+    vec4 rightLo = tree.nodes[params.nodeBase + right].lo;
+    // Negative leaf tags signal a failed build. Preserve the status through
+    // every level while keeping normal geometry tags local to the leaves.
+    float status = min(0.0, min(leftLo.w, rightLo.w));
+    tree.nodes[params.nodeBase + node].lo = vec4(min(leftLo.xyz, rightLo.xyz), status);
+    tree.nodes[params.nodeBase + node].hi =
+        vec4(max(tree.nodes[params.nodeBase + left].hi.xyz,
+                 tree.nodes[params.nodeBase + right].hi.xyz), 0.0);
+}

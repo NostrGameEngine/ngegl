@@ -20,13 +20,15 @@
   "src/libANGLE/renderer/metal/shaders/gen_mipmap.metal":
     "fab35deec42fd89ae7a11d2f87b6e0b4",
   "src/libANGLE/renderer/metal/shaders/gen_mtl_internal_shaders.py":
-    "368cb14cf2005e682edc4d4afce8d7b9",
+    "4e57429627693b959fef2e8982aca689",
   "src/libANGLE/renderer/metal/shaders/mtl_internal_shaders_autogen.metal":
-    "0b9c23d53bdc8739f660e492907bc494",
+    "7b7204631c28cab468618f5ffd071f52",
   "src/libANGLE/renderer/metal/shaders/mtl_internal_shaders_src_autogen.h":
-    "9c768791b9d0a599e86e48c25663f62c",
+    "6ae33a32075e4ff476ce5c6a45c61642",
   "src/libANGLE/renderer/metal/shaders/rewrite_indices.metal":
     "94585ecc47d4baff8acb23e52fc85055",
+  "src/libANGLE/renderer/metal/shaders/software_bvh.metal":
+    "97a9f742bd1ff6f5e229b8ff247b8ec8",
   "src/libANGLE/renderer/metal/shaders/visibility.metal":
     "b82aa740cf4b0aed606aacef1024beea"
 }

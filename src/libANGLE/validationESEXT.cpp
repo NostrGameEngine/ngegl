@@ -1281,6 +1281,14 @@ bool ValidateTextureViewParameters(const Context *context,
             ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, "Invalid texture view target");
             return false;
     }
+    // A target in the compatibility table is only legal when the current
+    // context supports that texture type (for example cube-map arrays may
+    // require EXT/OES_texture_cube_map_array on GLES 3.1).
+    if (!ValidTextureTarget(context, targetType))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, "Texture view target is unavailable");
+        return false;
+    }
     if (!AreTextureViewTargetsCompatible(ToGLenum(source->getType()), target))
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "Incompatible texture view target");

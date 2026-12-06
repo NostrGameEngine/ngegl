@@ -1,0 +1,80 @@
+// Copyright 2026 The ANGLE Project Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+//
+// Construct software BVH leaves from triangle vertices/indices or AABBs.
+#version 450 core
+layout(local_size_x = 64) in;
+struct Node { vec4 lo; vec4 hi; };
+layout(set = 0, binding = 0, std430) buffer Bounds { Node nodes[]; } tree;
+layout(set = 0, binding = 1, std430) readonly buffer Geometry { uint words[]; } geometry;
+layout(set = 0, binding = 2, std430) readonly buffer Indices { uint words[]; } indices;
+layout(push_constant) uniform PushConstants
+{
+    uint nodeBase;
+    uint leafCount;
+    uint primitiveCount;
+    uint geometryType; // 0 triangles, 1 AABBs
+    uint geometryOpaque;
+    uint geometryOffsetWords;
+    uint geometryStrideWords;
+    uint vertexCount;
+    uint indexOffsetBytes;
+    uint indexType; // 0 non-indexed, 1 uint16, 2 uint32
+    uint baseInvocation;
+    uint padding;
+} params;
+uint vertexIndex(uint element)
+{
+    if (params.indexType == 0u) return element;
+    uint byteOffset = params.indexOffsetBytes + element * (params.indexType == 1u ? 2u : 4u);
+    uint word = indices.words[byteOffset >> 2u];
+    return params.indexType == 1u ? (word >> ((byteOffset & 2u) * 8u)) & 0xffffu : word;
+}
+vec3 vertex(uint index)
+{
+    uint offset = params.geometryOffsetWords + index * params.geometryStrideWords;
+    return uintBitsToFloat(uvec3(geometry.words[offset], geometry.words[offset + 1u],
+                                 geometry.words[offset + 2u]));
+}
+void main()
+{
+    uint i = params.baseInvocation + gl_GlobalInvocationID.x;
+    if (i >= params.leafCount) return;
+    float maxFloat = uintBitsToFloat(0x7f7fffffu);
+    vec3 lo = vec3(maxFloat), hi = -lo;
+    float tag = 0.0;
+    if (i < params.primitiveCount)
+    {
+        if (params.geometryType == 1u)
+        {
+            uint offset = params.geometryOffsetWords + i * params.geometryStrideWords;
+            lo = uintBitsToFloat(uvec3(geometry.words[offset], geometry.words[offset + 1u],
+                                       geometry.words[offset + 2u]));
+            hi = uintBitsToFloat(uvec3(geometry.words[offset + 3u], geometry.words[offset + 4u],
+                                       geometry.words[offset + 5u]));
+            tag = params.geometryOpaque != 0u ? 3.0 : 1.0;
+        }
+        else
+        {
+            uvec3 v = uvec3(vertexIndex(3u * i), vertexIndex(3u * i + 1u),
+                            vertexIndex(3u * i + 2u));
+            if (all(lessThan(v, uvec3(params.vertexCount))))
+            {
+                vec3 a = vertex(v.x), b = vertex(v.y), c = vertex(v.z);
+                lo = min(a, min(b, c));
+                hi = max(a, max(b, c));
+                tag = params.geometryOpaque != 0u ? 2.0 : 0.0;
+            }
+            else
+            {
+                // The eventual build path must detect this status and must not
+                // publish a structure from invalid GPU-resident indices.
+                tag = -1.0;
+            }
+        }
+    }
+    uint destination = params.nodeBase + params.leafCount - 1u + i;
+    tree.nodes[destination].lo = vec4(lo, tag);
+    tree.nodes[destination].hi = vec4(hi, 0.0);
+}

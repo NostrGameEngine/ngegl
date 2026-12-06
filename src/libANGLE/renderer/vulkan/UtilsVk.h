@@ -233,6 +233,45 @@ class UtilsVk : angle::NonCopyable
     static constexpr uint32_t kGenerateMipmapMaxLevels = 6;
     static uint32_t GetGenerateMipmapMaxLevels(ContextVk *contextVk);
 
+    // Builds TLAS instance leaves/records from packed BLAS roots, then levels.
+    // Instances use six vec4-sized words and records use nine words.
+    angle::Result buildSoftwareBvhInstances(ContextVk *contextVk,
+                                            vk::BufferHelper *bottomNodes,
+                                            vk::BufferHelper *instances,
+                                            vk::BufferHelper *world,
+                                            uint32_t bottomNodeCount,
+                                            uint32_t instanceCount,
+                                            uint32_t leafCount);
+
+    struct SoftwareBvhGeometry
+    {
+        uint32_t nodeBase = 0;
+        uint32_t leafCount = 0;
+        uint32_t primitiveCount = 0;
+        uint32_t geometryType = 0;  // 0 triangles, 1 AABBs
+        uint32_t geometryOpaque = 0;
+        uint32_t geometryOffsetWords = 0;
+        uint32_t geometryStrideWords = 0;
+        uint32_t vertexCount = 0;
+        uint32_t indexOffsetBytes = 0;
+        uint32_t indexType = 0;  // 0 non-indexed, 1 uint16, 2 uint32
+    };
+
+    // Builds leaves and parent levels. Invalid GPU indices are marked in a
+    // leaf; the caller must inspect and propagate this status before use.
+    angle::Result buildSoftwareBvhGeometry(ContextVk *contextVk,
+                                           vk::BufferHelper *tree,
+                                           vk::BufferHelper *geometry,
+                                           vk::BufferHelper *indices,
+                                           const SoftwareBvhGeometry &params);
+
+    // Reduce a GPU-resident balanced software BVH bottom-up. Leaves must
+    // already be written; each pass is synchronized through ANGLE resources.
+    angle::Result buildSoftwareBvhLevels(ContextVk *contextVk,
+                                         vk::BufferHelper *tree,
+                                         uint32_t nodeBase,
+                                         uint32_t leafCount);
+
     angle::Result convertIndexBuffer(ContextVk *contextVk,
                                      vk::BufferHelper *dst,
                                      vk::BufferHelper *src,
@@ -370,6 +409,40 @@ class UtilsVk : angle::NonCopyable
 
   private:
     ANGLE_ENABLE_STRUCT_PADDING_WARNINGS
+
+    struct SoftwareBvhInstancesShaderParams
+    {
+        uint32_t leafCount;
+        uint32_t instanceCount;
+        uint32_t bottomNodeCount;
+        uint32_t recordOffsetWords;
+        uint32_t baseInvocation;
+        uint32_t padding[3];
+    };
+
+    struct SoftwareBvhLeavesShaderParams
+    {
+        uint32_t nodeBase;
+        uint32_t leafCount;
+        uint32_t primitiveCount;
+        uint32_t geometryType;
+        uint32_t geometryOpaque;
+        uint32_t geometryOffsetWords;
+        uint32_t geometryStrideWords;
+        uint32_t vertexCount;
+        uint32_t indexOffsetBytes;
+        uint32_t indexType;
+        uint32_t baseInvocation;
+        uint32_t padding;
+    };
+
+    struct SoftwareBvhLevelShaderParams
+    {
+        uint32_t nodeBase;
+        uint32_t firstNode;
+        uint32_t nodeCount;
+        uint32_t baseInvocation;
+    };
 
     struct ConvertIndexShaderParams
     {
@@ -558,6 +631,9 @@ class UtilsVk : angle::NonCopyable
         // Functions implemented in compute
         ComputeStartIndex,  // Special value to separate draw and dispatch functions.
         ConvertIndexBuffer = ComputeStartIndex,
+        SoftwareBvhLevel,
+        SoftwareBvhLeaves,
+        SoftwareBvhInstances,
         ConvertVertexBuffer,
         ClearTexture,
         BlitResolveStencilNoExport,
@@ -630,6 +706,9 @@ class UtilsVk : angle::NonCopyable
 
     // Initializers corresponding to functions, calling into ensureResourcesInitialized with the
     // appropriate parameters.
+    angle::Result ensureSoftwareBvhLevelResourcesInitialized(ContextVk *contextVk);
+    angle::Result ensureSoftwareBvhLeavesResourcesInitialized(ContextVk *contextVk);
+    angle::Result ensureSoftwareBvhInstancesResourcesInitialized(ContextVk *contextVk);
     angle::Result ensureConvertIndexResourcesInitialized(ContextVk *contextVk);
     angle::Result ensureConvertIndexIndirectResourcesInitialized(ContextVk *contextVk);
     angle::Result ensureConvertIndexIndirectLineLoopResourcesInitialized(ContextVk *contextVk);
@@ -717,6 +796,9 @@ class UtilsVk : angle::NonCopyable
     std::unordered_map<vk::SamplerDesc, vk::DynamicDescriptorPool>
         mImageCopyWithSamplerDescriptorPools;
 
+    ComputeShaderProgramAndPipelines mSoftwareBvhLevel;
+    ComputeShaderProgramAndPipelines mSoftwareBvhLeaves;
+    ComputeShaderProgramAndPipelines mSoftwareBvhInstances;
     std::array<ComputeShaderProgramAndPipelines, vk::InternalShader::ConvertIndex_comp::kArrayLen>
         mConvertIndex;
     std::array<ComputeShaderProgramAndPipelines,

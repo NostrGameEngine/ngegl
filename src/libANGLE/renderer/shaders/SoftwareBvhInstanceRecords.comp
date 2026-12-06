@@ -1,0 +1,80 @@
+#version 310 es
+// Copyright 2026 The ANGLE Project Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+//
+// GPU construction of software TLAS instance records. This kernel is not yet
+// connected to a backend; a production caller must check and propagate the
+// per-record status and keep its buffers alive for queued traversal.
+precision highp float;
+precision highp int;
+layout(local_size_x=64) in;
+
+struct InputInstance
+{
+    vec4 row0;
+    vec4 row1;
+    vec4 row2;
+    uvec4 metadata; // mask, custom index, instance flags, BLAS node base
+    uvec4 blas0;    // leaf base, primitive count, vertex offset and stride in words
+    uvec4 blas1;    // index byte offset, index type, reserved, reserved
+};
+layout(std430, binding=5) readonly buffer InputInstances { InputInstance records[]; } inputData;
+layout(std430, binding=4) buffer WorldWords { uvec4 words[]; } world;
+uniform highp uint instanceCount;
+uniform highp uint baseInvocation;
+uniform highp uint recordOffsetWords;
+
+void main()
+{
+    uint index = baseInvocation + gl_GlobalInvocationID.x;
+    if (index >= instanceCount) return;
+    InputInstance instance = inputData.records[index];
+    // Normalize each row independently, so large, small and nonuniform scales
+    // do not by themselves overflow or underflow the determinant. This is not
+    // a complete treatment of ill-conditioned or nearly singular matrices.
+    vec3 a = abs(instance.row0.xyz), b = abs(instance.row1.xyz), c = abs(instance.row2.xyz);
+    vec3 scale = vec3(max(a.x, max(a.y, a.z)), max(b.x, max(b.y, b.z)),
+                      max(c.x, max(c.y, c.z)));
+    bool invalidScale = any(equal(scale, vec3(0.0))) || any(isnan(scale)) || any(isinf(scale));
+    vec3 row0 = invalidScale ? vec3(0.0) : instance.row0.xyz / scale.x;
+    vec3 row1 = invalidScale ? vec3(0.0) : instance.row1.xyz / scale.y;
+    vec3 row2 = invalidScale ? vec3(0.0) : instance.row2.xyz / scale.z;
+    mat3 normalized = mat3(vec3(row0.x, row1.x, row2.x),
+                           vec3(row0.y, row1.y, row2.y),
+                           vec3(row0.z, row1.z, row2.z));
+    float det = determinant(normalized);
+    bool invalidDeterminant = invalidScale || det == 0.0 || isnan(det) || isinf(det);
+    mat3 inverseLinear = mat3(0.0);
+    if (!invalidDeterminant)
+    {
+        mat3 inverseNormalized = inverse(normalized);
+        inverseLinear = mat3(inverseNormalized[0] / scale.x, inverseNormalized[1] / scale.y,
+                             inverseNormalized[2] / scale.z);
+    }
+    vec3 inverseTranslation = -inverseLinear * vec3(instance.row0.w, instance.row1.w,
+                                                     instance.row2.w);
+    vec4 inverse0 = vec4(inverseLinear[0].x, inverseLinear[1].x, inverseLinear[2].x,
+                         inverseTranslation.x);
+    vec4 inverse1 = vec4(inverseLinear[0].y, inverseLinear[1].y, inverseLinear[2].y,
+                         inverseTranslation.y);
+    vec4 inverse2 = vec4(inverseLinear[0].z, inverseLinear[1].z, inverseLinear[2].z,
+                         inverseTranslation.z);
+    bool failed = invalidDeterminant ||
+                  any(isnan(inverse0)) || any(isinf(inverse0)) ||
+                  any(isnan(inverse1)) || any(isinf(inverse1)) ||
+                  any(isnan(inverse2)) || any(isinf(inverse2));
+    // Status is stored in the reserved third component of blas1. No production
+    // path may advertise support without propagating failures to the caller.
+    instance.blas1.z = failed ? 1u : 0u;
+    uint offset = recordOffsetWords + 9u * index;
+    world.words[offset] = floatBitsToUint(instance.row0);
+    world.words[offset + 1u] = floatBitsToUint(instance.row1);
+    world.words[offset + 2u] = floatBitsToUint(instance.row2);
+    world.words[offset + 3u] = floatBitsToUint(inverse0);
+    world.words[offset + 4u] = floatBitsToUint(inverse1);
+    world.words[offset + 5u] = floatBitsToUint(inverse2);
+    world.words[offset + 6u] = instance.metadata;
+    world.words[offset + 7u] = instance.blas0;
+    world.words[offset + 8u] = instance.blas1;
+}

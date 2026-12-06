@@ -17,6 +17,11 @@ namespace rx
 namespace software_bvh
 {
 // std430: two vec4 values. Leaves are stored after all internal nodes.
+// For leaves, minimum[3] is an exact float tag: 0.0 nonopaque triangle,
+// 1.0 nonopaque AABB, 2.0 opaque triangle or 3.0 opaque AABB.
+// Negative leaf tags signal build errors. Internal minimum[3] propagates the
+// most negative child status; zero means no descendant reported an error.
+// Maximum[3] is reserved. The root must be checked before publishing a build.
 struct alignas(16) BoundsNode
 {
     float minimum[4];

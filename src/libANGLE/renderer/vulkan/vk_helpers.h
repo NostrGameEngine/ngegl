@@ -4211,6 +4211,13 @@ class CommandResources : angle::NonCopyable
                       PipelineStage::AccelerationStructureBuild, buffer);
     }
 
+    // Register reads before acquiring a command buffer so ANGLE can split
+    // command buffers and emit dependencies for preceding writes.
+    void onBufferReadAccess(VkAccessFlags access, PipelineStage stage, BufferHelper *buffer)
+    {
+        onBufferRead(access, stage, buffer);
+    }
+
     void onBufferTransferRead(BufferHelper *buffer)
     {
         onBufferRead(VK_ACCESS_TRANSFER_READ_BIT, PipelineStage::Transfer, buffer);

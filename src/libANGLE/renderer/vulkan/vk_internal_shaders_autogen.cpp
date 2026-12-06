@@ -158,6 +158,9 @@ namespace
 #include "libANGLE/renderer/vulkan/shaders/gen/ImageCopy.frag.0000002A.inc"
 #include "libANGLE/renderer/vulkan/shaders/gen/ImageCopyFloat.frag.00000000.inc"
 #include "libANGLE/renderer/vulkan/shaders/gen/ImageCopyFloat.frag.00000001.inc"
+#include "libANGLE/renderer/vulkan/shaders/gen/SoftwareBvhInstances.comp.00000000.inc"
+#include "libANGLE/renderer/vulkan/shaders/gen/SoftwareBvhLeaves.comp.00000000.inc"
+#include "libANGLE/renderer/vulkan/shaders/gen/SoftwareBvhLevel.comp.00000000.inc"
 
 // This is compressed SPIR-V binary blob and size
 struct CompressedShaderBlob
@@ -357,6 +360,15 @@ constexpr CompressedShaderBlob kImageCopyFloat_frag_shaders[] = {
     {kImageCopyFloat_frag_00000000, sizeof(kImageCopyFloat_frag_00000000)},
     {kImageCopyFloat_frag_00000001, sizeof(kImageCopyFloat_frag_00000001)},
 };
+constexpr CompressedShaderBlob kSoftwareBvhInstances_comp_shaders[] = {
+    {kSoftwareBvhInstances_comp_00000000, sizeof(kSoftwareBvhInstances_comp_00000000)},
+};
+constexpr CompressedShaderBlob kSoftwareBvhLeaves_comp_shaders[] = {
+    {kSoftwareBvhLeaves_comp_00000000, sizeof(kSoftwareBvhLeaves_comp_00000000)},
+};
+constexpr CompressedShaderBlob kSoftwareBvhLevel_comp_shaders[] = {
+    {kSoftwareBvhLevel_comp_00000000, sizeof(kSoftwareBvhLevel_comp_00000000)},
+};
 
 angle::Result GetShader(ErrorContext *context,
                         ShaderModulePtr shaders[],
@@ -539,6 +551,31 @@ angle::Result ShaderLibrary::getImageCopyFloat_frag(ErrorContext *context,
 {
     return GetShader(context, mImageCopyFloat_frag_shaders, kImageCopyFloat_frag_shaders,
                      ArraySize(kImageCopyFloat_frag_shaders), shaderFlags, shaderOut);
+}
+
+angle::Result ShaderLibrary::getSoftwareBvhInstances_comp(ErrorContext *context,
+                                                          uint32_t shaderFlags,
+                                                          ShaderModulePtr *shaderOut)
+{
+    return GetShader(context, mSoftwareBvhInstances_comp_shaders,
+                     kSoftwareBvhInstances_comp_shaders,
+                     ArraySize(kSoftwareBvhInstances_comp_shaders), shaderFlags, shaderOut);
+}
+
+angle::Result ShaderLibrary::getSoftwareBvhLeaves_comp(ErrorContext *context,
+                                                       uint32_t shaderFlags,
+                                                       ShaderModulePtr *shaderOut)
+{
+    return GetShader(context, mSoftwareBvhLeaves_comp_shaders, kSoftwareBvhLeaves_comp_shaders,
+                     ArraySize(kSoftwareBvhLeaves_comp_shaders), shaderFlags, shaderOut);
+}
+
+angle::Result ShaderLibrary::getSoftwareBvhLevel_comp(ErrorContext *context,
+                                                      uint32_t shaderFlags,
+                                                      ShaderModulePtr *shaderOut)
+{
+    return GetShader(context, mSoftwareBvhLevel_comp_shaders, kSoftwareBvhLevel_comp_shaders,
+                     ArraySize(kSoftwareBvhLevel_comp_shaders), shaderFlags, shaderOut);
 }
 
 }  // namespace vk
