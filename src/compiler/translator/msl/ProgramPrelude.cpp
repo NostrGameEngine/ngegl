@@ -46,6 +46,7 @@ class ProgramPrelude : public TIntermTraverser
                 break;
             case MetalShaderType::Vertex:
                 transform_feedback_guard();
+                arrayVertexID();
                 break;
             case MetalShaderType::Fragment:
                 functionConstants();
@@ -173,7 +174,9 @@ class ProgramPrelude : public TIntermTraverser
     void castVector();
     void castMatrix();
     void functionConstants();
+    void arrayVertexID();
     void textureEnv();
+    void textureGather();
     void texelFetch_2D();
     void texelFetch_3D();
     void texelFetch_2DArray();
@@ -288,6 +291,7 @@ class ProgramPrelude : public TIntermTraverser
     void textureSize_2DArrayShadow();
     void textureSize_2DMS();
     void integerBuiltins();
+    void image2dType();
     void imageSize();
     void imageLoad();
     void imageStore();
@@ -1471,6 +1475,7 @@ PROGRAM_PRELUDE_DECLARE(functionConstants,
 #define ANGLE_DEPTH_WRITE_ENABLED_INDEX       3
 #define ANGLE_EMULATE_ALPHA_TO_COVERAGE_INDEX 4
 #define ANGLE_WRITE_HELPER_SAMPLE_MASK_INDEX  5
+#define ANGLE_ARRAY_DRAW_EMULATION_INDEX      6
 
 constant bool ANGLEUseSampleCompareGradient [[function_constant(ANGLE_SAMPLE_COMPARE_GRADIENT_INDEX)]];
 constant bool ANGLERasterizerDisabled       [[function_constant(ANGLE_RASTERIZATION_DISCARD_INDEX)]];
@@ -1478,9 +1483,146 @@ constant bool ANGLEMultisampledRendering    [[function_constant(ANGLE_MULTISAMPL
 constant bool ANGLEDepthWriteEnabled        [[function_constant(ANGLE_DEPTH_WRITE_ENABLED_INDEX)]];
 constant bool ANGLEEmulateAlphaToCoverage   [[function_constant(ANGLE_EMULATE_ALPHA_TO_COVERAGE_INDEX)]];
 constant bool ANGLEWriteHelperSampleMask    [[function_constant(ANGLE_WRITE_HELPER_SAMPLE_MASK_INDEX)]];
+constant bool ANGLEArrayDrawEmulation       [[function_constant(ANGLE_ARRAY_DRAW_EMULATION_INDEX)]];
 
 #define ANGLE_ALPHA0
 )")
+
+PROGRAM_PRELUDE_DECLARE(arrayVertexID,
+                        R"(
+ANGLE_ALWAYS_INLINE bool ANGLE_arrayDrawEnd(uint nativeID, uint nativeInstance,
+                                          const device uint *command)
+{
+    const uint width = command[2] >= 4u ? 3u : 2u;
+    return ((nativeInstance-command[6]) & 1u)*command[4] + nativeID/width >= command[5];
+}
+ANGLE_ALWAYS_INLINE uint ANGLE_arrayVertexID(uint nativeID, uint nativeInstance,
+                                          const device uint *command)
+{
+    const uint first = command[0], count = command[1], mode = command[2];
+    const uint flags = command[3], base = ((nativeInstance-command[6]) & 1u)*command[4];
+    const bool last = (flags & 2u) != 0u, provoking = (flags & 4u) != 0u;
+    const uint width = mode >= 4u ? 3u : 2u;
+    const uint primitive = base + nativeID / width;
+    if (primitive >= command[5]) return first;
+    uint corner = nativeID % width;
+    uint index = 0u;
+    if (mode == 6u) // fan: origin, i+1, i+2
+    {
+        corner = (corner + (last ? 2u : provoking ? 1u : 0u)) % 3u;
+        index = corner == 0u ? 0u : primitive + corner;
+    }
+    else if (mode == 5u) // strip: retain parity and the provoking identity
+    {
+        const bool odd = (primitive & 1u) != 0u;
+        corner = (corner + (last ? 2u : provoking && odd ? 1u : 0u)) % 3u;
+        index = primitive + (corner == 2u ? 2u : odd ? 1u-corner : corner);
+    }
+    else if (mode == 4u)
+        index = 3u*primitive + (corner + (last ? 2u : 0u)) % 3u;
+    else
+    {
+        corner = (corner + (last ? 1u : 0u)) % 2u;
+        index = mode == 1u ? 2u*primitive + corner : primitive + corner;
+        if (mode == 2u && index == count) index = 0u;
+    }
+    return first + index;
+}
+)",
+                        functionConstants())
+
+PROGRAM_PRELUDE_DECLARE(textureGather,
+                        R"(
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGatherOffset(
+    thread ANGLE_TextureEnv<metal::texture2d<T>> &env,
+    metal::float2 coord, metal::int2 offset, int comp = 0)
+{
+    switch (comp)
+    {
+        case 1: return env.texture->gather(*env.sampler, coord, offset, metal::component::y);
+        case 2: return env.texture->gather(*env.sampler, coord, offset, metal::component::z);
+        case 3: return env.texture->gather(*env.sampler, coord, offset, metal::component::w);
+        default: return env.texture->gather(*env.sampler, coord, offset, metal::component::x);
+    }
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::texture2d<T>> &env,
+    metal::float2 coord, int comp = 0)
+{
+    return ANGLE_textureGatherOffset(env, coord, metal::int2(0), comp);
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGatherOffset(
+    thread ANGLE_TextureEnv<metal::texture2d_array<T>> &env,
+    metal::float3 coord, metal::int2 offset, int comp = 0)
+{
+    switch (comp)
+    {
+        case 1: return env.texture->gather(*env.sampler, coord.xy, uint32_t(metal::clamp(metal::floor(coord.z + 0.5f), 0.0f, float(env.texture->get_array_size()-1u))), offset, metal::component::y);
+        case 2: return env.texture->gather(*env.sampler, coord.xy, uint32_t(metal::clamp(metal::floor(coord.z + 0.5f), 0.0f, float(env.texture->get_array_size()-1u))), offset, metal::component::z);
+        case 3: return env.texture->gather(*env.sampler, coord.xy, uint32_t(metal::clamp(metal::floor(coord.z + 0.5f), 0.0f, float(env.texture->get_array_size()-1u))), offset, metal::component::w);
+        default: return env.texture->gather(*env.sampler, coord.xy, uint32_t(metal::clamp(metal::floor(coord.z + 0.5f), 0.0f, float(env.texture->get_array_size()-1u))), offset, metal::component::x);
+    }
+}
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::texture2d_array<T>> &env,
+    metal::float3 coord, int comp = 0)
+{
+    return ANGLE_textureGatherOffset(env, coord, metal::int2(0), comp);
+}
+
+template <typename T>
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::texturecube<T>> &env,
+    metal::float3 coord, int comp = 0)
+{
+    switch (comp)
+    {
+        case 1: return env.texture->gather(*env.sampler, coord, metal::component::y);
+        case 2: return env.texture->gather(*env.sampler, coord, metal::component::z);
+        case 3: return env.texture->gather(*env.sampler, coord, metal::component::w);
+        default: return env.texture->gather(*env.sampler, coord, metal::component::x);
+    }
+}
+
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGatherOffset(
+    thread ANGLE_TextureEnv<metal::depth2d<float>> &env,
+    metal::float2 coord, float refZ, metal::int2 offset)
+{
+    return env.texture->gather_compare(*env.sampler, coord, refZ, offset);
+}
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::depth2d<float>> &env,
+    metal::float2 coord, float refZ)
+{
+    return ANGLE_textureGatherOffset(env, coord, refZ, metal::int2(0));
+}
+
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGatherOffset(
+    thread ANGLE_TextureEnv<metal::depth2d_array<float>> &env,
+    metal::float3 coord, float refZ, metal::int2 offset)
+{
+    return env.texture->gather_compare(*env.sampler, coord.xy, uint32_t(metal::clamp(metal::floor(coord.z + 0.5f), 0.0f, float(env.texture->get_array_size()-1u))), refZ, offset);
+}
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::depth2d_array<float>> &env,
+    metal::float3 coord, float refZ)
+{
+    return ANGLE_textureGatherOffset(env, coord, refZ, metal::int2(0));
+}
+
+ANGLE_ALWAYS_INLINE auto ANGLE_textureGather(
+    thread ANGLE_TextureEnv<metal::depthcube<float>> &env,
+    metal::float3 coord, float refZ)
+{
+    return env.texture->gather_compare(*env.sampler, coord, refZ);
+}
+)",
+                        textureEnv())
 
 PROGRAM_PRELUDE_DECLARE(texelFetch_2D,
                         R"(
@@ -3123,7 +3265,30 @@ ANGLE_ALWAYS_INLINE void ANGLE_imulExtended(T x, T y,
 }
 )")
 
-PROGRAM_PRELUDE_DECLARE(imageSize, R"(
+PROGRAM_PRELUDE_DECLARE(image2dType, R"(
+template <typename T, metal::access Access>
+struct ANGLE_image2d
+{
+    metal::texture2d<T, Access> planar;
+    metal::texture3d<T, Access> volume;
+    uint layer;
+};
+)")
+
+PROGRAM_PRELUDE_DECLARE(imageSize,
+                        R"(
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const ANGLE_image2d<T, Access> &image)
+{
+    if (!metal::is_null_texture(image.volume))
+    {
+        return image.layer < image.volume.get_depth()
+                   ? metal::int2(image.volume.get_width(), image.volume.get_height())
+                   : metal::int2(0);
+    }
+    if (metal::is_null_texture(image.planar)) return metal::int2(0);
+    return metal::int2(image.planar.get_width(), image.planar.get_height());
+}
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texture2d<T, Access> &texture)
 {
@@ -3151,10 +3316,20 @@ ANGLE_ALWAYS_INLINE auto ANGLE_imageSize(thread const metal::texturecube<T, Acce
     if (metal::is_null_texture(texture)) return metal::int2(0);
     return metal::int2(texture.get_width(), texture.get_height());
 }
-)")
+)",
+                        image2dType())
 
 PROGRAM_PRELUDE_DECLARE(imageLoad,
                         R"(
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const ANGLE_image2d<T, Access> &image, metal::int2 coord)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return metal::vec<T, 4>(0);
+    return metal::is_null_texture(image.volume) ? image.planar.read(uint2(coord))
+                                              : image.volume.read(uint3(uint2(coord), image.layer));
+}
+
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture2d<T, Access> &texture, metal::int2 coord)
 {
@@ -3203,6 +3378,15 @@ ANGLE_ALWAYS_INLINE metal::vec<T, 4> ANGLE_imageLoad(thread const metal::texture
 
 PROGRAM_PRELUDE_DECLARE(imageStore,
                         R"(
+template <typename T, metal::access Access>
+ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const ANGLE_image2d<T, Access> &image, metal::int2 coord, metal::vec<T, 4> value)
+{
+    const auto size = ANGLE_imageSize(image);
+    if (metal::any(coord < 0) || metal::any(coord >= size)) return;
+    if (metal::is_null_texture(image.volume)) image.planar.write(value, uint2(coord));
+    else image.volume.write(value, uint3(uint2(coord), image.layer));
+}
+
 template <typename T, metal::access Access>
 ANGLE_ALWAYS_INLINE void ANGLE_imageStore(thread const metal::texture2d<T, Access> &texture, metal::int2 coord, metal::vec<T, 4> value)
 {
@@ -3582,6 +3766,8 @@ ProgramPrelude::FuncToEmitter ProgramPrelude::BuildFuncToEmitter()
     putBuiltIn("textureCubeGradEXT", EMIT_METHOD(textureCubeGradEXT));
     putBuiltIn("textureCubeLod", EMIT_METHOD(textureCubeLod));
     putBuiltIn("textureCubeLodEXT", EMIT_METHOD(textureCubeLodEXT));
+    putBuiltIn("textureGather", EMIT_METHOD(textureGather));
+    putBuiltIn("textureGatherOffset", EMIT_METHOD(textureGather));
     putBuiltIn("textureGrad", [](ProgramPrelude &pp, const TFunction &func) {
         switch (func.getParam(0)->getType().getBasicType())
         {
@@ -4376,6 +4562,14 @@ void ProgramPrelude::visitOperator(TOperator op,
 
 void ProgramPrelude::visitVariable(const Name &name, const TType &type)
 {
+    if (name.rawName() == "vertexIDMetal")
+    {
+        arrayVertexID();
+    }
+    if (IsImage2D(type.getBasicType()))
+    {
+        image2dType();
+    }
     if (const TStructure *s = type.getStruct())
     {
         const Name typeName(*s);

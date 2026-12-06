@@ -433,6 +433,10 @@ TEST_P(ProgramInterfaceTestES31, GetResource)
 // Tests glGetProgramInterfaceiv.
 TEST_P(ProgramInterfaceTestES31, GetProgramInterface)
 {
+    GLint maxFragmentStorageBlocks = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS, &maxFragmentStorageBlocks);
+    ANGLE_SKIP_TEST_IF(maxFragmentStorageBlocks < 2);
+
     // TODO(jiajia.qin@intel.com): Don't skip this test once SSBO are supported on render pipeline.
     // http://anglebug.com/40644618
     ANGLE_SKIP_TEST_IF(IsD3D11());

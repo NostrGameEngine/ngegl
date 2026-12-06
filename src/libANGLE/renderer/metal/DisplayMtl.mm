@@ -835,6 +835,7 @@ void DisplayMtl::ensureCapsInitialized() const
 
     // MSAA
     mNativeCaps.maxSamples             = mFormatTable.getMaxSamples();
+    mNativeCaps.maxFramebufferSamples  = mNativeCaps.maxSamples;
     mNativeCaps.maxSampleMaskWords     = 1;
     mNativeCaps.maxColorTextureSamples = mNativeCaps.maxSamples;
     mNativeCaps.maxDepthTextureSamples = mNativeCaps.maxSamples;
@@ -888,6 +889,8 @@ void DisplayMtl::ensureCapsInitialized() const
     // No info from Metal given, use default GLES3 spec values:
     mNativeCaps.minProgramTexelOffset = -8;
     mNativeCaps.maxProgramTexelOffset = 7;
+    mNativeCaps.minProgramTextureGatherOffset = -8;
+    mNativeCaps.maxProgramTextureGatherOffset = 7;
 
     // NOTE(hqle): support storage buffer.
     const uint32_t maxPerStageStorageBuffers                     = 0;
@@ -930,8 +933,20 @@ void DisplayMtl::ensureCapsInitialized() const
     mNativeCaps.maxCombinedUniformBlocks                        = 2 * mtl::kMaxShaderUBOs + 12;
     mNativeCaps.maxUniformBufferBindings                        = mtl::kMaxGLUBOBindings;
     mNativeCaps.maxCombinedTextureImageUnits                    = mtl::kMaxGLSamplerBindings;
-    mNativeCaps.maxCombinedShaderUniformComponents[gl::ShaderType::Compute] =
-        maxDefaultUniformComponents + mtl::kMaxUBOSize * 12 / 4;
+    if (supportsAppleGPUFamily(1))
+    {
+        // Apple GPUs do not impose the 64 KB constant-address-space allocation
+        // restriction of older Mac GPUs. Keep the frontend's 64 KB ceiling and
+        // validate the larger blocks in this experimental profile first.
+        mNativeCaps.maxUniformBlockSize = 64 * 1024;
+    }
+    for (gl::ShaderType stage :
+         {gl::ShaderType::Vertex, gl::ShaderType::Fragment, gl::ShaderType::Compute})
+    {
+        mNativeCaps.maxCombinedShaderUniformComponents[stage] =
+            maxDefaultUniformComponents +
+            mNativeCaps.maxUniformBlockSize * mNativeCaps.maxShaderUniformBlocks[stage] / 4;
+    }
     mNativeCaps.maxComputeWorkGroupCount       = {65535, 65535, 65535};
     // Use the device dimensions instead of restricting all kernels to the GLES minimum.
     // Link-time pipeline validation still checks the native kernel's own thread limit.

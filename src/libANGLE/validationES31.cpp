@@ -541,8 +541,8 @@ bool ValidateMultiDrawIndirectBase(const Context *context,
                                    GLsizei drawcount,
                                    GLsizei stride)
 {
-    // An INVALID_VALUE error is generated if stride is neither 0 nor a multiple of 4.
-    if ((stride & 3) != 0)
+    // Stride is a nonnegative sizei and must be zero or a multiple of four.
+    if (stride < 0 || (stride & 3) != 0)
     {
         ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidDrawBufferValue);
         return false;

@@ -1176,6 +1176,9 @@ extern const char kMultisampledRenderingConstName[];
 // Specialization constant to emulate rasterizer discard.
 extern const char kRasterizerDiscardEnabledConstName[];
 
+// Specialization constant for procedural array-indirect topology conversion.
+extern const char kArrayDrawEmulationConstName[];
+
 // Specialization constant to enable depth write in fragment shaders.
 extern const char kDepthWriteEnabledConstName[];
 

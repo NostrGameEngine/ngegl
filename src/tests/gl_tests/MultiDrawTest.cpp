@@ -1763,7 +1763,13 @@ ANGLE_INSTANTIATE_TEST_COMBINE_3(MultiDrawTestES3,
                                  ANGLE_ALL_MULTIDRAW_TEST_PLATFORMS_ES3);
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(MultiDrawIndirectTest);
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+ANGLE_INSTANTIATE_TEST(MultiDrawIndirectTest,
+                       ANGLE_ALL_MULTIDRAW_TEST_PLATFORMS_ES3_1,
+                       ES31_METAL().enable(Feature::AlwaysEnableEmulatedMultidrawExtensions));
+#else
 ANGLE_INSTANTIATE_TEST(MultiDrawIndirectTest, ANGLE_ALL_MULTIDRAW_TEST_PLATFORMS_ES3_1);
+#endif
 
 ANGLE_INSTANTIATE_TEST(MultiDrawEmulationTest, ANGLE_ALL_MULTIDRAW_TEST_PLATFORMS_ES2);
 }  // namespace

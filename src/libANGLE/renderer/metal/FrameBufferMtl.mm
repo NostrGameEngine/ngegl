@@ -1192,6 +1192,14 @@ angle::Result FramebufferMtl::prepareRenderPass(const gl::Context *context,
     {
         desc.defaultWidth  = mState.getDefaultWidth();
         desc.defaultHeight = mState.getDefaultHeight();
+        desc.rasterSampleCount = std::max(1, mState.getDefaultSamples());
+        // GLES permits a requested count between the native supported counts.
+        // Select the next supported count, just as multisample texture storage does.
+        const auto &device = mtl::GetImpl(context)->getMetalDevice();
+        while (![device supportsTextureSampleCount:desc.rasterSampleCount])
+        {
+            ++desc.rasterSampleCount;
+        }
     }
     else
     {

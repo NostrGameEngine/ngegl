@@ -429,6 +429,10 @@ void main()
 // Test atomic counter read.
 TEST_P(AtomicCounterBufferTest31, AtomicCounterRead)
 {
+    GLint maxFragmentAtomicCounters = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, &maxFragmentAtomicCounters);
+    ANGLE_SKIP_TEST_IF(maxFragmentAtomicCounters < 1);
+
     constexpr char kFS[] =
         "#version 310 es\n"
         "precision highp float;\n"
@@ -462,6 +466,10 @@ TEST_P(AtomicCounterBufferTest31, AtomicCounterRead)
 // update in the context
 TEST_P(AtomicCounterBufferTest31, DependentAtomicCounterBufferChange)
 {
+    GLint maxFragmentAtomicCounters = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, &maxFragmentAtomicCounters);
+    ANGLE_SKIP_TEST_IF(maxFragmentAtomicCounters < 1);
+
     constexpr char kFS[] =
         "#version 310 es\n"
         "precision highp float;\n"
@@ -504,6 +512,10 @@ TEST_P(AtomicCounterBufferTest31, DependentAtomicCounterBufferChange)
 // This test will fail if there are bugs in how we count valid bindings.
 TEST_P(AtomicCounterBufferTest31, AtomicCounterBufferRangeRead)
 {
+    GLint maxFragmentAtomicCounters = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, &maxFragmentAtomicCounters);
+    ANGLE_SKIP_TEST_IF(maxFragmentAtomicCounters < 1);
+
     // Skipping due to a bug on the Qualcomm driver.
     // http://anglebug.com/42262383
     ANGLE_SKIP_TEST_IF(IsNexus5X() && IsOpenGLES());
@@ -597,6 +609,10 @@ void main()
 // there are bugs in how we count valid bindings.
 TEST_P(AtomicCounterBufferTest31, AtomicCounterBufferRepeatedBindUnbind)
 {
+    GLint maxFragmentAtomicCounters = 0;
+    glGetIntegerv(GL_MAX_FRAGMENT_ATOMIC_COUNTERS, &maxFragmentAtomicCounters);
+    ANGLE_SKIP_TEST_IF(maxFragmentAtomicCounters < 1);
+
     constexpr char kFS[] =
         "#version 310 es\n"
         "precision highp float;\n"

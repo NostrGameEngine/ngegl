@@ -52,7 +52,8 @@ class VertexArrayMtl : public VertexArrayImpl
     angle::Result setupDraw(const gl::Context *glContext,
                             mtl::RenderCommandEncoder *cmdEncoder,
                             bool *vertexDescChanged,
-                            mtl::VertexDesc *vertexDescOut);
+                            mtl::VertexDesc *vertexDescOut,
+                            bool arrayDrawEmulation);
 
     angle::Result resolveDrawElementsDraw(const gl::Context *glContext,
                                           gl::PrimitiveMode mode,

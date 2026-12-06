@@ -131,6 +131,9 @@ constexpr uint32_t kMaxShaderImages      = gl::IMPLEMENTATION_MAX_PIXEL_LOCAL_ST
 // Compute textures and samplers use different native index spaces. Images do
 // not consume sampler slots and can coexist with all sixteen sampled textures.
 constexpr uint32_t kMaxComputeTextures = kMaxShaderSamplers + kMaxShaderImages;
+constexpr uint32_t kComputeImageVolumeSlot  = 20;
+constexpr uint32_t kComputeImageLayerBuffer = 23;
+static_assert(kComputeImageVolumeSlot + 4 <= kMaxComputeTextures);
 
 // Restrict in-flight resource usage to 400 MB.
 // A render pass can use more than 400MB, but the command buffer
@@ -171,6 +174,7 @@ constexpr uint32_t kDefaultUniformsBindingIndex = kDefaultAttribsBindingIndex + 
 constexpr uint32_t kTransformFeedbackBindingIndex = kDefaultUniformsBindingIndex + 1;
 // Binding index for UBO's argument buffer
 constexpr uint32_t kUBOArgumentBufferBindingIndex = kTransformFeedbackBindingIndex + 4;
+constexpr uint32_t kArrayDrawCommandBufferBindingIndex = 25;
 
 constexpr uint32_t kStencilMaskAll = 0xff;  // Only 8 bits stencil is supported
 

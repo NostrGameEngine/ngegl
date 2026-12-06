@@ -341,6 +341,7 @@ class ConvertStructState : angle::NonCopyable
         newType.setLayoutQualifier(layoutQualifier);
         sh::ImmutableString newName  = field.name();
         sh::SymbolType newSymbolType = field.symbolType();
+        TType *modifiedType          = &newType;
         if (pathItems.size() > 1)
         {
             // Current state is linearizing a root input field into multiple modified fields. The
@@ -352,9 +353,30 @@ class ConvertStructState : angle::NonCopyable
             // index is sufficient to define all the entries in MSL interface in all the compatible
             // VS and FS MSL programs.
             newName = BuildConcatenatedImmutableString(rootFieldName(), '_', mSubfieldIndex);
+            const TType &rootType = *pathItems.front().field->type();
+            // A struct member's temporary type does not carry its varying's
+            // interpolation qualifier. Preserve it on every flattened leaf,
+            // without replacing an explicit interface-block member qualifier.
+            if ((IsShaderIn(rootType.getQualifier()) || IsShaderOut(rootType.getQualifier())) &&
+                IsQualifierUnspecified(newType.getQualifier()))
+            {
+                modifiedType = new TType(newType);
+                modifiedType->setQualifier(rootType.getQualifier());
+            }
+            const auto &rootLayout = rootType.getLayoutQualifier();
+            if (rootLayout.locationsSpecified)
+            {
+                // Linearized array elements and matrix columns each consume a
+                // location. Clone the type: matrix splitting can reuse newType.
+                modifiedType                = new TType(*modifiedType);
+                auto location               = modifiedType->getLayoutQualifier();
+                location.locationsSpecified = 1;
+                location.location           = rootLayout.location + mSubfieldIndex;
+                modifiedType->setLayoutQualifier(location);
+            }
             ++mSubfieldIndex;
         }
-        TField *modifiedField = new TField(&newType, newName, field.line(), newSymbolType);
+        TField *modifiedField = new TField(modifiedType, newName, field.line(), newSymbolType);
         if (addressSpace)
         {
             symbolEnv.markAsPointer(*modifiedField, *addressSpace);

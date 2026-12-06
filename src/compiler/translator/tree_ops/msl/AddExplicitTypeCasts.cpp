@@ -27,7 +27,10 @@ class Rewriter : public TIntermRebuild
         const size_t argCount = callNode.getChildCount();
         const TType &retType  = callNode.getType();
 
-        if (callNode.isConstructor())
+        // Array constructors already have element-typed arguments. The vector
+        // dimension also describes arrays of vectors, whose arguments must not
+        // be coerced as scalar/vector operands.
+        if (callNode.isConstructor() && !retType.isArray())
         {
             if (IsScalarBasicType(retType))
             {

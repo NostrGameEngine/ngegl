@@ -128,7 +128,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     void save(gl::BinaryOutputStream *stream);
 
     // May end the previous render pass. Call before acquiring the draw encoder.
-    angle::Result prepareUniformBuffers(ContextMtl *context);
+    angle::Result prepareUniformBuffers(ContextMtl *context,
+                                        gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
 
     void installLinkedShaders(gl::ShaderMap<mtl::TranslatedShaderInfo> shaders);
     const mtl::TranslatedShaderInfo &getComputeShaderInfo() const
@@ -192,7 +193,7 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     void getUniformiv(const gl::Context *context, GLint location, GLint *params) const override;
     void getUniformuiv(const gl::Context *context, GLint location, GLuint *params) const override;
 
-    bool hasFlatAttribute() const { return mProgramHasFlatAttributes; }
+    bool hasFlatAttribute() const;
 
     angle::Result setupDispatch(const gl::Context *context,
                                 mtl::ComputeCommandEncoder **encoderOut);
@@ -210,6 +211,13 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     friend class ProgramMtl;
 
     void reset(ContextMtl *context);
+    ProgramExecutableMtl *getGraphicsStageOwner(gl::ShaderType stage) const;
+    angle::Result setupPipelineDraw(const gl::Context *context,
+                                    mtl::RenderCommandEncoder *encoder,
+                                    const mtl::RenderPipelineDesc &pipelineDesc,
+                                    bool pipelineDescChanged,
+                                    bool forceTexturesSetting,
+                                    bool uniformBuffersDirty);
 
     template <int cols, int rows>
     void setUniformMatrixfv(GLint location,
@@ -251,14 +259,18 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
                                        const mtl::RenderPipelineDesc &renderPipelineDesc,
                                        id<MTLFunction> *shaderOut);
 
-    angle::Result commitUniforms(ContextMtl *context, mtl::RenderCommandEncoder *cmdEncoder);
+    angle::Result commitUniforms(ContextMtl *context,
+                                 mtl::RenderCommandEncoder *cmdEncoder,
+                                 gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
     angle::Result updateTextures(const gl::Context *glContext,
                                  mtl::RenderCommandEncoder *cmdEncoder,
-                                 bool forceUpdate);
+                                 bool forceUpdate,
+                                 gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
 
     angle::Result updateUniformBuffers(ContextMtl *context,
                                        mtl::RenderCommandEncoder *cmdEncoder,
-                                       const mtl::RenderPipelineDesc &pipelineDesc);
+                                       const mtl::RenderPipelineDesc &pipelineDesc,
+                                       gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
     angle::Result updateXfbBuffers(ContextMtl *context,
                                    mtl::RenderCommandEncoder *cmdEncoder,
                                    const mtl::RenderPipelineDesc &pipelineDesc);
@@ -296,7 +308,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     // Compiled native shader object variants:
     // - Vertex shader: One with emulated rasterization discard, one with true rasterization
     // discard, one without.
-    mtl::RenderPipelineRasterStateMap<ProgramShaderObjVariantMtl> mVertexShaderVariants;
+    std::array<mtl::RenderPipelineRasterStateMap<ProgramShaderObjVariantMtl>, 2>
+        mVertexShaderVariants;
     // - Fragment shader: Combinations of sample coverage mask and depth write enabled states.
     std::array<ProgramShaderObjVariantMtl, kFragmentShaderVariants> mFragmentShaderVariants;
 

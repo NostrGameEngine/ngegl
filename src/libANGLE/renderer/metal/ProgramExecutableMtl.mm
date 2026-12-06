@@ -440,9 +440,12 @@ void ProgramExecutableMtl::reset(ContextMtl *context)
     }
     mMslXfbOnlyVertexShaderInfo.reset();
 
-    for (ProgramShaderObjVariantMtl &var : mVertexShaderVariants)
+    for (auto &specialization : mVertexShaderVariants)
     {
-        var.reset(context);
+        for (ProgramShaderObjVariantMtl &var : specialization)
+        {
+            var.reset(context);
+        }
     }
     for (ProgramShaderObjVariantMtl &var : mFragmentShaderVariants)
     {
@@ -782,8 +785,9 @@ angle::Result ProgramExecutableMtl::initDefaultUniformBlocks(
                 std::string uniformName = uniformNames[location.index];
                 if (uniform.isArray())
                 {
-                    // Gets the uniform name without the [0] at the end.
-                    uniformName = gl::ParseResourceName(uniformName, nullptr);
+                    // Remove only the innermost array suffix. Outer array indices
+                    // identify distinct entries in the default-block layout map.
+                    uniformName = gl::StripLastArrayIndex(uniformName);
                 }
 
                 bool found = false;
@@ -1105,7 +1109,9 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         TextureMtl *texture;
         const gl::ImageUnit *unit;
         uint32_t slot;
+        bool planar;
     };
+    std::array<uint32_t, 4> imageLayers = {};
     std::vector<StorageImage> storageImages;
     for (size_t i = 0; i < mExecutable->getImageBindings().size(); ++i)
     {
@@ -1118,18 +1124,20 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         for (size_t element = 0; element < binding.boundImageUnits.size(); ++element)
         {
             const auto &unit = glState.getImageUnit(binding.boundImageUnits[element]);
+            const bool planar = binding.textureType == gl::TextureType::_2D;
+            ASSERT(slot + element < imageLayers.size());
+            imageLayers[slot + element] = static_cast<uint32_t>(unit.layer);
             if (!unit.texture.get())
             {
-                storageImages.push_back({nullptr, &unit, static_cast<uint32_t>(slot + element)});
+                storageImages.push_back(
+                    {nullptr, &unit, static_cast<uint32_t>(slot + element), planar});
                 continue;
             }
-            ANGLE_CHECK(context, unit.layered || unit.texture->getType() != gl::TextureType::_3D,
-                        "Non-layered 3D compute images require a shader variant",
-                        GL_INVALID_OPERATION);
             TextureMtl *texture = mtl::GetImpl(unit.texture.get());
             ANGLE_TRY(texture->ensureNativeStorageCreated(glContext, true,
                                                           ImageMipLevels::EnabledLevels));
-            storageImages.push_back({texture, &unit, static_cast<uint32_t>(slot + element)});
+            storageImages.push_back(
+                {texture, &unit, static_cast<uint32_t>(slot + element), planar});
         }
     }
     // Texture allocation/uploads can end the current compute encoder. Obtain
@@ -1173,8 +1181,24 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
         ANGLE_TRY(texture.texture->bindToComputeShader(glContext, encoder, texture.sampler,
                                                        texture.textureSlot, texture.samplerSlot));
     }
+    encoder->setData(imageLayers, mtl::kComputeImageLayerBuffer);
     for (const auto &image : storageImages)
     {
+        if (image.planar)
+        {
+            const uint32_t volumeSlot = mtl::kComputeImageVolumeSlot + image.slot;
+            const bool volume =
+                image.texture && image.unit->texture->getType() == gl::TextureType::_3D;
+            // Both handles are rebound for every dispatch, including null units.
+            encoder->setTexture({}, volume ? image.slot : volumeSlot);
+            if (volume)
+            {
+                ANGLE_TRY(image.texture->bindToComputeImage(glContext, encoder, volumeSlot,
+                                                            image.unit->level, true, 0,
+                                                            image.unit->format));
+                continue;
+            }
+        }
         if (!image.texture)
         {
             // Clear the native slot as well as the GL binding. Guarded image
@@ -1190,6 +1214,100 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
     return angle::Result::Continue;
 }
 
+ProgramExecutableMtl *ProgramExecutableMtl::getGraphicsStageOwner(gl::ShaderType stage) const
+{
+    if (!mExecutable->IsPPO())
+    {
+        return const_cast<ProgramExecutableMtl *>(this);
+    }
+    const auto &component = mExecutable->getPPOProgramExecutables()[stage];
+    return component ? mtl::GetImpl(component.get()) : nullptr;
+}
+
+bool ProgramExecutableMtl::hasFlatAttribute() const
+{
+    const auto *vertex = getGraphicsStageOwner(gl::ShaderType::Vertex);
+    return vertex && vertex->mProgramHasFlatAttributes;
+}
+
+angle::Result ProgramExecutableMtl::setupPipelineDraw(const gl::Context *glContext,
+                                                      mtl::RenderCommandEncoder *encoder,
+                                                      const mtl::RenderPipelineDesc &pipelineDesc,
+                                                      bool pipelineDescChanged,
+                                                      bool forceTexturesSetting,
+                                                      bool uniformBuffersDirty)
+{
+    auto *context  = mtl::GetImpl(glContext);
+    auto *vertex   = getGraphicsStageOwner(gl::ShaderType::Vertex);
+    auto *fragment = getGraphicsStageOwner(gl::ShaderType::Fragment);
+    if (pipelineDescChanged)
+    {
+        id<MTLFunction> vertexFunction = nil, fragmentFunction = nil;
+        if (vertex)
+        {
+            ANGLE_TRY(vertex->getSpecializedShader(context, gl::ShaderType::Vertex, pipelineDesc,
+                                                   &vertexFunction));
+            vertex->mCurrentShaderVariants[gl::ShaderType::Vertex] =
+                &vertex->mVertexShaderVariants[pipelineDesc.getArrayDrawEmulation()]
+                                              [pipelineDesc.getRasterizationType()];
+            vertex->mDefaultUniformBlocksDirty.set(gl::ShaderType::Vertex);
+            vertex->mSamplerBindingsDirty.set(gl::ShaderType::Vertex);
+        }
+        if (fragment)
+        {
+            ANGLE_TRY(fragment->getSpecializedShader(context, gl::ShaderType::Fragment,
+                                                     pipelineDesc, &fragmentFunction));
+            const bool multisampled = pipelineDesc.outputDescriptor.getRasterSampleCount() > 1;
+            const bool depthWrite = pipelineDesc.outputDescriptor.getDepthAttachmentPixelFormat() !=
+                                    MTLPixelFormatInvalid;
+            fragment->mCurrentShaderVariants[gl::ShaderType::Fragment] =
+                pipelineDesc.rasterizationEnabled()
+                    ? &fragment
+                           ->mFragmentShaderVariants[PipelineParametersToFragmentShaderVariantIndex(
+                               multisampled, depthWrite)]
+                    : nullptr;
+            fragment->mDefaultUniformBlocksDirty.set(gl::ShaderType::Fragment);
+            fragment->mSamplerBindingsDirty.set(gl::ShaderType::Fragment);
+        }
+        angle::ObjCPtr<id<MTLRenderPipelineState>> pipeline;
+        ANGLE_TRY(context->getPipelineCache().getRenderPipeline(
+            context, vertexFunction, fragmentFunction, pipelineDesc, &pipeline));
+        encoder->setRenderPipelineState(pipeline);
+    }
+    for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+    {
+        if (auto *owner = getGraphicsStageOwner(stage))
+        {
+            ANGLE_TRY(owner->commitUniforms(context, encoder, stage));
+            ANGLE_TRY(owner->updateTextures(glContext, encoder, forceTexturesSetting, stage));
+        }
+    }
+    if (uniformBuffersDirty || pipelineDescChanged)
+    {
+        if (vertex && vertex == fragment)
+        {
+            // The first call consumes/clears the prepared range vector. A program
+            // installed in both stages must therefore bind both in one call.
+            ANGLE_TRY(vertex->updateUniformBuffers(context, encoder, pipelineDesc));
+        }
+        else
+        {
+            for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+            {
+                if (auto *owner = getGraphicsStageOwner(stage))
+                {
+                    ANGLE_TRY(owner->updateUniformBuffers(context, encoder, pipelineDesc, stage));
+                }
+            }
+        }
+    }
+    if (pipelineDescChanged && vertex)
+    {
+        ANGLE_TRY(vertex->updateXfbBuffers(context, encoder, pipelineDesc));
+    }
+    return angle::Result::Continue;
+}
+
 angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
                                               mtl::RenderCommandEncoder *cmdEncoder,
                                               const mtl::RenderPipelineDesc &pipelineDesc,
@@ -1197,6 +1315,11 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
                                               bool forceTexturesSetting,
                                               bool uniformBuffersDirty)
 {
+    if (mExecutable->IsPPO())
+    {
+        return setupPipelineDraw(glContext, cmdEncoder, pipelineDesc, pipelineDescChanged,
+                                 forceTexturesSetting, uniformBuffersDirty);
+    }
     ContextMtl *context = mtl::GetImpl(glContext);
 
     if (pipelineDescChanged)
@@ -1221,7 +1344,8 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
 
         // Cache current shader variant references for easier querying.
         mCurrentShaderVariants[gl::ShaderType::Vertex] =
-            &mVertexShaderVariants[pipelineDesc.getRasterizationType()];
+            &mVertexShaderVariants[pipelineDesc.getArrayDrawEmulation()]
+                                  [pipelineDesc.getRasterizationType()];
 
         const bool multisampledRendering = pipelineDesc.outputDescriptor.getRasterSampleCount() > 1;
         const bool allowFragDepthWrite =
@@ -1265,7 +1389,8 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
     {
         // For vertex shader, we need to create 3 variants, one with emulated rasterization
         // discard, one with true rasterization discard and one without.
-        shaderVariant = &mVertexShaderVariants[renderPipelineDesc.getRasterizationType()];
+        shaderVariant = &mVertexShaderVariants[renderPipelineDesc.getArrayDrawEmulation()]
+                                              [renderPipelineDesc.getRasterizationType()];
         if (shaderVariant->metalShader)
         {
             // Already created.
@@ -1300,6 +1425,12 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
             [funcConstants setConstantValue:&emulateDiscard
                                        type:MTLDataTypeBool
                                    withName:discardEnabledStr];
+            BOOL emulateArrayDraw = renderPipelineDesc.getArrayDrawEmulation();
+            [funcConstants
+                setConstantValue:&emulateArrayDraw
+                            type:MTLDataTypeBool
+                        withName:[NSString
+                                     stringWithUTF8String:sh::mtl::kArrayDrawEmulationConstName]];
         }
     }  // if (shaderType == gl::ShaderType::Vertex)
     else if (shaderType == gl::ShaderType::Fragment)
@@ -1375,10 +1506,15 @@ angle::Result ProgramExecutableMtl::getSpecializedShader(
 }
 
 angle::Result ProgramExecutableMtl::commitUniforms(ContextMtl *context,
-                                                   mtl::RenderCommandEncoder *cmdEncoder)
+                                                   mtl::RenderCommandEncoder *cmdEncoder,
+                                                   gl::ShaderType selectedStage)
 {
     for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
+        if (selectedStage != gl::ShaderType::InvalidEnum && selectedStage != shaderType)
+        {
+            continue;
+        }
         if (!mDefaultUniformBlocksDirty[shaderType] || !mCurrentShaderVariants[shaderType])
         {
             continue;
@@ -1422,7 +1558,8 @@ angle::Result ProgramExecutableMtl::commitUniforms(ContextMtl *context,
 
 angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
                                                    mtl::RenderCommandEncoder *cmdEncoder,
-                                                   bool forceUpdate)
+                                                   bool forceUpdate,
+                                                   gl::ShaderType selectedStage)
 {
     ContextMtl *contextMtl                          = mtl::GetImpl(glContext);
     const auto &glState                             = glContext->getState();
@@ -1430,6 +1567,10 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
 
     for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
+        if (selectedStage != gl::ShaderType::InvalidEnum && selectedStage != shaderType)
+        {
+            continue;
+        }
         if ((!mSamplerBindingsDirty[shaderType] && !forceUpdate) ||
             !mCurrentShaderVariants[shaderType])
         {
@@ -1510,7 +1651,8 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
 angle::Result ProgramExecutableMtl::updateUniformBuffers(
     ContextMtl *context,
     mtl::RenderCommandEncoder *cmdEncoder,
-    const mtl::RenderPipelineDesc &pipelineDesc)
+    const mtl::RenderPipelineDesc &pipelineDesc,
+    gl::ShaderType selectedStage)
 {
     const std::vector<gl::InterfaceBlock> &blocks = mExecutable->getUniformBlocks();
     if (blocks.empty())
@@ -1528,6 +1670,10 @@ angle::Result ProgramExecutableMtl::updateUniformBuffers(
 
     for (gl::ShaderType shaderType : mExecutable->getLinkedShaderStages())
     {
+        if (selectedStage != gl::ShaderType::InvalidEnum && selectedStage != shaderType)
+        {
+            continue;
+        }
         if (!mCurrentShaderVariants[shaderType])
         {
             continue;
@@ -1571,8 +1717,26 @@ angle::Result ProgramExecutableMtl::updateUniformBuffers(
     return angle::Result::Continue;
 }
 
-angle::Result ProgramExecutableMtl::prepareUniformBuffers(ContextMtl *context)
+angle::Result ProgramExecutableMtl::prepareUniformBuffers(ContextMtl *context,
+                                                          gl::ShaderType selectedStage)
 {
+    if (mExecutable->IsPPO())
+    {
+        auto *vertex   = getGraphicsStageOwner(gl::ShaderType::Vertex);
+        auto *fragment = getGraphicsStageOwner(gl::ShaderType::Fragment);
+        if (vertex && vertex == fragment)
+        {
+            return vertex->prepareUniformBuffers(context);
+        }
+        for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
+        {
+            if (auto *owner = getGraphicsStageOwner(stage))
+            {
+                ANGLE_TRY(owner->prepareUniformBuffers(context, stage));
+            }
+        }
+        return angle::Result::Continue;
+    }
     const gl::State &glState                      = context->getState();
     const std::vector<gl::InterfaceBlock> &blocks = mExecutable->getUniformBlocks();
 
@@ -1582,6 +1746,10 @@ angle::Result ProgramExecutableMtl::prepareUniformBuffers(ContextMtl *context)
     for (uint32_t bufferIndex = 0; bufferIndex < blocks.size(); ++bufferIndex)
     {
         const gl::InterfaceBlock &block = blocks[bufferIndex];
+        if (selectedStage != gl::ShaderType::InvalidEnum && !block.isActive(selectedStage))
+        {
+            continue;
+        }
         const GLuint binding            = mExecutable->getUniformBlockBinding(bufferIndex);
         const gl::OffsetBindingPointer<gl::Buffer> &bufferBinding =
             glState.getIndexedUniformBuffer(binding);

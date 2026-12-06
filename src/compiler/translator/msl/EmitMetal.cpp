@@ -154,6 +154,7 @@ class GenMetalTraverser : public TIntermTraverser
     void emitOpeningPointerParen();
     void emitClosingPointerParen();
     void emitFunctionSignature(const TFunction &func);
+    void emitArrayDrawID(bool instance);
     void emitFunctionReturn(const TFunction &func);
     void emitFunctionParameter(const TFunction &func, const TVariable &param);
 
@@ -215,6 +216,8 @@ class GenMetalTraverser : public TIntermTraverser
     int mOpenPointerParenCount        = 0;
     bool mParentIsSwitch              = false;
     bool isTraversingVertexMain       = false;
+    const TVariable *mArrayVertexID   = nullptr;
+    const TVariable *mArrayInstanceID = nullptr;
     bool mTemporarilyDisableSemicolon = false;
     std::unordered_map<const TSymbol *, Name> mRenamedSymbols;
     const FuncToName mFuncToName           = BuildFuncToName();
@@ -225,6 +228,8 @@ class GenMetalTraverser : public TIntermTraverser
     size_t mUBOArgumentBufferBindingIndex  = 0;
     bool mRasterOrderGroupsSupported       = false;
     bool mStorageAccessSupported           = true;
+    bool mEmittingNativeImages             = false;
+    void emitComputeImageInitialization(const TVariable &parameter);
     std::vector<StorageAggregateLayout> mStorageLayouts;
     std::unordered_map<std::string, size_t> mStorageLayoutIndices;
     size_t mStorageLoopIndex     = 0;
@@ -469,7 +474,8 @@ static const char *GetOperatorString(TOperator op,
         case TOperator::EOpDegrees:
             return "ANGLE_degrees";
         case TOperator::EOpAtan:
-            return argType1 == nullptr ? "metal::atan" : "metal::atan2";
+            // Fast atan2 may choose the wrong quadrant for a zero x input.
+            return argType1 == nullptr ? "metal::atan" : "metal::precise::atan2";
         case TOperator::EOpMod:
             return "ANGLE_mod";  // differs from metal::mod
         case TOperator::EOpRefract:
@@ -1087,7 +1093,10 @@ void GenMetalTraverser::emitBareTypeName(const TType &type, const EmitTypeConfig
             {
                 if (IsImage2D(basicType))
                 {
-                    mOut << "metal::texture2d<";
+                    mOut << (mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
+                                     !mEmittingNativeImages
+                                 ? "ANGLE_image2d<"
+                                 : "metal::texture2d<");
                 }
                 else if (IsImage3D(basicType))
                 {
@@ -1398,8 +1407,19 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
             break;
     }
 
-    if (IsImage(type.getBasicType()))
+    if ((mPipelineStructs.vertexOut.external == &parent ||
+         mPipelineStructs.fragmentIn.external == &parent) &&
+        type.getLayoutQualifier().locationsSpecified)
     {
+        // A separable interface matches explicit locations even when the two
+        // programs use different GLSL variable names.
+        mOut << " [[user(ANGLE_loc_" << type.getLayoutQualifier().location << ")]]";
+    }
+
+    if (IsImage(type.getBasicType()) &&
+        (mCompiler.getShaderType() != GL_COMPUTE_SHADER || mEmittingNativeImages))
+    {
+        const size_t imageSlot = mMainTextureIndex;
         mOut << " [[";
         if (type.getLayoutQualifier().rasterOrdered)
         {
@@ -1427,6 +1447,21 @@ void GenMetalTraverser::emitFieldDeclaration(const TField &field,
                                             static_cast<int>(mMainTextureIndex));
         }
         mMainTextureIndex += type.getArraySizeProduct();
+        if (mEmittingNativeImages && IsImage2D(type.getBasicType()))
+        {
+            // Texture slots 0..3 are images, 4..19 are sampled textures and
+            // 20..23 are alternate 3D handles for non-layered image2D bindings.
+            mOut << ";\n";
+            emitIndentation();
+            TType volumeType(type);
+            volumeType.setBasicType(IsFloatImage(type.getBasicType())     ? EbtImage3D
+                                    : IsIntegerImage(type.getBasicType()) ? EbtIImage3D
+                                                                          : EbtUImage3D);
+            emitType(volumeType, {});
+            mOut << " ";
+            emitNameOf(field);
+            mOut << "_volume [[texture(" << (20 + imageSlot) << ")]]";
+        }
     }
 }
 
@@ -1543,8 +1578,21 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
         mOut << "/* byte-addressed storage block */";
         return;
     }
+    const bool computeImages = mCompiler.getShaderType() == GL_COMPUTE_SHADER &&
+                               mPipelineStructs.texture.matches(*type.getStruct());
+    if (computeImages && !mEmittingNativeImages)
+    {
+        mEmittingNativeImages = true;
+        emitStructDeclaration(type);
+        mOut << ";\n";
+        mEmittingNativeImages = false;
+    }
     mOut << "struct ";
     emitBareTypeName(type, {});
+    if (computeImages && mEmittingNativeImages)
+    {
+        mOut << "_Native";
+    }
 
     mOut << "\n";
     emitOpenBrace();
@@ -1608,6 +1656,11 @@ void GenMetalTraverser::emitStructDeclaration(const TType &type)
         mOut << ";\n";
     }
 
+    if (computeImages && mEmittingNativeImages)
+    {
+        emitIndentation();
+        mOut << "constant uint *ANGLE_imageLayers [[buffer(23)]];\n";
+    }
     emitCloseBrace();
 }
 
@@ -1718,7 +1771,32 @@ void GenMetalTraverser::visitSymbol(TIntermSymbol *symbolNode)
     const TType &type    = var.getType();
     ASSERT(var.symbolType() != SymbolType::Empty);
 
-    if (type.getBasicType() == TBasicType::EbtVoid)
+    if (type.getQualifier() == EvqHelperInvocation)
+    {
+        // Fragment helper state is supplied by Metal, including in user helpers.
+        mOut << "metal::simd_is_helper_thread()";
+    }
+    else if (mCompiler.getShaderType() == GL_VERTEX_SHADER &&
+             var.symbolType() == SymbolType::AngleInternal && var.name() == "vertexIDMetal")
+    {
+        mOut << "(" << sh::mtl::kArrayDrawEmulationConstName << " ? ANGLE_arrayVertexID(";
+        emitNameOf(var);
+        mOut << ", ";
+        emitArrayDrawID(true);
+        mOut << ", ANGLE_arrayDraw) : ";
+        emitNameOf(var);
+        mOut << ")";
+    }
+    else if (isTraversingVertexMain && &var == mArrayInstanceID)
+    {
+        mOut << "(" << sh::mtl::kArrayDrawEmulationConstName << " ? ";
+        mOut << "((";
+        emitNameOf(var);
+        mOut << " - ANGLE_arrayDraw[6]) / 2u + ANGLE_arrayDraw[6]) : ";
+        emitNameOf(var);
+        mOut << ")";
+    }
+    else if (type.getBasicType() == TBasicType::EbtVoid)
     {
         mOut << "/*";
         emitNameOf(var);
@@ -1918,8 +1996,11 @@ const TField &GenMetalTraverser::getDirectField(const TIntermTyped &fieldsNode,
 
 bool GenMetalTraverser::needsStorageAggregate(const TType &type, const StorageBufferAccess &access)
 {
+    // GL booleans occupy four bytes per component. Use the typed gather/store
+    // helpers so vector assignments normalize each lane rather than relying on
+    // an invalid implicit Metal boolN-to-uintN conversion.
     return type.isArray() || type.getStruct() || type.isMatrix() ||
-           (type.isVector() && access.componentStride != 4);
+           type.getBasicType() == EbtBool || (type.isVector() && access.componentStride != 4);
 }
 
 size_t GenMetalTraverser::storageAggregateLayout(const TType &type,
@@ -2659,10 +2740,40 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
 
     if (isTraversingVertexMain)
     {
+        if (emitComma)
+        {
+            mOut << ", ";
+        }
+        if (!mArrayVertexID)
+        {
+            mOut << "uint ANGLE_nativeVertexID [[vertex_id]], ";
+        }
+        if (!mArrayInstanceID)
+        {
+            mOut << "uint ANGLE_nativeInstanceID [[instance_id]], ";
+        }
+        mOut << "const device uint *ANGLE_arrayDraw [[buffer(25), function_constant("
+             << sh::mtl::kArrayDrawEmulationConstName << ")]]";
+    }
+    if (isTraversingVertexMain)
+    {
         mOut << " @@XFB-Bindings@@ ";
     }
 
     mOut << ")";
+}
+
+void GenMetalTraverser::emitArrayDrawID(bool instance)
+{
+    const TVariable *variable = instance ? mArrayInstanceID : mArrayVertexID;
+    if (variable)
+    {
+        emitNameOf(*variable);
+    }
+    else
+    {
+        mOut << (instance ? "ANGLE_nativeInstanceID" : "ANGLE_nativeVertexID");
+    }
 }
 
 void GenMetalTraverser::emitFunctionReturn(const TFunction &func)
@@ -2709,6 +2820,15 @@ void GenMetalTraverser::emitFunctionParameter(const TFunction &func, const TVari
     const TType &type           = param.getType();
     const TStructure *structure = type.getStruct();
 
+    if (isMain && mCompiler.getShaderType() == GL_COMPUTE_SHADER && structure &&
+        mPipelineStructs.texture.matches(*structure))
+    {
+        emitNameOf(*structure);
+        mOut << "_Native ";
+        emitNameOf(param);
+        mOut << "_native";
+        return;
+    }
     EmitVariableDeclarationConfig evdConfig;
     evdConfig.isParameter            = true;
     evdConfig.disableStructSpecifier = true;  // It's invalid to declare a struct in a function arg.
@@ -2793,15 +2913,118 @@ bool GenMetalTraverser::visitFunctionDefinition(Visit, TIntermFunctionDefinition
         isTraversingVertexMain      = mCompiler.getShaderType() == GL_VERTEX_SHADER && structure &&
                                       mPipelineStructs.vertexOut.matches(*structure);
     }
+    mArrayVertexID   = nullptr;
+    mArrayInstanceID = nullptr;
+    if (isTraversingVertexMain)
+    {
+        for (size_t i = 0; i < func.getParamCount(); ++i)
+        {
+            const TVariable *param = func.getParam(i);
+            if (param->symbolType() == SymbolType::AngleInternal &&
+                param->name() == "vertexIDMetal")
+            {
+                mArrayVertexID = param;
+            }
+            if (Name(*param) == Pipeline{Pipeline::Type::InstanceId, nullptr}.getStructInstanceName(
+                                    Pipeline::Variant::Modified))
+            {
+                mArrayInstanceID = param;
+            }
+        }
+    }
     emitIndentation();
     emitFunctionSignature(func);
     mOut << "\n";
+    const TVariable *images = nullptr;
+    if (func.isMain() && mCompiler.getShaderType() == GL_COMPUTE_SHADER)
+    {
+        for (size_t parameter = 0; parameter < func.getParamCount(); ++parameter)
+        {
+            const auto *candidate = func.getParam(parameter);
+            const auto *structure = candidate->getType().getStruct();
+            if (structure && mPipelineStructs.texture.matches(*structure))
+            {
+                images = candidate;
+            }
+        }
+    }
+    if (images)
+    {
+        emitOpenBrace();
+        emitComputeImageInitialization(*images);
+    }
     body.traverse(this);
+    if (images)
+    {
+        emitCloseBrace();
+    }
     if (isTraversingVertexMain)
     {
         isTraversingVertexMain = false;
     }
     return false;
+}
+
+void GenMetalTraverser::emitComputeImageInitialization(const TVariable &parameter)
+{
+    emitIndentation();
+    emitType(parameter.getType(), {});
+    mOut << " ";
+    emitNameOf(parameter);
+    mOut << ";\n";
+    size_t slot = 0;
+    for (const TField *field : parameter.getType().getStruct()->fields())
+    {
+        const TType &type     = *field->type();
+        const size_t elements = type.getArraySizeProduct();
+        for (size_t element = 0; element < elements; ++element)
+        {
+            std::string indices;
+            size_t remainder = element;
+            for (size_t dimension = type.getNumArraySizes(); dimension > 0; --dimension)
+            {
+                size_t stride = 1;
+                for (size_t inner = 0; inner + 1 < dimension; ++inner)
+                {
+                    stride *= type.getArraySizes()[inner];
+                }
+                indices += "[" + std::to_string(remainder / stride) + "]";
+                remainder %= stride;
+            }
+            auto emitMember = [&](bool native, bool volume) {
+                emitNameOf(parameter);
+                if (native)
+                {
+                    mOut << "_native";
+                }
+                mOut << ".";
+                emitNameOf(*field);
+                if (volume)
+                {
+                    mOut << "_volume";
+                }
+                mOut << indices;
+            };
+            emitIndentation();
+            emitMember(false, false);
+            mOut << " = ";
+            if (IsImage2D(type.getBasicType()))
+            {
+                mOut << "{";
+            }
+            emitMember(true, false);
+            if (IsImage2D(type.getBasicType()))
+            {
+                mOut << ", ";
+                emitMember(true, true);
+                mOut << ", ";
+                emitNameOf(parameter);
+                mOut << "_native.ANGLE_imageLayers[" << slot + element << "]}";
+            }
+            mOut << ";\n";
+        }
+        slot += elements;
+    }
 }
 
 GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
@@ -2833,6 +3056,8 @@ GenMetalTraverser::FuncToName GenMetalTraverser::BuildFuncToName()
     putAngle("textureCubeGradEXT");
     putAngle("textureCubeLod");
     putAngle("textureCubeLodEXT");
+    putAngle("textureGather");
+    putAngle("textureGatherOffset");
     putAngle("textureGrad");
     putAngle("textureGradOffset");
     putAngle("textureLod");
@@ -3420,6 +3645,39 @@ bool GenMetalTraverser::visitBranch(Visit, TIntermBranch *branchNode)
                 emitIndentation();
                 mOut << "#else\n";
                 emitIndentation();
+            }
+            if (isTraversingVertexMain && exprNode)
+            {
+                // An odd primitive count leaves one padded primitive in the
+                // second native instance. Clip it after evaluating the user shader.
+                mOut << "auto ANGLE_arrayResult = ";
+                exprNode->traverse(this);
+                mOut << ";\n";
+                emitIndentation();
+                mOut << "if (" << sh::mtl::kArrayDrawEmulationConstName
+                     << " && ANGLE_arrayDrawEnd(";
+                emitArrayDrawID(false);
+                mOut << ", ";
+                emitArrayDrawID(true);
+                mOut << ", ANGLE_arrayDraw)) {\n";
+                for (const TField *field : exprNode->getType().getStruct()->fields())
+                {
+                    if (field->type()->getQualifier() == EvqPosition)
+                    {
+                        emitIndentation();
+                        mOut << "    ANGLE_arrayResult.";
+                        emitNameOf(*field);
+                        mOut << " = metal::float4(2.0, 0.0, 0.0, 1.0);\n";
+                    }
+                }
+                emitIndentation();
+                mOut << "}\n";
+                emitIndentation();
+                mOut << "return ANGLE_arrayResult;\n";
+                emitIndentation();
+                mOut << "#endif\n";
+                mTemporarilyDisableSemicolon = true;
+                break;
             }
             mOut << "return";
             if (exprNode)

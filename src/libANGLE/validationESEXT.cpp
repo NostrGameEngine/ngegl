@@ -6,6 +6,7 @@
 // validationESEXT.cpp: Validation functions for OpenGL ES extension entry points.
 //
 
+#include "common/mathutil.h"
 #include "common/unsafe_buffers.h"
 #include "libANGLE/validationESEXT_autogen.h"
 
@@ -616,6 +617,33 @@ bool ValidateMultiDrawElementsEXT(const Context *context,
     return false;
 }
 
+namespace
+{
+// First-command validation establishes valid state and a nonnegative buffer
+// offset. The stride is nonnegative (and may overlap commands), so checking the
+// last interval covers the entire sequence.
+bool ValidateMultiDrawIndirectRange(const Context *context,
+                                    angle::EntryPoint entryPoint,
+                                    const void *indirect,
+                                    GLsizei drawcount,
+                                    GLsizei stride,
+                                    size_t commandSize)
+{
+    const Buffer *buffer = context->getState().getTargetBuffer(BufferBinding::DrawIndirect);
+    angle::CheckedNumeric<size_t> last(reinterpret_cast<uintptr_t>(indirect));
+    const size_t step = stride ? static_cast<size_t>(stride) : commandSize;
+    last += angle::CheckedNumeric<size_t>(step) * (static_cast<size_t>(drawcount) - 1);
+    const auto end = last + commandSize;
+    if (!last.IsValid() || !end.IsValid() ||
+        end.ValueOrDie() > static_cast<size_t>(buffer->getSize()))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kParamOverflow);
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
 bool ValidateMultiDrawArraysIndirectEXT(const Context *context,
                                         angle::EntryPoint entryPoint,
                                         PrimitiveMode modePacked,
@@ -633,7 +661,8 @@ bool ValidateMultiDrawArraysIndirectEXT(const Context *context,
         return false;
     }
 
-    return true;
+    return ValidateMultiDrawIndirectRange(context, entryPoint, indirect, drawcount, stride,
+                                          sizeof(DrawArraysIndirectCommand));
 }
 
 bool ValidateMultiDrawElementsIndirectEXT(const Context *context,
@@ -651,7 +680,9 @@ bool ValidateMultiDrawElementsIndirectEXT(const Context *context,
 
     const State &state                      = context->getState();
     TransformFeedback *curTransformFeedback = state.getCurrentTransformFeedback();
-    if (!ValidateDrawElementsIndirect(context, entryPoint, modePacked, typePacked, indirect))
+    if (!ValidateDrawElementsIndirect(context, entryPoint, modePacked, typePacked, indirect) ||
+        !ValidateMultiDrawIndirectRange(context, entryPoint, indirect, drawcount, stride,
+                                        sizeof(DrawElementsIndirectCommand)))
     {
         return false;
     }

@@ -18,6 +18,7 @@ namespace mtl
 /** extern */
 const char kMultisampledRenderingConstName[]    = "ANGLEMultisampledRendering";
 const char kRasterizerDiscardEnabledConstName[] = "ANGLERasterizerDisabled";
+const char kArrayDrawEmulationConstName[]       = "ANGLEArrayDrawEmulation";
 const char kDepthWriteEnabledConstName[]        = "ANGLEDepthWriteEnabled";
 const char kEmulateAlphaToCoverageConstName[]   = "ANGLEEmulateAlphaToCoverage";
 const char kWriteHelperSampleMaskConstName[]    = "ANGLEWriteHelperSampleMask";

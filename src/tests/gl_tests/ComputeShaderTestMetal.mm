@@ -392,10 +392,12 @@ class ComputeShaderTestMetal : public ANGLETest<>
         ASSERT_NE(source, nullptr);
         context->getComputeCommandEncoder()
             ->setComputePipelineState(producer.pipeline.get())
+            .setData(std::array<uint32_t, 4>{}, mtl::kComputeImageLayerBuffer)
             .setTextureForWrite(source, producer.imageBindings[0])
             .dispatch(MTLSizeMake(4, 1, 1), producer.localSize);
         context->getComputeCommandEncoder()
             ->setComputePipelineState(kernel.pipeline.get())
+            .setData(std::array<uint32_t, 4>{}, mtl::kComputeImageLayerBuffer)
             .setTextureForWrite(result, kernel.imageBindings[0])
             .setTexture(source, kernel.imageBindings[1])
             .dispatch(MTLSizeMake(4, 1, 1), kernel.localSize);
@@ -454,6 +456,7 @@ class ComputeShaderTestMetal : public ANGLETest<>
 
         auto *compute = context->getComputeCommandEncoder();
         compute->setComputePipelineState(kernel.pipeline.get())
+            .setData(std::array<uint32_t, 4>{}, mtl::kComputeImageLayerBuffer)
             .setTextureForWrite(globalResult, kernel.imageBindings[0])
             .setTextureForWrite(groupResult, kernel.imageBindings[1]);
         if (indirect)

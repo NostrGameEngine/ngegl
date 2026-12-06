@@ -581,8 +581,17 @@ if (is_win || is_linux || is_chromeos || is_android || is_fuchsia || is_apple) {
       sources += angle_white_box_tests_metal_sources
       if (angle_metal_enable_compute_tests) {
         sources += [
+          "gl_tests/AtomicCounterBufferTest.cpp",
           "gl_tests/ComputeDispatchTestMetal.cpp",
           "gl_tests/ComputeShaderTest.cpp",
+          "gl_tests/DrawElementsIndirectTest.cpp",
+          "gl_tests/FramebufferTest.cpp",
+          "gl_tests/MultiDrawTest.cpp",
+          "gl_tests/ProgramInterfaceTest.cpp",
+          "gl_tests/ProgramPipelineTest.cpp",
+          "gl_tests/ShaderStorageBufferTest.cpp",
+          "gl_tests/TextureMultisampleTest.cpp",
+          "gl_tests/VertexAttributeTest.cpp",
         ]
       }
     }

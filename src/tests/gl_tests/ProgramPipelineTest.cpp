@@ -35,7 +35,7 @@ class ProgramPipelineTest : public ANGLETest<>
 // Verify that program pipeline is not supported in version lower than ES31.
 TEST_P(ProgramPipelineTest, GenerateProgramPipelineObject)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLuint pipeline;
     glGenProgramPipelines(1, &pipeline);
@@ -194,7 +194,7 @@ void ProgramPipelineXFBTest31::bindProgramPipelineWithXFBVaryings(
 // Test generate or delete program pipeline.
 TEST_P(ProgramPipelineTest31, GenOrDeleteProgramPipelineTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLuint pipeline;
     glGenProgramPipelines(-1, &pipeline);
@@ -211,7 +211,7 @@ TEST_P(ProgramPipelineTest31, GenOrDeleteProgramPipelineTest)
 // Test BindProgramPipeline.
 TEST_P(ProgramPipelineTest31, BindProgramPipelineTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     glBindProgramPipeline(0);
     EXPECT_GL_NO_ERROR();
@@ -232,7 +232,7 @@ TEST_P(ProgramPipelineTest31, BindProgramPipelineTest)
 // Test IsProgramPipeline
 TEST_P(ProgramPipelineTest31, IsProgramPipelineTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     EXPECT_GL_FALSE(glIsProgramPipeline(0));
     EXPECT_GL_NO_ERROR();
@@ -341,7 +341,7 @@ GLint ProgramPipelineTest31::getAvailableProgramBinaryFormatCount() const
 // Test glUseProgramStages
 TEST_P(ProgramPipelineTest31, UseProgramStages)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -372,7 +372,7 @@ TEST_P(ProgramPipelineTest31, UseProgramStages)
 // Test glUseProgramStages with different programs
 TEST_P(ProgramPipelineTest31, UseProgramStagesWithDifferentPrograms)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -451,7 +451,7 @@ void main()
 // Test glUseProgramStages
 TEST_P(ProgramPipelineTest31, UseCreateShaderProgramv)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -468,7 +468,7 @@ TEST_P(ProgramPipelineTest31, UseCreateShaderProgramv)
 // Test pipeline without vertex shader
 TEST_P(ProgramPipelineTest31, PipelineWithoutVertexShader)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create a separable program object with a fragment shader
     const GLchar *fragString = essl31_shaders::fs::Red();
@@ -490,7 +490,7 @@ TEST_P(ProgramPipelineTest31, PipelineWithoutVertexShader)
 // Test pipeline without any shaders
 TEST_P(ProgramPipelineTest31, PipelineWithoutShaders)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Generate a program pipeline
     glGenProgramPipelines(1, &mPipeline);
@@ -512,7 +512,7 @@ TEST_P(ProgramPipelineTest31, PipelineWithoutShaders)
 // Test glUniform
 TEST_P(ProgramPipelineTest31, FragmentStageUniformTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -570,7 +570,7 @@ void main()
 // Test glUniformBlockBinding and then glBufferData
 TEST_P(ProgramPipelineTest31, FragmentStageUniformBlockBufferDataTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -620,7 +620,7 @@ void main()
 // Test glUniformBlockBinding followed by glBindBufferRange
 TEST_P(ProgramPipelineTest31, FragmentStageUniformBlockBindBufferRangeTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -681,7 +681,7 @@ void main()
 // Test that glUniformBlockBinding can successfully change the binding for PPOs
 TEST_P(ProgramPipelineTest31, FragmentStageUniformBlockBinding)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -748,7 +748,7 @@ void main()
 // Test that dirty bits related to UBOs propagates to the PPO.
 TEST_P(ProgramPipelineTest31, UniformBufferUpdatesBeforeBindToPPO)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = essl31_shaders::vs::Simple();
     const GLchar *fragString = R"(#version 310 es
@@ -842,7 +842,7 @@ void main()
 // Test glBindBufferRange between draw calls in the presence of multiple UBOs between VS and FS
 TEST_P(ProgramPipelineTest31, BindBufferRangeForMultipleUBOsInMultipleStages)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -953,7 +953,7 @@ void main()
 // Test varyings
 TEST_P(ProgramPipelineTest31, ProgramPipelineVaryings)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -969,7 +969,9 @@ void main()
 
     bindProgramPipeline(vertString, fragString);
 
-    drawQuadWithPPO(essl31_shaders::PositionAttrib(), 0.5f, 1.0f);
+    // GLSL round(0.5) may choose either direction. Avoid that tie in the
+    // interpolated z component; this case tests pipeline varying transport.
+    drawQuadWithPPO(essl31_shaders::PositionAttrib(), 0.25f, 1.0f);
     ASSERT_GL_NO_ERROR();
 
     int w = getWindowWidth() - 2;
@@ -984,7 +986,7 @@ void main()
 // Creates a program pipeline with a 2D texture and renders with it.
 TEST_P(ProgramPipelineTest31, DrawWith2DTexture)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = R"(#version 310 es
 precision highp float;
@@ -1032,7 +1034,7 @@ void main()
 // Test modifying a shader after it has been detached from a pipeline
 TEST_P(ProgramPipelineTest31, DetachAndModifyShader)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = essl31_shaders::vs::Simple();
     const GLchar *fragString = essl31_shaders::fs::Green();
@@ -1095,8 +1097,8 @@ void main()
 // Test binding two programs that use a texture as different types
 TEST_P(ProgramPipelineTest31, DifferentTextureTypes)
 {
-    // Only the Vulkan backend supports PPO
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Per the OpenGL ES 3.1 spec:
     //
@@ -1174,8 +1176,8 @@ TEST_P(ProgramPipelineTest31, VerifyPpoLinkErrorSignalledCorrectly)
     // Unbind program
     // Draw  <<--- expect a link validation error here
 
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -1207,8 +1209,8 @@ void main()
 // Tests creating two program pipelines with a common shader and a varying location mismatch.
 TEST_P(ProgramPipelineTest31, VaryingLocationMismatch)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create a fragment shader using the varying location "5".
     const char *kFS = R"(#version 310 es
@@ -1281,7 +1283,7 @@ void main()
 // Test that uniform updates are propagated with minimal state changes.
 TEST_P(ProgramPipelineTest31, UniformUpdate)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -1340,7 +1342,7 @@ void main()
 // Test that uniform updates propagate to two pipelines.
 TEST_P(ProgramPipelineTest31, UniformUpdateTwoPipelines)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two separable program objects from a
     // single source string respectively (vertSrc and fragSrc)
@@ -1432,7 +1434,7 @@ void main()
 // Tests that setting sampler bindings on a program before the pipeline works as expected.
 TEST_P(ProgramPipelineTest31, BindSamplerBeforeCreatingPipeline)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     // Create two textures - red and green.
     GLTexture redTex;
@@ -1491,8 +1493,8 @@ TEST_P(ProgramPipelineTest31, BindSamplerBeforeCreatingPipeline)
 // successfully.
 TEST_P(ProgramPipelineTest31, VaryingIOBlockSeparableProgram)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
     ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_shader_io_blocks"));
 
     constexpr char kVS[] =
@@ -1532,8 +1534,8 @@ TEST_P(ProgramPipelineTest31, VaryingIOBlockSeparableProgram)
 // successfully.
 TEST_P(ProgramPipelineXFBTest31, VaryingIOBlockSeparableProgramWithXFB)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
     ANGLE_SKIP_TEST_IF(!IsGLExtensionEnabled("GL_EXT_shader_io_blocks"));
 
     constexpr char kVS[] =
@@ -1599,8 +1601,8 @@ TEST_P(ProgramPipelineXFBTest31, VaryingIOBlockSeparableProgramWithXFB)
 // Test that XFB GL_SEPARATE_ATTRIBS behaves correctly with PPO.
 TEST_P(ProgramPipelineXFBTest31, SeparableProgramWithXFBSeparateMode)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = R"(#version 310 es
 precision highp float;
@@ -1612,6 +1614,7 @@ void main()
 {
     gl_Position = inputAttribute;
     texCoord = u_color;
+    unused1 = vec4(0.0);
 })";
 
     GLShader vertShader(GL_VERTEX_SHADER);
@@ -1685,8 +1688,8 @@ void main()
 // validation error.
 TEST_P(ProgramPipelineXFBTest31, ChangeShaderStageDuringPauseAndResume)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const char *kVS1 = R"(#version 310 es
 out float tfVarying10;
@@ -1819,8 +1822,8 @@ void main() {
 // works.
 TEST_P(ProgramPipelineXFBTest31, ChangeShaderStageDuringPauseAndResumeWithBufferChange)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const char *kVS1 = R"(#version 310 es
 out float tfVarying10;
@@ -1975,8 +1978,8 @@ void main() {
 // Test that resuming transform feedback with a different pipeline results in validation error.
 TEST_P(ProgramPipelineXFBTest31, PipelineSwitchDuringPauseAndResume)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const char *kVS1 = R"(#version 310 es
 out float tfVarying10;
@@ -2107,8 +2110,8 @@ void main() {
 // in validation error.
 TEST_P(ProgramPipelineXFBTest31, BindProgramDuringPauseAndResume)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const char *kVS1 = R"(#version 310 es
 out float tfVarying10;
@@ -2238,8 +2241,8 @@ void main() {
 // PPO, and resuming after unbinding the program will result in validation error.
 TEST_P(ProgramPipelineXFBTest31, UseProgramAndPPOThenUnbindProgramAndResume)
 {
-    // Only the Vulkan backend supports PPOs
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    // Exercise backends with program-pipeline integration.
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const char *kVS1 = R"(#version 310 es
 out float tfVarying10;
@@ -2338,7 +2341,7 @@ void main() {
 // Test modifying a shader and re-linking it updates the PPO too
 TEST_P(ProgramPipelineTest31, ModifyAndRelinkShader)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString      = essl31_shaders::vs::Simple();
     const GLchar *fragStringGreen = essl31_shaders::fs::Green();
@@ -2399,7 +2402,7 @@ TEST_P(ProgramPipelineTest31, ModifyAndRelinkShader)
 // linked by the PPO during glDrawArrays.
 TEST_P(ProgramPipelineTest31, ProgramBinary)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
     ANGLE_SKIP_TEST_IF(getAvailableProgramBinaryFormatCount() == 0);
 
     const GLchar *vertString = R"(#version 310 es
@@ -2490,7 +2493,7 @@ void main()
 // Test that updating a sampler uniform in a separable program behaves correctly with PPOs.
 TEST_P(ProgramPipelineTest31, SampleTextureAThenTextureB)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     constexpr int kWidth  = 2;
     constexpr int kHeight = 2;
@@ -2569,7 +2572,7 @@ void main()
 // Verify that image uniforms can be used with separable programs
 TEST_P(ProgramPipelineTest31, ImageUniforms)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLint maxVertexImageUniforms;
     glGetIntegerv(GL_MAX_VERTEX_IMAGE_UNIFORMS, &maxVertexImageUniforms);
@@ -2607,7 +2610,7 @@ void main()
 // Verify that image uniforms can link in separable programs
 TEST_P(ProgramPipelineTest31, LinkedImageUniforms)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLint maxVertexImageUniforms;
     glGetIntegerv(GL_MAX_VERTEX_IMAGE_UNIFORMS, &maxVertexImageUniforms);
@@ -2663,7 +2666,7 @@ void main()
 // pipeline.
 TEST_P(ProgramPipelineTest31, MaxFragmentUniformBufferObjects)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLint maxUniformBlocks;
     glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_BLOCKS, &maxUniformBlocks);
@@ -2706,10 +2709,11 @@ void main()
 // pipeline.
 TEST_P(ProgramPipelineTest31, MaxFragmentShaderStorageBufferObjects)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     GLint maxShaderStorageBuffers;
     glGetIntegerv(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS, &maxShaderStorageBuffers);
+    ANGLE_SKIP_TEST_IF(maxShaderStorageBuffers == 0);
     const GLchar *vertString = essl31_shaders::vs::Simple();
     std::stringstream fragStringStream;
     fragStringStream << R"(#version 310 es
@@ -2850,7 +2854,7 @@ void main()
 // https://issuetracker.google.com/issues/299532942
 TEST_P(ProgramPipelineTest31, ProgramPipelineBindBufferRange)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = R"(#version 310 es
 in vec4 position;
@@ -2978,7 +2982,7 @@ TEST_P(ProgramPipelineTest31, ProgramPipelineivTest)
 // when location is specified in separable programs.
 TEST_P(ProgramPipelineTest31, ShaderInterfaceMatchingTest)
 {
-    ANGLE_SKIP_TEST_IF(!IsVulkan());
+    ANGLE_SKIP_TEST_IF(!IsVulkan() && !IsMetal());
 
     const GLchar *vertString = R"(#version 310 es
 precision highp float;
@@ -2988,6 +2992,9 @@ layout(location = 1) out float f[2];
 void main()
 {
     gl_Position = a_position;
+    u3 = uvec3(1u, 2u, 3u);
+    f[0] = 0.25;
+    f[1] = 0.5;
 })";
 
     const GLchar *fragString = R"(#version 310 es

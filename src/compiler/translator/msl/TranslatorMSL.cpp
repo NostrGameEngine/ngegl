@@ -23,6 +23,7 @@
 #include "compiler/translator/tree_ops/MonomorphizeUnsupportedFunctions.h"
 #include "compiler/translator/tree_ops/PreTransformTextureCubeGradDerivatives.h"
 #include "compiler/translator/tree_ops/ReduceInterfaceBlocks.h"
+#include "compiler/translator/tree_ops/RemoveAtomicCounterBuiltins.h"
 #include "compiler/translator/tree_ops/RewriteArrayOfArrayOfOpaqueUniforms.h"
 #include "compiler/translator/tree_ops/RewriteAtomicCounters.h"
 #include "compiler/translator/tree_ops/RewriteDfdy.h"
@@ -873,6 +874,22 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                                   PerformanceDiagnostics * /*perfDiagnostics*/,
                                   DriverUniformMetal *driverUniforms)
 {
+    const bool atomicCounters =
+        std::any_of(mUniforms.begin(), mUniforms.end(), [](const ShaderVariable &uniform) {
+            return uniform.active && gl::IsAtomicCounterType(uniform.type);
+        });
+    if (!atomicCounters && getShaderVersion() >= 310 && !RemoveAtomicCounterBuiltins(this, root))
+    {
+        return false;
+    }
+    if (getShaderType() != GL_COMPUTE_SHADER && atomicCounters)
+    {
+        // These optional graphics-stage limits are zero. Reject the shader
+        // cleanly before reaching MSL's compute-only atomic-counter lowering.
+        getInfoSink().info << "Metal graphics atomic counters are not supported.\n";
+        return false;
+    }
+
     TSymbolTable &symbolTable = getSymbolTable();
     IdGen idGen;
     ProgramPreludeConfig ppc(metalShaderTypeFromGLSL(getShaderType()));
@@ -971,10 +988,6 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
     else if (getShaderType() == GL_COMPUTE_SHADER)
     {
         driverUniforms->addComputeDriverUniformsToShader(root, &getSymbolTable());
-        const bool atomicCounters =
-            std::any_of(mUniforms.begin(), mUniforms.end(), [](const ShaderVariable &uniform) {
-                return uniform.active && gl::IsAtomicCounterType(uniform.type);
-            });
         if (atomicCounters &&
             !RewriteAtomicCounters(this, root, &getSymbolTable(),
                                    driverUniforms->getAcbBufferOffsets(), nullptr, 1))
@@ -1372,9 +1385,14 @@ bool TranslatorMSL::translateImpl(TInfoSinkBase &sink,
                 const bool atomic  = oldVar.symbolType() == SymbolType::AngleInternal &&
                                      type.getInterfaceBlock()->name() == "ANGLEAtomicCounters";
                 const size_t count = type.getArraySizeProduct();
-                if (getShaderType() != GL_COMPUTE_SHADER ||
-                    (!atomic && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
-                                         : storageIndex + count > kMetalComputeStorageBuffers)))
+                if (getShaderType() != GL_COMPUTE_SHADER)
+                {
+                    getInfoSink().info << "Metal graphics storage blocks are not supported.\n";
+                    storageSupported = false;
+                    return;
+                }
+                if (!atomic && (uniform ? computeUniformIndex + count > kMetalComputeUniformBuffers
+                                        : storageIndex + count > kMetalComputeStorageBuffers))
                 {
                     getInfoSink().info << "Metal compute supports at most eight storage block "
                                           "elements and twelve uniform block elements.\n";

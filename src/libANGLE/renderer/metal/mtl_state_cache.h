@@ -589,7 +589,8 @@ class RenderPipelineDesc
     constexpr RenderPipelineDesc()
         : mInputPrimitiveTopology(MTLPrimitiveTopologyClassUnspecified),
           mAlphaToCoverageEnabled(false),
-          mRasterizationType(static_cast<uint32_t>(RenderPipelineRasterization::Enabled))
+          mRasterizationType(static_cast<uint32_t>(RenderPipelineRasterization::Enabled)),
+          mArrayDrawEmulation(false)
     {}
     bool operator==(const RenderPipelineDesc &rhs) const = default;
     size_t hash() const;
@@ -615,6 +616,8 @@ class RenderPipelineDesc
         mAlphaToCoverageEnabled = static_cast<uint32_t>(value);
     }
     bool getAlphaToCoverageEnabled() const { return mAlphaToCoverageEnabled; }
+    void setArrayDrawEmulation(bool value) { mArrayDrawEmulation = value; }
+    bool getArrayDrawEmulation() const { return mArrayDrawEmulation; }
     void setRasterizationType(RenderPipelineRasterization value)
     {
         mRasterizationType = static_cast<uint32_t>(value);
@@ -631,7 +634,8 @@ class RenderPipelineDesc
     // These flags are for emulation and do not correspond to any flags in
     // MTLRenderPipelineDescriptor descriptor. These flags should be used by
     // RenderPipelineCacheSpecializeShaderFactory.
-    uint32_t mRasterizationType : 16;  // RenderPipelineRasterization + padding.
+    uint32_t mRasterizationType : 15;  // RenderPipelineRasterization + padding.
+    uint32_t mArrayDrawEmulation : 1;
 };
 static_assert(alignof(RenderPipelineDesc) <= 4);
 static_assert(sizeof(RenderPipelineDesc) == 336);

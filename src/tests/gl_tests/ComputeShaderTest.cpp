@@ -5824,22 +5824,12 @@ void main() {
 }
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ComputeShaderTest);
-#if defined(ANGLE_METAL_COMPUTE_TESTS)
-ANGLE_INSTANTIATE_TEST_ES31_AND(ComputeShaderTest,
-                                ES31_VULKAN().enable(Feature::ForceRobustResourceInit),
-                                ES31_METAL());
-#else
 ANGLE_INSTANTIATE_TEST_ES31_AND(ComputeShaderTest,
                                 ES31_VULKAN().enable(Feature::ForceRobustResourceInit));
-#endif
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(ComputeShaderTestES3);
 ANGLE_INSTANTIATE_TEST_ES3(ComputeShaderTestES3);
 
 GTEST_ALLOW_UNINSTANTIATED_PARAMETERIZED_TEST(StorageImageRenderProgramTest);
-#if defined(ANGLE_METAL_COMPUTE_TESTS)
-ANGLE_INSTANTIATE_TEST_ES31_AND(StorageImageRenderProgramTest, ES31_METAL());
-#else
 ANGLE_INSTANTIATE_TEST_ES31(StorageImageRenderProgramTest);
-#endif
 }  // namespace

@@ -113,8 +113,10 @@ size_t GetVertexCount(BufferMtl *srcBuffer,
     bytes -= srcFormatSize;
 
     // Count how many strides fit remaining space.
-    if (bytes > 0)
+    if (bytes > 0 && binding.getStride() != 0)
+    {
         numVertices += static_cast<size_t>(bytes) / binding.getStride();
+    }
 
     return numVertices;
 }
@@ -135,8 +137,10 @@ size_t GetVertexCountWithConversion(BufferMtl *srcBuffer,
     bytes -= srcFormatSize;
 
     // Count how many strides fit remaining space.
-    if (bytes > 0)
+    if (bytes > 0 && binding.getStride() != 0)
+    {
         numVertices += static_cast<size_t>(bytes) / binding.getStride();
+    }
 
     return numVertices;
 }
@@ -245,6 +249,18 @@ angle::Result VertexArrayMtl::syncState(const gl::Context *context,
     const std::vector<gl::VertexAttribute> &attribs = mState.getVertexAttributes();
     const std::vector<gl::VertexBinding> &bindings  = mState.getVertexBindings();
 
+    // Bindings can be shared by multiple attributes, including disabled ones.
+    // Observe storage changes while any enabled attribute uses the binding.
+    mContentsObserverBindingsMask.reset();
+    mContentsObserverBindingsMask.set(gl::kElementArrayBufferIndex);
+    for (const gl::VertexAttribute &attrib : attribs)
+    {
+        if (attrib.enabled && getVertexArrayBuffer(attrib.bindingIndex))
+        {
+            mContentsObserverBindingsMask.set(attrib.bindingIndex);
+        }
+    }
+
     for (size_t dirtyBit : dirtyBits)
     {
         switch (dirtyBit)
@@ -266,21 +282,25 @@ angle::Result VertexArrayMtl::syncState(const gl::Context *context,
 
                 ANGLE_VERTEX_INDEX_CASES(ANGLE_VERTEX_DIRTY_ATTRIB_FUNC)
 
-#define ANGLE_VERTEX_DIRTY_BINDING_FUNC(INDEX)                                                    \
-    case gl::VertexArray::DIRTY_BIT_BINDING_0 + INDEX:                                            \
-        ANGLE_TRY(syncDirtyAttrib(context, attribs[INDEX], bindings[attribs[INDEX].bindingIndex], \
-                                  INDEX));                                                        \
-        mVertexArrayDirty = true;                                                                 \
-        (*bindingBits)[INDEX].reset();                                                            \
+#define ANGLE_VERTEX_DIRTY_BINDING_FUNC(INDEX)                                                 \
+    case gl::VertexArray::DIRTY_BIT_BINDING_0 + INDEX:                                         \
+        for (size_t location : bindings[INDEX].getBoundAttributesMask())                       \
+        {                                                                                      \
+            ANGLE_TRY(syncDirtyAttrib(context, attribs[location], bindings[INDEX], location)); \
+        }                                                                                      \
+        mVertexArrayDirty = true;                                                              \
+        (*bindingBits)[INDEX].reset();                                                         \
         break;
 
                 ANGLE_VERTEX_INDEX_CASES(ANGLE_VERTEX_DIRTY_BINDING_FUNC)
 
-#define ANGLE_VERTEX_DIRTY_BUFFER_DATA_FUNC(INDEX)                                                \
-    case gl::VertexArray::DIRTY_BIT_BUFFER_DATA_0 + INDEX:                                        \
-        ANGLE_TRY(syncDirtyAttrib(context, attribs[INDEX], bindings[attribs[INDEX].bindingIndex], \
-                                  INDEX));                                                        \
-        mVertexDataDirty = true;                                                                  \
+#define ANGLE_VERTEX_DIRTY_BUFFER_DATA_FUNC(INDEX)                                             \
+    case gl::VertexArray::DIRTY_BIT_BUFFER_DATA_0 + INDEX:                                     \
+        for (size_t location : bindings[INDEX].getBoundAttributesMask())                       \
+        {                                                                                      \
+            ANGLE_TRY(syncDirtyAttrib(context, attribs[location], bindings[INDEX], location)); \
+        }                                                                                      \
+        mVertexDataDirty = true;                                                               \
         break;
 
                 ANGLE_VERTEX_INDEX_CASES(ANGLE_VERTEX_DIRTY_BUFFER_DATA_FUNC)
@@ -301,7 +321,8 @@ angle::Result VertexArrayMtl::syncState(const gl::Context *context,
 angle::Result VertexArrayMtl::setupDraw(const gl::Context *glContext,
                                         mtl::RenderCommandEncoder *cmdEncoder,
                                         bool *vertexDescChanged,
-                                        mtl::VertexDesc *vertexDescOut)
+                                        mtl::VertexDesc *vertexDescOut,
+                                        bool arrayDrawEmulation)
 {
     // NOTE(hqle): consider only updating dirty attributes
     bool dirty = mVertexArrayDirty || *vertexDescChanged;
@@ -393,10 +414,28 @@ angle::Result VertexArrayMtl::setupDraw(const gl::Context *glContext,
                                                          /*offset*/ 0, bufferIdx};
                 MTLVertexStepFunction stepFunction = MTLVertexStepFunctionPerVertex;
                 uint32_t stepRate                  = 1;
-                if (binding.getDivisor() != 0)
+                if (binding.getStride() == 0)
+                {
+                    stepFunction = MTLVertexStepFunctionConstant;
+                    stepRate     = 0;
+                }
+                else if (binding.getDivisor() != 0)
                 {
                     stepFunction = MTLVertexStepFunctionPerInstance;
                     stepRate     = binding.getDivisor();
+                    if (arrayDrawEmulation)
+                    {
+                        // A GL instance is represented by two native instances.
+                        // Divisors above GLsizei's range never advance beyond baseInstance.
+                        if (stepRate > std::numeric_limits<GLsizei>::max())
+                        {
+                            stepRate = std::numeric_limits<uint32_t>::max();
+                        }
+                        else
+                        {
+                            stepRate *= 2;
+                        }
+                    }
                 }
 
                 // Metal does not allow the sum of the buffer binding
@@ -404,7 +443,10 @@ angle::Result VertexArrayMtl::setupDraw(const gl::Context *glContext,
                 // than the buffer length.
                 // In OpenGL, this is valid only when a draw call accesses just
                 // one vertex, so just replace the stride with the format size.
-                uint32_t stride = mCurrentArrayBufferStrides[v];
+                uint32_t stride =
+                    binding.getStride() == 0
+                        ? mCurrentArrayBufferFormats[v]->actualAngleFormat().pixelBytes
+                        : mCurrentArrayBufferStrides[v];
                 if (mCurrentArrayBuffers[v])
                 {
                     const size_t length = mCurrentArrayBuffers[v]->getCurrentBuffer()->size();
@@ -594,7 +636,6 @@ angle::Result VertexArrayMtl::syncDirtyAttrib(const gl::Context *glContext,
 {
     ContextMtl *contextMtl = mtl::GetImpl(glContext);
     ASSERT(mtl::kMaxVertexAttribs > attribIndex);
-    mContentsObserverBindingsMask.reset(attrib.bindingIndex);
 
     if (attrib.enabled)
     {
@@ -604,24 +645,25 @@ angle::Result VertexArrayMtl::syncDirtyAttrib(const gl::Context *glContext,
         if (bufferGL)
         {
             BufferMtl *bufferMtl = mtl::GetImpl(bufferGL);
-            // https://bugs.webkit.org/show_bug.cgi?id=236733
-            // even non-converted buffers need to be observed for potential
-            // data rebinds.
-            mContentsObserverBindingsMask.set(attrib.bindingIndex);
+            gl::VertexBinding effectiveBinding(static_cast<GLuint>(attribIndex));
+            effectiveBinding.setStride(binding.getStride());
+            effectiveBinding.setDivisor(binding.getDivisor());
+            effectiveBinding.setOffset(binding.getOffset() + attrib.relativeOffset);
             bool needConversion =
                 format.actualFormatId != format.intendedFormatId ||
-                (binding.getOffset() % mtl::kVertexAttribBufferStrideAlignment) != 0 ||
+                (effectiveBinding.getOffset() % mtl::kVertexAttribBufferStrideAlignment) != 0 ||
                 (binding.getStride() < format.actualAngleFormat().pixelBytes) ||
                 (binding.getStride() % mtl::kVertexAttribBufferStrideAlignment) != 0;
 
             if (needConversion)
             {
-                ANGLE_TRY(convertVertexBuffer(glContext, bufferMtl, binding, attribIndex, format));
+                ANGLE_TRY(convertVertexBuffer(glContext, bufferMtl, effectiveBinding, attribIndex,
+                                              format));
             }
             else
             {
                 mCurrentArrayBuffers[attribIndex]       = bufferMtl;
-                mCurrentArrayBufferOffsets[attribIndex] = binding.getOffset();
+                mCurrentArrayBufferOffsets[attribIndex] = effectiveBinding.getOffset();
                 mCurrentArrayBufferStrides[attribIndex] = binding.getStride();
 
                 mCurrentArrayBufferFormats[attribIndex] = &format;
@@ -1106,11 +1148,15 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
     {
         VertexConversionBufferMtl *vertexConversionMtl =
             static_cast<VertexConversionBufferMtl *>(conversion);
-        ASSERT((binding.getOffset() - vertexConversionMtl->offset) % binding.getStride() == 0);
+        ASSERT((binding.getStride()
+                    ? (binding.getOffset() - vertexConversionMtl->offset) % binding.getStride() == 0
+                    : binding.getOffset() == vertexConversionMtl->offset));
         mConvertedArrayBufferHolders[attribIndex].set(conversion->buffer.buffer());
         mCurrentArrayBufferOffsets[attribIndex] =
             conversion->buffer.offset() +
-            stride * ((binding.getOffset() - vertexConversionMtl->offset) / binding.getStride());
+            (binding.getStride() ? stride * ((binding.getOffset() - vertexConversionMtl->offset) /
+                                             binding.getStride())
+                                 : 0);
 
         mCurrentArrayBuffers[attribIndex]       = &mConvertedArrayBufferHolders[attribIndex];
         mCurrentArrayBufferFormats[attribIndex] = &convertedFormat;
@@ -1144,9 +1190,11 @@ angle::Result VertexArrayMtl::convertVertexBuffer(const gl::Context *glContext,
     mConvertedArrayBufferHolders[attribIndex].set(conversion->buffer.buffer());
     mCurrentArrayBufferOffsets[attribIndex] =
         conversion->buffer.offset() +
-        stride *
-            ((binding.getOffset() - static_cast<VertexConversionBufferMtl *>(conversion)->offset) /
-             binding.getStride());
+        (binding.getStride()
+             ? stride * ((binding.getOffset() -
+                          static_cast<VertexConversionBufferMtl *>(conversion)->offset) /
+                         binding.getStride())
+             : 0);
     mCurrentArrayBuffers[attribIndex]       = &mConvertedArrayBufferHolders[attribIndex];
     mCurrentArrayBufferFormats[attribIndex] = &convertedFormat;
     mCurrentArrayBufferStrides[attribIndex] = stride;

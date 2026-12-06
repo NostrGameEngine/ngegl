@@ -8,6 +8,7 @@
 //
 
 #include "libANGLE/renderer/metal/ContextMtl.h"
+#include "libANGLE/renderer/metal/mtl_draw_command_conversion.h"
 
 #include <TargetConditionals.h>
 #include <cstdint>
@@ -47,8 +48,6 @@ namespace rx
 
 namespace
 {
-constexpr size_t kIndirectLineLoopPacketSize    = 8 * sizeof(uint32_t);
-constexpr size_t kIndirectLineLoopIndicesOffset = 6 * sizeof(uint32_t);
 
 #if TARGET_OS_OSX
 // Unlimited triangle fan buffers
@@ -187,8 +186,8 @@ GLint GetOwnershipIdentity(const egl::AttributeMap &attribs)
     return attribs.getAsInt(EGL_CONTEXT_METAL_OWNERSHIP_IDENTITY_ANGLE, 0);
 }
 
-// Compute pipelines use the component program's executable so uniforms,
-// resource binding changes and executable lifetime keep their original owner.
+// The frontend retains installed component executables. Compute dispatch and
+// graphics stage setup consume each component's original resource state.
 class ProgramPipelineMtl final : public ProgramPipelineImpl
 {
   public:
@@ -199,14 +198,15 @@ class ProgramPipelineMtl final : public ProgramPipelineImpl
                        const gl::ProgramMergedVaryings &,
                        const gl::ProgramVaryingPacking &) override
     {
-        bool computeOnly = bool(mState.getShaderProgramExecutable(gl::ShaderType::Compute));
+        // Interface matching and retained component ownership are handled by
+        // ProgramPipeline. Native stage functions are selected at draw setup.
         for (gl::ShaderType type : mState.getExecutable().getLinkedShaderStages())
         {
-            computeOnly = computeOnly && type == gl::ShaderType::Compute;
+            ANGLE_CHECK(mtl::GetImpl(context),
+                        type == gl::ShaderType::Vertex || type == gl::ShaderType::Fragment ||
+                            type == gl::ShaderType::Compute,
+                        "Unsupported Metal program-pipeline stage", GL_INVALID_OPERATION);
         }
-        ANGLE_CHECK(mtl::GetImpl(context), computeOnly,
-                    "Metal separable pipelines currently require a compute stage only",
-                    GL_INVALID_OPERATION);
         return angle::Result::Continue;
     }
 };
@@ -279,9 +279,9 @@ angle::Result ContextMtl::initialize(const angle::ImageLoadContext &imageLoadCon
     mLineLoopIndexBuffer.initialize(this, 0, mtl::kIndexBufferOffsetAlignment,
                                     kMaxTriFanLineLoopBuffersPerFrame,
                                     mtl::TrackBufferInContext::Yes);
-    mLineLoopLastSegmentIndexBuffer.initialize(
-        this, 2 * sizeof(uint32_t), mtl::kIndexBufferOffsetAlignment,
-        kMaxTriFanLineLoopBuffersPerFrame, mtl::TrackBufferInContext::Yes);
+    mLineLoopLastSegmentIndexBuffer.initialize(this, 64 * 1024, mtl::kIndexBufferOffsetAlignment,
+                                               kMaxTriFanLineLoopBuffersPerFrame,
+                                               mtl::TrackBufferInContext::Yes);
 
     mContextDevice.set(mDisplay->getMetalDevice());
 
@@ -531,6 +531,20 @@ angle::Result ContextMtl::drawArraysImpl(const gl::Context *context,
     if (mCullAllPolygons && gl::IsPolygonMode(mode))
     {
         return angle::Result::Continue;
+    }
+    const GLsizei minimumCount = mode == gl::PrimitiveMode::Points ? 1
+                                 : gl::IsPolygonMode(mode)         ? 3
+                                                                   : 2;
+    if (count < minimumCount)
+    {
+        return angle::Result::Continue;
+    }
+    if (!mState.isTransformFeedbackActiveUnpaused() &&
+        (mode == gl::PrimitiveMode::TriangleFan || mode == gl::PrimitiveMode::LineLoop ||
+         requiresIndexRewrite(context->getState(), mode)))
+    {
+        return drawConvertedDirect(context, mode, first, count, gl::DrawElementsType::InvalidEnum,
+                                   nullptr, instances, 0, baseInstance);
     }
     if (requiresIndexRewrite(context->getState(), mode))
     {
@@ -839,6 +853,22 @@ angle::Result ContextMtl::drawElementsImpl(const gl::Context *context,
         return angle::Result::Continue;
     }
 
+    const GLsizei minimumCount = mode == gl::PrimitiveMode::Points ? 1
+                                 : gl::IsPolygonMode(mode)         ? 3
+                                                                   : 2;
+    if (count < minimumCount)
+    {
+        return angle::Result::Continue;
+    }
+    const bool strip =
+        mode == gl::PrimitiveMode::LineStrip || mode == gl::PrimitiveMode::TriangleStrip;
+    if (mode == gl::PrimitiveMode::TriangleFan || mode == gl::PrimitiveMode::LineLoop ||
+        getState().isPrimitiveRestartEnabled() || requiresIndexRewrite(getState(), mode) ||
+        (type == gl::DrawElementsType::UnsignedShort && strip))
+    {
+        return drawConvertedDirect(context, mode, 0, count, type, indices, instances, baseVertex,
+                                   baseInstance);
+    }
     if (mode == gl::PrimitiveMode::TriangleFan)
     {
         return drawTriFanElements(context, count, type, indices, instanceCount, baseVertex,
@@ -995,16 +1025,81 @@ angle::Result ContextMtl::drawRangeElementsBaseVertex(const gl::Context *context
     return drawElementsImpl(context, mode, count, type, indices, 0, baseVertex, 0);
 }
 
+angle::Result ContextMtl::drawConvertedDirect(const gl::Context *context,
+                                              gl::PrimitiveMode mode,
+                                              GLint first,
+                                              GLsizei count,
+                                              gl::DrawElementsType type,
+                                              const void *indices,
+                                              GLsizei instances,
+                                              GLint baseVertex,
+                                              GLuint baseInstance)
+{
+    ASSERT(!getState().isTransformFeedbackActiveUnpaused());
+    const bool arrays = type == gl::DrawElementsType::InvalidEnum;
+    const auto *elementBuffer =
+        arrays ? nullptr : getState().getVertexArray()->getElementArrayBuffer();
+    const size_t indexBytes        = arrays ? 0 : size_t(count) * gl::GetDrawElementsTypeSize(type);
+    const size_t clientBytes       = !arrays && !elementBuffer ? indexBytes : 0;
+    constexpr size_t kCommandBytes = 5 * sizeof(uint32_t);
+    mtl::BufferSlice packet;
+    mLineLoopLastSegmentIndexBuffer.releaseInFlightBuffers(this);
+    ANGLE_TRY(mLineLoopLastSegmentIndexBuffer.allocate(this, kCommandBytes + clientBytes, &packet));
+    auto upload = packet.buffer()->mapWithOpt(this, false, true, packet.offset(),
+                                              kCommandBytes + clientBytes);
+    const std::array<uint32_t, 5> command = {
+        static_cast<uint32_t>(count), static_cast<uint32_t>(instances ? instances : 1), 0,
+        static_cast<uint32_t>(arrays ? first : baseVertex), baseInstance};
+    std::memcpy(upload.data(), command.data(), kCommandBytes);
+    if (clientBytes)
+    {
+        std::memcpy(upload.data() + kCommandBytes, indices, clientBytes);
+    }
+    packet.buffer()->unmap(this);
+    ANGLE_TRY(mLineLoopLastSegmentIndexBuffer.commit(this));
+
+    mtl::BufferRef source = packet.buffer();
+    size_t offset         = packet.offset() + kCommandBytes;
+    size_t available      = arrays ? size_t(count) : clientBytes;
+    if (elementBuffer)
+    {
+        const auto *buffer = mtl::GetImpl(elementBuffer);
+        source             = buffer->getCurrentBuffer();
+        offset             = reinterpret_cast<uintptr_t>(indices);
+        available = offset <= buffer->size() ? std::min(indexBytes, buffer->size() - offset) : 0;
+    }
+    mtl::BufferSlice converted;
+    ANGLE_TRY(prepareIndexedIndirectConversion(mode, type, packet.buffer(), packet.offset(), source,
+                                               available, &converted, offset));
+    bool noOp = false;
+    // Attribute streaming/conversion must see the original API range, not the
+    // generated list. Transform feedback retains its existing dedicated path.
+    ANGLE_TRY(setupDraw(context, first, count, instances, type, indices, false, &noOp));
+    if (!noOp)
+    {
+        const MTLPrimitiveType primitive = mode == gl::PrimitiveMode::Points ? MTLPrimitiveTypePoint
+                                           : gl::IsPolygonMode(mode) ? MTLPrimitiveTypeTriangle
+                                                                     : MTLPrimitiveTypeLine;
+        mRenderEncoder.drawIndexedIndirect(primitive, MTLIndexTypeUInt32, converted.buffer(),
+                                           converted.offset() + 8 * sizeof(uint32_t),
+                                           converted.buffer(), converted.offset());
+    }
+    return angle::Result::Continue;
+}
+
 angle::Result ContextMtl::prepareIndexedIndirectConversion(gl::PrimitiveMode mode,
                                                            gl::DrawElementsType type,
                                                            const mtl::BufferRef &arguments,
                                                            size_t argumentOffset,
                                                            const mtl::BufferRef &indices,
                                                            size_t indexBytes,
-                                                           mtl::BufferSlice *converted)
+                                                           mtl::BufferSlice *converted,
+                                                           size_t sourceByteOffset,
+                                                           bool arrayCommand)
 {
-    const size_t indexSize = gl::GetDrawElementsTypeSize(type);
-    const size_t capacity  = indexBytes / indexSize;
+    const size_t indexSize =
+        type == gl::DrawElementsType::InvalidEnum ? 0 : gl::GetDrawElementsTypeSize(type);
+    const size_t capacity  = indexSize ? indexBytes / indexSize : indexBytes;
     const size_t expansion = mode == gl::PrimitiveMode::Points ? 1
                              : gl::IsPolygonMode(mode)         ? 3
                                                                : 2;
@@ -1017,11 +1112,14 @@ angle::Result ContextMtl::prepareIndexedIndirectConversion(gl::PrimitiveMode mod
 #include <metal_stdlib>
 using namespace metal;
 
-uint sourceIndex(const device uchar *indices, uint index, uint size)
+uint sourceIndex(const device uchar *indices, uint index, uint size, ulong offset)
 {
-    if (size == 1u) return indices[index];
-    if (size == 2u) return reinterpret_cast<const device ushort *>(indices)[index];
-    return reinterpret_cast<const device uint *>(indices)[index];
+    if (size == 0u) return index;
+    const ulong address = offset + ulong(index) * size;
+    uint value = 0u;
+    for (uint byte = 0u; byte < size; ++byte)
+        value |= uint(indices[address + byte]) << (8u * byte);
+    return value;
 }
 
 void emitLine(device uint *indices, thread uint &count, uint a, uint b, bool last)
@@ -1043,14 +1141,16 @@ void emitTriangle(device uint *indices, thread uint &count, uint a, uint b, uint
 kernel void main0(const device uint *source [[buffer(0)]],
                   device uint *destination [[buffer(1)]],
                   const device uchar *input [[buffer(2)]],
-                  constant uint4 &params [[buffer(3)]])
+                  constant uint *params [[buffer(3)]])
 {
-    const uint capacity = params.x;
-    const uint indexSize = params.y;
-    const uint mode = params.z;
-    const bool restart = (params.w & 1u) != 0u;
-    const bool last = (params.w & 2u) != 0u;
-    const bool first = (params.w & 4u) != 0u;
+    const uint capacity = params[0];
+    const uint indexSize = params[1];
+    const uint mode = params[2];
+    const bool restart = (params[3] & 1u) != 0u;
+    const bool last = (params[3] & 2u) != 0u;
+    const bool first = (params[3] & 4u) != 0u;
+    const bool array = (params[3] & 8u) != 0u;
+    const ulong sourceOffset = ulong(params[4]) | (ulong(params[5]) << 32);
     const uint sentinel = indexSize == 1u ? 0xffu : indexSize == 2u ? 0xffffu : 0xffffffffu;
     const uint begin = source[2];
     const uint count = source[1] != 0u && begin < capacity
@@ -1061,7 +1161,7 @@ kernel void main0(const device uint *source [[buffer(0)]],
     uint written = 0u, segment = 0u, origin = 0u, previous = 0u, older = 0u;
     for (uint i = 0u; i < count; ++i)
     {
-        const uint value = sourceIndex(input, begin + i, indexSize);
+        const uint value = sourceIndex(input, begin + i, indexSize, sourceOffset);
         if (restart && value == sentinel)
         {
             if (mode == 2u && segment > 1u)
@@ -1112,8 +1212,16 @@ kernel void main0(const device uint *source [[buffer(0)]],
     destination[0] = written;
     destination[1] = source[1];
     destination[2] = 0u;
-    destination[3] = source[3];
-    destination[4] = source[4];
+    if (array)
+    {
+        destination[3] = 0u;
+        destination[4] = source[3];
+    }
+    else
+    {
+        destination[3] = source[3];
+        destination[4] = source[4];
+    }
 }
 
 )");
@@ -1136,7 +1244,8 @@ kernel void main0(const device uint *source [[buffer(0)]],
                                                          &mIndirectIndexConversionBuffer));
     }
     *converted     = mtl::BufferSlice(mIndirectIndexConversionBuffer);
-    uint32_t flags = getState().isPrimitiveRestartEnabled() ? 1u : 0u;
+    uint32_t flags = indexSize && getState().isPrimitiveRestartEnabled() ? 1u : 0u;
+    flags |= arrayCommand ? 8u : 0u;
     if (mExecutable->hasFlatAttribute())
     {
         flags |=
@@ -1144,9 +1253,12 @@ kernel void main0(const device uint *source [[buffer(0)]],
                 ? 2u
                 : 4u;
     }
-    const std::array<uint32_t, 4> params = {static_cast<uint32_t>(capacity),
-                                            static_cast<uint32_t>(indexSize), gl::ToGLenum(mode),
-                                            flags};
+    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(capacity),
+                                            static_cast<uint32_t>(indexSize),
+                                            gl::ToGLenum(mode),
+                                            flags,
+                                            static_cast<uint32_t>(sourceByteOffset),
+                                            static_cast<uint32_t>(sourceByteOffset >> 32)};
     // End the previous render encoder before overwriting this scratch buffer.
     // Draws and conversions are ordered on the same queue, so MDI needs one
     // scratch allocation per context rather than one allocation per command.
@@ -1161,88 +1273,47 @@ kernel void main0(const device uint *source [[buffer(0)]],
     return angle::Result::Continue;
 }
 
-angle::Result ContextMtl::prepareIndirectLineLoop(const mtl::BufferRef &arguments,
-                                                  size_t argumentOffset,
-                                                  const mtl::BufferSlice &indices,
-                                                  gl::DrawElementsType nativeIndexType,
-                                                  mtl::BufferSlice *closing)
+angle::Result ContextMtl::prepareProceduralArrayDraw(gl::PrimitiveMode mode,
+                                                     const mtl::BufferRef &arguments,
+                                                     size_t argumentOffset,
+                                                     mtl::BufferSlice *packet)
 {
-    if (!mIndirectLineLoopFunction)
+    if (!mProceduralArrayDrawFunction)
     {
         mtl::TranslatedShaderInfo shader;
-        shader.metalShaderSource = std::make_shared<const std::string>(R"(
-#include <metal_stdlib>
-using namespace metal;
-kernel void main0(const device uint *source [[buffer(0)]],
-                  device uint *destination [[buffer(1)]],
-                  const device uchar *indices [[buffer(2)]],
-                  constant uint &indexSize [[buffer(3)]])
-{
-    const uint count = source[0];
-    const uint instances = source[1];
-    const bool visible = count > 1u && instances > 0u;
-    // Native indexed indirect arguments, a padding word, then two UInt32 indices.
-    destination[0] = visible ? 2u : 0u;
-    destination[1] = instances;
-    destination[2] = 0u;
-    destination[3] = indexSize ? source[3] : 0u;
-    destination[4] = indexSize ? source[4] : source[3];
-    uint first = 0u, last = 0u;
-    if (visible)
-    {
-        const size_t begin = source[2];
-        const size_t end = begin + size_t(count) - 1u;
-        if (indexSize == 2u)
-        {
-            const device ushort *data = reinterpret_cast<const device ushort *>(indices);
-            first = data[begin]; last = data[end];
-        }
-        else if (indexSize == 4u)
-        {
-            const device uint *data = reinterpret_cast<const device uint *>(indices);
-            first = data[begin]; last = data[end];
-        }
-        else
-        {
-            first = uint(begin); last = uint(end);
-        }
-    }
-    destination[6] = last;
-    destination[7] = first;
-}
-)");
+        shader.metalShaderSource =
+            std::make_shared<const std::string>(mtl::kProceduralArrayDrawShader);
         gl::InfoLog log;
         ANGLE_TRY(CreateMslShaderLib(this, log, &shader, {}));
-        mIndirectLineLoopFunction =
+        mProceduralArrayDrawFunction =
             angle::adoptObjCPtr([shader.metalLibrary.get() newFunctionWithName:@"main0"]);
-        ANGLE_CHECK(this, mIndirectLineLoopFunction, "Missing indirect line-loop kernel",
+        ANGLE_CHECK(this, mProceduralArrayDrawFunction, "Missing procedural array kernel",
                     GL_INVALID_OPERATION);
     }
     angle::ObjCPtr<id<MTLComputePipelineState>> pipeline;
     ANGLE_TRY(
-        getPipelineCache().getComputePipeline(this, mIndirectLineLoopFunction.get(), &pipeline));
-    // Reuse the private indirect scratch allocation. Each conversion ends the
-    // preceding render encoder before overwriting it, including within MDI.
-    if (!mIndirectIndexConversionBuffer ||
-        mIndirectIndexConversionBuffer->size() < kIndirectLineLoopPacketSize)
+        getPipelineCache().getComputePipeline(this, mProceduralArrayDrawFunction.get(), &pipeline));
+    constexpr size_t bytes = 64;
+    if (!mIndirectIndexConversionBuffer || mIndirectIndexConversionBuffer->size() < bytes)
     {
-        ANGLE_TRY(mtl::Buffer::MakeBufferWithStorageMode(this, MTLStorageModePrivate,
-                                                         kIndirectLineLoopPacketSize,
+        ANGLE_TRY(mtl::Buffer::MakeBufferWithStorageMode(this, MTLStorageModePrivate, bytes,
                                                          &mIndirectIndexConversionBuffer));
     }
-    *closing = mtl::BufferSlice(mIndirectIndexConversionBuffer);
-    const uint32_t indexSize =
-        nativeIndexType == gl::DrawElementsType::InvalidEnum
-            ? 0
-            : static_cast<uint32_t>(gl::GetDrawElementsTypeSize(nativeIndexType));
-    auto *encoder = getComputeCommandEncoder();
+    *packet        = mtl::BufferSlice(mIndirectIndexConversionBuffer);
+    uint32_t flags = 0;
+    if (mExecutable->hasFlatAttribute())
+    {
+        flags =
+            getState().getProvokingVertex() == gl::ProvokingVertexConvention::LastVertexConvention
+                ? 2u
+                : 4u;
+    }
+    const std::array<uint32_t, 2> params = {gl::ToGLenum(mode), flags};
+    auto *encoder                        = getComputeCommandEncoder();
     encoder->setComputePipelineState(pipeline.get());
     encoder->setBuffer(arguments, argumentOffset, 0);
-    encoder->setBufferForWrite(closing->buffer(), closing->offset(), 1);
-    // The unused array-draw input remains bound for Metal argument validation.
-    encoder->setBuffer(indexSize ? indices.buffer() : arguments,
-                       indexSize ? indices.offset() : argumentOffset, 2);
-    encoder->setData(indexSize, 3);
+    encoder->setBufferForWrite(packet->buffer(), packet->offset(), 1);
+    encoder->setData(params, 2);
     encoder->dispatch(MTLSizeMake(1, 1, 1), MTLSizeMake(1, 1, 1));
     return angle::Result::Continue;
 }
@@ -1251,44 +1322,79 @@ angle::Result ContextMtl::drawArraysIndirect(const gl::Context *context,
                                              gl::PrimitiveMode mode,
                                              const void *indirect)
 {
-    // The initial integration supports native topologies. Keep unsupported
-    // conversions explicit while the public GLES 3.1 profile remains gated.
     ANGLE_CHECK(
         this,
-        mode != gl::PrimitiveMode::TriangleFan && !requiresIndexRewrite(getState(), mode) &&
-            !getState().isTransformFeedbackActiveUnpaused() && !context->hasAnyActiveClientAttrib(),
-        "Indirect draw requires GPU primitive conversion for this state", GL_INVALID_OPERATION);
-    const auto arguments = mtl::GetImpl(getState().getTargetBuffer(gl::BufferBinding::DrawIndirect))
-                               ->getCurrentBuffer();
-    const size_t offset  = reinterpret_cast<uintptr_t>(indirect);
-    const bool lineLoop  = mode == gl::PrimitiveMode::LineLoop;
-    mtl::BufferSlice closing;
-    if (lineLoop)
+        !getState().isTransformFeedbackActiveUnpaused() && !context->hasAnyActiveClientAttrib(),
+        "Array indirect draw requires buffer-backed attributes and inactive feedback",
+        GL_INVALID_OPERATION);
+    auto arguments = mtl::GetImpl(getState().getTargetBuffer(gl::BufferBinding::DrawIndirect))
+                         ->getCurrentBuffer();
+    size_t offset  = reinterpret_cast<uintptr_t>(indirect);
+    const bool convert = mode == gl::PrimitiveMode::TriangleFan ||
+                         mode == gl::PrimitiveMode::LineLoop ||
+                         requiresIndexRewrite(getState(), mode);
+    bool procedural = false;
+    mtl::BufferSlice converted;
+    if (convert)
     {
-        ANGLE_TRY(prepareIndirectLineLoop(arguments, offset, {}, gl::DrawElementsType::InvalidEnum,
-                                          &closing));
+        // This is metadata only. Never inspect an indirect count or vertex value on the CPU.
+        GLint64 limit   = std::numeric_limits<GLint64>::max();
+        const auto *vao = getState().getVertexArray();
+        for (size_t location : context->getActiveBufferedAttribsMask())
+        {
+            const auto &attribute = vao->getVertexAttributes()[location];
+            const auto &binding   = vao->getVertexBindings()[attribute.bindingIndex];
+            if (binding.getDivisor())
+            {
+                continue;
+            }
+            gl::VertexAttribute range(attribute.bindingIndex);
+            range.format         = attribute.format;
+            range.relativeOffset = attribute.relativeOffset;
+            range.updateCachedElementLimit(
+                binding, vao->getVertexArrayBuffer(attribute.bindingIndex)->getSize());
+            limit = std::min(limit, std::max<GLint64>(0, range.getCachedElementLimit()));
+        }
+        procedural = limit == std::numeric_limits<GLint64>::max();
+        if (procedural)
+        {
+            ANGLE_TRY(prepareProceduralArrayDraw(mode, arguments, offset, &converted));
+        }
+        else
+        {
+            ANGLE_TRY(prepareIndexedIndirectConversion(
+                mode, gl::DrawElementsType::InvalidEnum, arguments, offset, arguments,
+                static_cast<size_t>(limit), &converted, 0, true));
+        }
+        arguments = converted.buffer();
+        offset    = converted.offset();
     }
     ANGLE_TRY(resyncDrawFramebufferIfNeeded(context));
     if (mCullAllPolygons && gl::IsPolygonMode(mode))
     {
         return angle::Result::Continue;
     }
-    // No argument values are needed for native VAOs or inactive transform
-    // feedback. The GPU reads count, instanceCount and first at execution time.
     bool noOp = false;
-    ANGLE_TRY(
-        setupDraw(context, 0, 0, 1, gl::DrawElementsType::InvalidEnum, nullptr, false, &noOp));
+    ANGLE_TRY(setupDraw(context, 0, 0, 1, gl::DrawElementsType::InvalidEnum, nullptr, false, &noOp,
+                        procedural));
     if (!noOp)
     {
-        mRenderEncoder.drawIndirect(
-            mtl::GetPrimitiveType(lineLoop ? gl::PrimitiveMode::LineStrip : mode), arguments,
-            offset);
-        if (lineLoop)
+        const MTLPrimitiveType primitive =
+            gl::IsPolygonMode(mode) ? MTLPrimitiveTypeTriangle : MTLPrimitiveTypeLine;
+        if (procedural)
         {
-            mRenderEncoder.drawIndexedIndirect(MTLPrimitiveTypeLine, MTLIndexTypeUInt32,
-                                               closing.buffer(),
-                                               closing.offset() + kIndirectLineLoopIndicesOffset,
-                                               closing.buffer(), closing.offset());
+            mRenderEncoder.setBuffer(gl::ShaderType::Vertex, arguments, offset + 32,
+                                     mtl::kArrayDrawCommandBufferBindingIndex);
+            mRenderEncoder.drawIndirect(primitive, arguments, offset);
+        }
+        else if (convert)
+        {
+            mRenderEncoder.drawIndexedIndirect(primitive, MTLIndexTypeUInt32, arguments,
+                                               offset + 32, arguments, offset);
+        }
+        else
+        {
+            mRenderEncoder.drawIndirect(mtl::GetPrimitiveType(mode), arguments, offset);
         }
     }
     return checkCommandBufferError();
@@ -1313,15 +1419,13 @@ angle::Result ContextMtl::drawElementsIndirect(const gl::Context *context,
     const bool nativeStrip = mode == gl::PrimitiveMode::LineStrip ||
                              mode == gl::PrimitiveMode::TriangleStrip ||
                              mode == gl::PrimitiveMode::LineLoop;
-    const bool convert     = mode == gl::PrimitiveMode::TriangleFan ||
-                             getState().isPrimitiveRestartEnabled() ||
-                             requiresIndexRewrite(getState(), mode) ||
-                             (type == gl::DrawElementsType::UnsignedShort && nativeStrip);
+    const bool convert =
+        mode == gl::PrimitiveMode::TriangleFan || mode == gl::PrimitiveMode::LineLoop ||
+        getState().isPrimitiveRestartEnabled() || requiresIndexRewrite(getState(), mode) ||
+        (type == gl::DrawElementsType::UnsignedShort && nativeStrip);
     mtl::BufferSlice indexBuffer;
     gl::DrawElementsType nativeType;
     gl::PrimitiveMode nativeMode = mode;
-    const bool lineLoop          = mode == gl::PrimitiveMode::LineLoop && !convert;
-    mtl::BufferSlice closing;
     if (convert)
     {
         // Read the original byte/short/int representation so primitive restart
@@ -1342,11 +1446,6 @@ angle::Result ContextMtl::drawElementsIndirect(const gl::Context *context,
     {
         ANGLE_TRY(mtl::GetImpl(getState().getVertexArray())
                       ->getIndexBufferForIndirect(context, type, &indexBuffer, &nativeType));
-        if (lineLoop)
-        {
-            ANGLE_TRY(
-                prepareIndirectLineLoop(arguments, offset, indexBuffer, nativeType, &closing));
-        }
     }
     ANGLE_TRY(resyncDrawFramebufferIfNeeded(context));
     if (mCullAllPolygons && gl::IsPolygonMode(mode))
@@ -1357,17 +1456,9 @@ angle::Result ContextMtl::drawElementsIndirect(const gl::Context *context,
     ANGLE_TRY(setupDraw(context, 0, 0, 1, type, nullptr, false, &noOp));
     if (!noOp)
     {
-        mRenderEncoder.drawIndexedIndirect(
-            mtl::GetPrimitiveType(lineLoop ? gl::PrimitiveMode::LineStrip : nativeMode),
-            mtl::GetIndexType(nativeType), indexBuffer.buffer(), indexBuffer.offset(), arguments,
-            offset);
-        if (lineLoop)
-        {
-            mRenderEncoder.drawIndexedIndirect(MTLPrimitiveTypeLine, MTLIndexTypeUInt32,
-                                               closing.buffer(),
-                                               closing.offset() + kIndirectLineLoopIndicesOffset,
-                                               closing.buffer(), closing.offset());
-        }
+        mRenderEncoder.drawIndexedIndirect(mtl::GetPrimitiveType(nativeMode),
+                                           mtl::GetIndexType(nativeType), indexBuffer.buffer(),
+                                           indexBuffer.offset(), arguments, offset);
     }
     return checkCommandBufferError();
 }
@@ -2859,8 +2950,14 @@ angle::Result ContextMtl::setupDraw(const gl::Context *context,
                                     gl::DrawElementsType indexTypeOrNone,
                                     const void *indices,
                                     bool xfbPass,
-                                    bool *isNoOp)
+                                    bool *isNoOp,
+                                    bool arrayDrawEmulation)
 {
+    if (mRenderPipelineDesc.getArrayDrawEmulation() != arrayDrawEmulation)
+    {
+        mRenderPipelineDesc.setArrayDrawEmulation(arrayDrawEmulation);
+        invalidateRenderPipeline();
+    }
     ANGLE_TRY(setupDrawImpl(context, firstVertex, vertexOrIndexCount, instances, indexTypeOrNone,
                             indices, xfbPass, isNoOp));
     if (*isNoOp)
@@ -3310,7 +3407,8 @@ angle::Result ContextMtl::checkIfPipelineChanged(const gl::Context *context,
 
     // Obtain RenderPipelineDesc's vertex array descriptor.
     ANGLE_TRY(mVertexArray->setupDraw(context, &mRenderEncoder, &rppChange,
-                                      &mRenderPipelineDesc.vertexDescriptor));
+                                      &mRenderPipelineDesc.vertexDescriptor,
+                                      mRenderPipelineDesc.getArrayDrawEmulation()));
 
     if (rppChange)
     {

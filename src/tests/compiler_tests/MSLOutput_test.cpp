@@ -8,6 +8,7 @@
 //
 
 #include <regex>
+#include <utility>
 #include "GLSLANG/ShaderLang.h"
 #include "angle_gl.h"
 #include "gtest/gtest.h"
@@ -589,6 +590,50 @@ TEST_F(MSLOutputTest, KeywordConflict)
     compile(shaderString);
 }
 
+TEST_F(MSLOutputTest, CoreTextureGatherSamplersAndOffsets)
+{
+    compile(R"(#version 310 es
+        precision highp float;
+        precision highp int;
+        uniform highp sampler2D color2D;
+        uniform highp isampler2DArray integerArray;
+        uniform highp usamplerCube integerCube;
+        uniform highp sampler2DShadow depth2D;
+        uniform highp sampler2DArrayShadow depthArray;
+        uniform highp samplerCubeShadow depthCube;
+        out vec4 color;
+        void main() {
+            color = textureGather(color2D,vec2(.3),2)
+                + vec4(textureGather(integerArray,vec3(.3,.7,1),3))
+                + vec4(textureGather(integerCube,vec3(1,0,1),1))
+                + textureGather(depth2D,vec2(.3),.5)
+                + textureGather(depthArray,vec3(.3,.7,1),.5)
+                + textureGather(depthCube,vec3(1,0,1),.5);
+            color += textureGatherOffset(color2D,vec2(.3),ivec2(-8,7),1)
+                + vec4(textureGatherOffset(integerArray,vec3(.3,.7,1),ivec2(7,-8),0))
+                + textureGatherOffset(depth2D,vec2(.3),.5,ivec2(1,-1))
+                + textureGatherOffset(depthArray,vec3(.3,.7,1),.5,ivec2(-1,1));
+        }
+    )");
+    EXPECT_TRUE(foundInCode("ANGLE_textureGatherOffset"));
+    EXPECT_TRUE(foundInCode("gather_compare"));
+}
+
+// Arrays of vectors retain vector dimensions in the AST. Their constructor
+// arguments are elements/arrays, never scalar operands for an explicit cast.
+TEST_F(MSLVertexOutputTest, NestedVectorArrayConstructors)
+{
+    compile(R"(#version 310 es
+        uniform bool enabled;
+        void main() {
+            bvec3 row[1] = bvec3[1](bvec3(enabled,true,false));
+            bvec3 values[3][1] = bvec3[3][1](row,row,row);
+            gl_Position = vec4(values[2][0].x ? 1.0 : 0.0);
+        }
+    )");
+    EXPECT_TRUE(foundInCode("array<"));
+}
+
 TEST_F(MSLVertexOutputTest, Vertex)
 {
     const std::string &shaderString =
@@ -1163,6 +1208,57 @@ TEST_F(MSLOutputTest, StructAndVarDeclarationSeparationNoCrash3)
     const char kShader[] = R"(#version 300 es
  void main(){struct S1{mediump vec4 v;}l;struct S2{S1 s1;}s2;s2=s2,l=l,1;})";
     compile(kShader);
+}
+
+// Explicit precise math preserves the quadrant for zero x inputs.
+TEST_F(MSLOutputTest, PreciseTwoArgumentAtan)
+{
+    compile(R"(#version 310 es
+        precision lowp float;
+        uniform vec2 inputValue;
+        out vec4 color;
+        void main() { color = vec4(atan(inputValue.x, inputValue.y)); }
+    )");
+    EXPECT_TRUE(foundInCode("metal::precise::atan2"));
+}
+
+// The GLSL builtin is a per-invocation Metal query, also inside user functions.
+TEST_F(MSLOutputTest, FragmentHelperInvocation)
+{
+    compile(R"(#version 310 es
+        precision highp float;
+        out vec4 color;
+        bool helper() { return gl_HelperInvocation; }
+        void main() {
+            color = vec4(helper() ? dFdx(gl_FragCoord.x) : 0.0);
+        }
+    )");
+    EXPECT_TRUE(foundInCode("metal::simd_is_helper_thread()"));
+    EXPECT_TRUE(notFoundInCode("gl_HelperInvocation"));
+}
+
+// Struct flattening must retain interpolation on every member and matrix column.
+TEST_F(MSLOutputTest, StructVaryingInterpolationQualifiers)
+{
+    getResources()->OES_shader_multisample_interpolation = 1;
+    for (const auto &test :
+         {std::pair{"sample", "[[sample_perspective]]"},
+          std::pair{"centroid", "[[centroid_perspective]]"}, std::pair{"flat", "[[flat]]"}})
+    {
+        SCOPED_TRACE(test.first);
+        const std::string source = std::string(R"(#version 310 es
+            #extension GL_OES_shader_multisample_interpolation : require
+            precision highp float;
+            struct Data { float x; vec2 y; mat2 basis; };
+        )") + test.first + R"( in Data data;
+            out vec4 color;
+            void main() {
+                color = vec4(data.x, data.y.x, data.y.y, data.basis[1][1]);
+            }
+        )";
+        compile(source);
+        EXPECT_TRUE(foundInCode(test.second));
+    }
 }
 
 TEST_F(MSLOutputTest, MultisampleInterpolationNoCrash)

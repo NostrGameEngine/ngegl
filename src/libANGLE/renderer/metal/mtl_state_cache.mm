@@ -622,18 +622,19 @@ void RenderPassDesc::convertToMetalDesc(MTLRenderPassDescriptor *objCDesc,
     ToObjC(depthAttachment, objCDesc.depthAttachment);
     ToObjC(stencilAttachment, objCDesc.stencilAttachment);
 
+    // This Objective-C descriptor is reused across render passes. Replace the
+    // sample count for attached passes too, otherwise an attachmentless pass's
+    // override can survive and disagree with the next MSAA pipeline.
+    objCDesc.defaultRasterSampleCount = rasterSampleCount;
     if ((defaultWidth | defaultHeight) != 0)
     {
-        objCDesc.renderTargetWidth        = defaultWidth;
-        objCDesc.renderTargetHeight       = defaultHeight;
-        objCDesc.defaultRasterSampleCount = 1;
+        objCDesc.renderTargetWidth  = defaultWidth;
+        objCDesc.renderTargetHeight = defaultHeight;
     }
     else
     {
         objCDesc.renderTargetWidth  = 0;
         objCDesc.renderTargetHeight = 0;
-        // No need to reset defaultRasterSampleCount as it is only applied when no attachments are
-        // provided.
     }
 }
 

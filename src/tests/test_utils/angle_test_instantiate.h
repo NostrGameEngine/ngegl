@@ -149,15 +149,23 @@ struct CombinedPrintToStringParamName
             .enable(Feature::VaryingsRequireMatchingPrecisionInSpirv)                  \
             .enable(Feature::SimulateTileMemoryForTesting)
 
-#define ANGLE_ALL_TEST_PLATFORMS_ES31                                           \
-    ES31_OPENGL(), ES31_OPENGLES(), ES31_VULKAN(), ES31_VULKAN_SWIFTSHADER(),   \
-        ES31_VULKAN()                                                           \
-            .enable(Feature::EnableParallelCompileAndLink)                      \
-            .enable(Feature::VaryingsRequireMatchingPrecisionInSpirv),          \
-        ES31_VULKAN().disable(Feature::EnableCreateContextBackwardsCompatible), \
-        ES31_VULKAN_SWIFTSHADER()                                               \
-            .enable(Feature::EnableParallelCompileAndLink)                      \
-            .disable(Feature::SupportsGraphicsPipelineLibrary)                  \
+// Keep the unfinished Metal ES 3.1 profile confined to integration test builds.
+#if defined(ANGLE_METAL_COMPUTE_TESTS)
+#    define ANGLE_TEST_PLATFORM_ES31_METAL ES31_METAL(),
+#else
+#    define ANGLE_TEST_PLATFORM_ES31_METAL
+#endif
+
+#define ANGLE_ALL_TEST_PLATFORMS_ES31                                             \
+    ANGLE_TEST_PLATFORM_ES31_METAL ES31_OPENGL(), ES31_OPENGLES(), ES31_VULKAN(), \
+        ES31_VULKAN_SWIFTSHADER(),                                                \
+        ES31_VULKAN()                                                             \
+            .enable(Feature::EnableParallelCompileAndLink)                        \
+            .enable(Feature::VaryingsRequireMatchingPrecisionInSpirv),            \
+        ES31_VULKAN().disable(Feature::EnableCreateContextBackwardsCompatible),   \
+        ES31_VULKAN_SWIFTSHADER()                                                 \
+            .enable(Feature::EnableParallelCompileAndLink)                        \
+            .disable(Feature::SupportsGraphicsPipelineLibrary)                    \
             .enable(Feature::VaryingsRequireMatchingPrecisionInSpirv)
 
 #define ANGLE_ALL_TEST_PLATFORMS_ES32                                 \

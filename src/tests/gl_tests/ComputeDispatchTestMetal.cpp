@@ -2,14 +2,19 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+#include "libANGLE/Context.h"
+#include "libANGLE/Display.h"
+#include "libANGLE/validationESEXT_autogen.h"
 #include "test_utils/ANGLETest.h"
 #include "test_utils/gl_raii.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 
 using namespace angle;
 namespace
@@ -39,6 +44,391 @@ class ComputeDispatchTestMetal : public ANGLETest<>
         ASSERT_GL_NO_ERROR();
     }
 };
+
+// Attribute locations and buffer bindings are independent. Converted views of
+// one GPU-written binding must all refresh, even when another bound attribute
+// is disabled. Storage replacement must fan out to the same attribute set.
+TEST_P(ComputeDispatchTestMetal, GPUVertexBindingFanoutToConvertedAttributes)
+{
+    constexpr char producer[] = R"(#version 310 es
+        layout(local_size_x=6) in;
+        layout(std430,binding=0) buffer Data { int words[]; } data;
+        uniform uint base, phase;
+        void main() {
+            const vec2 p[6]=vec2[6](vec2(-1,-1),vec2(1,-1),vec2(-1,1),
+                                   vec2(-1,1),vec2(1,-1),vec2(1,1));
+            uint i=gl_LocalInvocationIndex, at=base+8u*i;
+            data.words[at]=int(p[i].x*65536.); data.words[at+1u]=int(p[i].y*65536.);
+            data.words[at+4u]=16384+8192*int(phase);
+            data.words[at+5u]=32768; data.words[at+6u]=65536; data.words[at+7u]=65536;
+        }
+    )";
+    constexpr char vertex[]   = R"(#version 310 es
+        layout(location=0) in vec2 position;
+        layout(location=1) in vec4 color;
+        out vec4 paint;
+        void main() { gl_Position=vec4(position,0,1); paint=color; }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        in vec4 paint; out vec4 color;
+        void main() { color=paint; }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(compute, producer);
+    ANGLE_GL_PROGRAM(render, vertex, fragment);
+    GLVertexArray vao;
+    glBindVertexArray(vao);
+    GLBuffer allocation;
+    glBindBuffer(GL_ARRAY_BUFFER, allocation);
+    std::vector<uint32_t> expected(128, 0xcdcdcdcdu);
+    glBufferData(GL_ARRAY_BUFFER, expected.size() * 4, expected.data(), GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, allocation);
+    glVertexAttribFormat(0, 2, GL_FIXED, GL_FALSE, 0);
+    glVertexAttribFormat(1, 4, GL_FIXED, GL_FALSE, 16);
+    glVertexAttribBinding(0, 10);
+    glVertexAttribBinding(1, 10);
+    glVertexAttribBinding(2, 10);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glBindVertexBuffer(10, allocation, 256, 32);
+    for (uint32_t phase = 0; phase < 4; ++phase)
+    {
+        SCOPED_TRACE(phase);
+        const uint32_t base = phase >= 2 ? 128u : 64u;
+        if (phase == 2)
+        {
+            expected.assign(256, 0xcdcdcdcdu);
+            glBufferData(GL_ARRAY_BUFFER, expected.size() * 4, expected.data(), GL_DYNAMIC_DRAW);
+            glBindVertexBuffer(10, allocation, base * 4, 32);
+        }
+        glUseProgram(compute);
+        glUniform1ui(glGetUniformLocation(compute, "phase"), phase);
+        glUniform1ui(glGetUniformLocation(compute, "base"), base);
+        glDispatchCompute(1, 1, 1);
+        glMemoryBarrier(GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+        glUseProgram(render);
+        glDrawArrays(GL_TRIANGLES, 0, 6);
+        ASSERT_GL_NO_ERROR();
+        EXPECT_PIXEL_NEAR(8, 8, static_cast<int>(std::round((.25f + .125f * phase) * 255.f)), 128,
+                          255, 255, 1);
+        constexpr int32_t p[6][2] = {{-65536, -65536}, {65536, -65536}, {-65536, 65536},
+                                     {-65536, 65536},  {65536, -65536}, {65536, 65536}};
+        for (size_t i = 0; i < 6; ++i)
+        {
+            expected[base + i * 8]     = static_cast<uint32_t>(p[i][0]);
+            expected[base + i * 8 + 1] = static_cast<uint32_t>(p[i][1]);
+            expected[base + i * 8 + 4] = 16384 + 8192 * phase;
+            expected[base + i * 8 + 5] = 32768;
+            expected[base + i * 8 + 6] = 65536;
+            expected[base + i * 8 + 7] = 65536;
+        }
+        const auto *actual = static_cast<const uint32_t *>(
+            glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, expected.size() * 4, GL_MAP_READ_BIT));
+        ASSERT_NE(actual, nullptr);
+        for (size_t word = 0; word < expected.size(); ++word)
+        {
+            EXPECT_EQ(actual[word], expected[word]) << word;
+        }
+        EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    }
+}
+
+// Gather uses compute's sampler/texture bindings, not the graphics-stage maps.
+// Check channels, offsets, clamped layers, shadow comparisons and binary reload.
+TEST_P(ComputeDispatchTestMetal, TextureGatherCoreSamplersAndBinary)
+{
+    constexpr char source[] = R"(#version 310 es
+        precision highp float;
+        precision highp int;
+        layout(local_size_x=1) in;
+        layout(binding=0) uniform highp usampler2D colors;
+        layout(binding=1) uniform highp sampler2DArray layers;
+        layout(binding=2) uniform highp sampler2DShadow depths;
+        layout(std430,binding=0) buffer Results {
+            uvec4 prefix[4]; uvec4 values[6]; uvec4 suffix[4];
+        } outputData;
+        void main() {
+            outputData.values[0]=textureGather(colors,vec2(.5),2);
+            outputData.values[1]=textureGatherOffset(colors,vec2(.5),ivec2(1,-1),2);
+            outputData.values[2]=uvec4(textureGather(layers,vec3(.5,.5,1.5),0));
+            outputData.values[3]=uvec4(textureGather(layers,vec3(.5,.5,-1.5),0));
+            outputData.values[4]=uvec4(textureGather(depths,vec2(.5),.5));
+            outputData.values[5]=uvec4(textureGatherOffset(depths,vec2(.5),.5,ivec2(1,-1)));
+        }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(program, source);
+    GLProgram binary;
+    reloadProgram(program, binary);
+    GLTexture colors, layers, depths;
+    const std::array<uint8_t, 16> texels = {1, 11, 21, 31, 2, 12, 22, 32,
+                                            3, 13, 23, 33, 4, 14, 24, 34};
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, colors);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8UI, 2, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, texels.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    std::array<float, 32> arrayTexels;
+    for (size_t i = 0; i < 8; ++i)
+    {
+        arrayTexels[i * 4]     = float(i < 4 ? 10 + i : 16 + i);
+        arrayTexels[i * 4 + 1] = 0;
+        arrayTexels[i * 4 + 2] = 0;
+        arrayTexels[i * 4 + 3] = 1;
+    }
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, layers);
+    glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA32F, 2, 2, 2);
+    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, 2, 2, 2, GL_RGBA, GL_FLOAT,
+                    arrayTexels.data());
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const std::array<float, 4> depthValues = {.125f, .375f, .625f, .875f};
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, depths);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT32F, 2, 2);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_DEPTH_COMPONENT, GL_FLOAT, depthValues.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LESS);
+    const std::array<uint32_t, 24> gathered = {23, 24, 22, 21, 22, 21, 23, 24, 22, 23, 21, 20,
+                                               12, 13, 11, 10, 1,  1,  0,  0,  0,  0,  1,  1};
+    std::array<uint32_t, 56> expected, initial;
+    expected.fill(0xcdcdcdcdu);
+    initial.fill(0xcdcdcdcdu);
+    std::copy(gathered.begin(), gathered.end(), expected.begin() + 16);
+    GLBuffer output;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, output);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, output);
+    for (GLuint active : {program.get(), binary.get()})
+    {
+        SCOPED_TRACE(active);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(initial), initial.data(), GL_DYNAMIC_DRAW);
+        glUseProgram(active);
+        glDispatchCompute(1, 1, 1);
+        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+        ASSERT_GL_NO_ERROR();
+        const auto *actual = static_cast<const uint32_t *>(
+            glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(expected), GL_MAP_READ_BIT));
+        ASSERT_NE(actual, nullptr);
+        for (size_t word = 0; word < expected.size(); ++word)
+        {
+            EXPECT_EQ(actual[word], expected[word]) << word;
+        }
+        EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    }
+}
+
+// Keep the quadrant of atan(y,x) when x is either sign of zero. Inputs
+// come from storage so constant folding cannot hide fast-math edge cases.
+TEST_P(ComputeDispatchTestMetal, AtanZeroAbscissaAndBinary)
+{
+    constexpr char source[] = R"(#version 310 es
+        precision lowp float;
+        precision highp int;
+        layout(local_size_x=1) in;
+        layout(std430,binding=3) readonly buffer Input { vec2 values[]; } inputData;
+        layout(std430,binding=0) buffer Output {
+            uvec4 prefix[4]; float values[6]; uvec4 suffix[4];
+        } outputData;
+        void main() {
+            uint i=gl_GlobalInvocationID.x;
+            outputData.values[i]=atan(inputData.values[i].x,inputData.values[i].y);
+        }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(program, source);
+    GLProgram binary;
+    reloadProgram(program, binary);
+    const std::array<float, 12> inputs  = {1, 0.0f, 1, -0.0f, -1, 0.0f, -1, -0.0f, 2, 2, 2, -2};
+    constexpr float pi                  = 3.14159265358979323846f;
+    const std::array<float, 6> expected = {pi / 2, pi / 2, -pi / 2, -pi / 2, pi / 4, 3 * pi / 4};
+    GLBuffer input, output;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, input);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(inputs), inputs.data(), GL_STATIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, input);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, output);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, output);
+    std::array<uint32_t, 40> initial;
+    initial.fill(0xcdcdcdcdu);
+    for (GLuint active : {program.get(), binary.get()})
+    {
+        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(initial), initial.data(), GL_DYNAMIC_DRAW);
+        glUseProgram(active);
+        glDispatchCompute(6, 1, 1);
+        glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+        ASSERT_GL_NO_ERROR();
+        const auto *actual = static_cast<const uint32_t *>(
+            glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(initial), GL_MAP_READ_BIT));
+        ASSERT_NE(actual, nullptr);
+        for (size_t i = 0; i < initial.size(); ++i)
+        {
+            if (i >= 16 && i < 22)
+            {
+                float angle;
+                memcpy(&angle, actual + i, sizeof(angle));
+                EXPECT_NEAR(angle, expected[i - 16], 0.001f) << i;
+            }
+            else
+            {
+                EXPECT_EQ(actual[i], initial[i]) << i;
+            }
+        }
+        EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    }
+}
+
+// Validate the complete command interval without encoding a native draw. This
+// also reproduces missing frontend checks safely with Metal validation enabled.
+TEST_P(ComputeDispatchTestMetal, MultiDrawCommandRanges)
+{
+    constexpr char vertex[]   = R"(#version 310 es
+        void main() { gl_Position=vec4(0,0,0,1); }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        out vec4 color;
+        void main() { color=vec4(1); }
+    )";
+    ANGLE_GL_PROGRAM(program, vertex, fragment);
+    glUseProgram(program);
+    GLVertexArray vao;
+    glBindVertexArray(vao);
+    GLBuffer commands, indices;
+    const std::array<uint32_t, 16> zeros = {};
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, commands);
+    glBufferData(GL_DRAW_INDIRECT_BUFFER, sizeof(zeros), zeros.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(zeros), zeros.data(), GL_STATIC_DRAW);
+    auto *display          = static_cast<egl::Display *>(getEGLWindow()->getDisplay());
+    const gl::ContextID id = {
+        static_cast<GLuint>(reinterpret_cast<uintptr_t>(getEGLWindow()->getContext()))};
+    gl::Context *context = display->getContext(id);
+    ASSERT_NE(context, nullptr);
+    ASSERT_GL_NO_ERROR();
+    for (bool indexed : {false, true})
+    {
+        SCOPED_TRACE(indexed);
+        const GLsizei commandSize = indexed ? 20 : 16;
+        auto validate = [&](uintptr_t offset, GLsizei count, GLsizei stride, bool expected,
+                            GLenum error) {
+            SCOPED_TRACE(offset);
+            SCOPED_TRACE(count);
+            SCOPED_TRACE(stride);
+            const void *at = reinterpret_cast<const void *>(offset);
+            const bool actual =
+                indexed ? gl::ValidateMultiDrawElementsIndirectEXT(
+                              context, angle::EntryPoint::GLMultiDrawElementsIndirectEXT,
+                              gl::PrimitiveMode::Triangles, gl::DrawElementsType::UnsignedInt, at,
+                              count, stride)
+                        : gl::ValidateMultiDrawArraysIndirectEXT(
+                              context, angle::EntryPoint::GLMultiDrawArraysIndirectEXT,
+                              gl::PrimitiveMode::Triangles, at, count, stride);
+            EXPECT_EQ(actual, expected);
+            EXPECT_GL_ERROR(error);
+        };
+        validate(64 - commandSize, 1, 0, true, GL_NO_ERROR);
+        validate(0, 64 / commandSize, 0, true, GL_NO_ERROR);
+        validate(0, 64 / commandSize + 1, 0, false, GL_INVALID_OPERATION);
+        validate(0, 2, 64, false, GL_INVALID_OPERATION);
+        validate(commandSize * 2, 3, -commandSize, false, GL_INVALID_VALUE);
+        validate(commandSize, 3, -commandSize, false, GL_INVALID_VALUE);
+        validate(0, 3, 4, true, GL_NO_ERROR);
+        validate(8, 3, -4, false, GL_INVALID_VALUE);
+        validate(0, 1, std::numeric_limits<GLsizei>::min(), false, GL_INVALID_VALUE);
+        validate(0, std::numeric_limits<GLsizei>::max(), std::numeric_limits<GLsizei>::max() - 3,
+                 false, GL_INVALID_OPERATION);
+        validate(std::numeric_limits<uintptr_t>::max() - 3, 1, 0, false, GL_INVALID_OPERATION);
+        validate(2, 1, 0, false, GL_INVALID_VALUE);
+        validate(0, 0, 0, false, GL_INVALID_VALUE);
+        validate(0, -1, 0, false, GL_INVALID_VALUE);
+        validate(0, 1, 2, false, GL_INVALID_VALUE);
+
+        // The public entry point must reject the entire invalid sequence before
+        // encoding any native command. Negative strides are rejected; valid
+        // overlapping packets are zero-filled and produce no fragments.
+        auto draw = [&](uintptr_t offset, GLsizei count, GLsizei stride) {
+            const void *at = reinterpret_cast<const void *>(offset);
+            if (indexed)
+            {
+                glMultiDrawElementsIndirectEXT(GL_TRIANGLES, GL_UNSIGNED_INT, at, count, stride);
+            }
+            else
+            {
+                glMultiDrawArraysIndirectEXT(GL_TRIANGLES, at, count, stride);
+            }
+        };
+        draw(0, 64 / commandSize + 1, 0);
+        EXPECT_GL_ERROR(GL_INVALID_OPERATION);
+        draw(0, 2, 64);
+        EXPECT_GL_ERROR(GL_INVALID_OPERATION);
+        draw(commandSize, 3, -commandSize);
+        EXPECT_GL_ERROR(GL_INVALID_VALUE);
+        draw(commandSize * 2, 3, -commandSize);
+        EXPECT_GL_ERROR(GL_INVALID_VALUE);
+        draw(0, 3, 4);
+        EXPECT_GL_NO_ERROR();
+        draw(8, 3, -4);
+        EXPECT_GL_ERROR(GL_INVALID_VALUE);
+    }
+}
+
+// The cached native render-pass descriptor survives encoder restarts. Changing
+// from attachmentless rendering to an MSAA attachment must replace its samples.
+TEST_P(ComputeDispatchTestMetal, AttachmentlessToMultisampleRenderPass)
+{
+    constexpr char vertex[]   = R"(#version 310 es
+        void main() {
+            vec2 p=gl_VertexID==0 ? vec2(-1,-1) : gl_VertexID==1 ? vec2(3,-1) : vec2(-1,3);
+            gl_Position=vec4(p,0,1);
+        }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        out vec4 color;
+        void main() { color=vec4(0,1,0,1); }
+    )";
+    ANGLE_GL_PROGRAM(program, vertex, fragment);
+    glUseProgram(program);
+    GLVertexArray vao;
+    glBindVertexArray(vao);
+    GLFramebuffer target, resolve;
+    GLRenderbuffer multisample, single;
+    glBindRenderbuffer(GL_RENDERBUFFER, multisample);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, 16, 16);
+    glBindRenderbuffer(GL_RENDERBUFFER, single);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, 16, 16);
+    glBindFramebuffer(GL_FRAMEBUFFER, resolve);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, single);
+    ASSERT_GLENUM_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE);
+    glViewport(0, 0, 16, 16);
+    for (GLint samples : {1, 4, 1, 2, 4, 1})
+    {
+        SCOPED_TRACE(samples);
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, 0);
+        glFramebufferParameteri(GL_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_WIDTH, 16);
+        glFramebufferParameteri(GL_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_HEIGHT, 16);
+        glFramebufferParameteri(GL_FRAMEBUFFER, GL_FRAMEBUFFER_DEFAULT_SAMPLES, samples);
+        ASSERT_GLENUM_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER,
+                                  multisample);
+        ASSERT_GLENUM_EQ(glCheckFramebufferStatus(GL_FRAMEBUFFER), GL_FRAMEBUFFER_COMPLETE);
+        glClearColor(1, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolve);
+        glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, resolve);
+        ASSERT_GL_NO_ERROR();
+        EXPECT_PIXEL_RECT_EQ(0, 0, 16, 16, GLColor::green);
+    }
+}
 
 // A GPU producer supplies std140 graphics uniforms whose native Metal layout
 // requires matrix transposition, array repacking and boolean normalization.
@@ -714,6 +1104,613 @@ TEST_P(ComputeDispatchTestMetal, NullImagesClearBindingsBinaryAndDeletion)
     for (size_t word = 0; word < expected.size(); ++word)
     {
         EXPECT_EQ(actual[word], expected[word]) << "image result/source/guard word " << word;
+    }
+    EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    ASSERT_GL_NO_ERROR();
+}
+
+// GPU array commands have no CPU-readable count. Compare primitive conversion
+// against independent list assembly for finite and unbounded attribute layouts.
+TEST_P(ComputeDispatchTestMetal, GPUArrayPrimitiveConversionAndAttributeBounds)
+{
+    ASSERT_TRUE(EnsureGLExtensionEnabled("GL_EXT_multi_draw_indirect"));
+    ASSERT_TRUE(EnsureGLExtensionEnabled("GL_EXT_base_instance"));
+    ASSERT_TRUE(EnsureGLExtensionEnabled("GL_ANGLE_provoking_vertex"));
+    constexpr char producer[] = R"(#version 310 es
+        layout(local_size_x=1) in;
+        layout(std430,binding=0) buffer Commands { uint words[]; } commands;
+        uniform uint base, count, instances, stride, multi, baseInstance;
+        void main() {
+            for(uint draw=0u;draw<1u+multi;++draw) {
+                uint at=base+draw*stride;
+                commands.words[at]=count; commands.words[at+1u]=instances;
+                commands.words[at+2u]=3u+8u*draw; commands.words[at+3u]=baseInstance;
+            }
+        }
+    )";
+    constexpr char vertex[]   = R"(#version 310 es
+        layout(location=0) in vec2 position;
+        uniform int fetchMode, referenceBase;
+        flat out int identity;
+        void main() {
+            int i=gl_VertexID;
+            vec2 p=vec2(float(i%4)*.5-.75,float((i/4)%4)*.5-.75);
+            p=(fetchMode==1 || fetchMode==4 || fetchMode==5) ? position :
+                p+(fetchMode>1 ? position : vec2(0));
+            if(fetchMode==-2) p+=vec2(.0625,.03125)*float(gl_InstanceID+referenceBase);
+            if(fetchMode==-6) p+=vec2(.0625,.03125)*float(gl_InstanceID/3+referenceBase);
+            if(fetchMode==-7) p+=vec2(.0625,.03125)*float(referenceBase);
+            if(fetchMode==-3) p+=vec2(.0625,.03125);
+            gl_Position=vec4(p+vec2(float(gl_InstanceID)*.03,0),0,1);
+            gl_PointSize=1.; identity=i;
+        }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        flat in int identity;
+        out vec4 color;
+        void main() { color=vec4(float(identity&3)/3.,float((identity>>2)&3)/3.,1,.5); }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(compute, producer);
+    ANGLE_GL_PROGRAM(render, vertex, fragment);
+    GLProgram binary;
+    reloadProgram(render, binary);
+    GLVertexArray vao;
+    glBindVertexArray(vao);
+    GLBuffer positions, offsets, relative, fixed, commands, minimal, reference;
+    std::array<float, 128> points;
+    for (size_t i = 0; i < 64; ++i)
+    {
+        points[2 * i]     = float(i % 4) * .5f - .75f;
+        points[2 * i + 1] = float((i / 4) % 4) * .5f - .75f;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, positions);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(points), points.data(), GL_STATIC_DRAW);
+    std::array<float, 256> relativePoints;
+    std::array<int32_t, 256> fixedPoints;
+    relativePoints.fill(12345.f);
+    fixedPoints.fill(0x13579bdf);
+    for (size_t i = 0; i < 64; ++i)
+    {
+        relativePoints[4 * i + 2] = points[2 * i];
+        relativePoints[4 * i + 3] = points[2 * i + 1];
+        fixedPoints[4 * i + 1]    = static_cast<int32_t>(points[2 * i] * 65536.f);
+        fixedPoints[4 * i + 2]    = static_cast<int32_t>(points[2 * i + 1] * 65536.f);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, relative);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(relativePoints), relativePoints.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, fixed);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(fixedPoints), fixedPoints.data(), GL_STATIC_DRAW);
+    std::array<float, 16> displacement;
+    for (size_t i = 0; i < 8; ++i)
+    {
+        displacement[2 * i]     = float(i) * .0625f;
+        displacement[2 * i + 1] = float(i) * .03125f;
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, offsets);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(displacement), displacement.data(), GL_STATIC_DRAW);
+    glVertexAttribFormat(0, 2, GL_FLOAT, GL_FALSE, 0);
+    glVertexAttribBinding(0, 0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    size_t compared = 0;
+    for (GLenum mode : {GL_POINTS, GL_LINES, GL_LINE_LOOP, GL_LINE_STRIP, GL_TRIANGLES,
+                        GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN})
+    {
+        for (int fetchMode = 0; fetchMode < 8; ++fetchMode)
+        {
+            for (bool last : {false, true})
+            {
+                for (bool restarting : {false, true})
+                {
+                    for (uint32_t scenario = 0; scenario < 10; ++scenario)
+                    {
+                        SCOPED_TRACE(testing::Message() << "mode=" << mode << " fetch=" << fetchMode
+                                                        << " last=" << last << " restart="
+                                                        << restarting << " scenario=" << scenario);
+                        if (std::getenv("ANGLE_TRACE_ARRAY_TEST"))
+                        {
+                            std::cout << "ARRAY mode=" << mode << " fetch=" << fetchMode
+                                      << " last=" << last << " restart=" << restarting
+                                      << " scenario=" << scenario << std::endl;
+                        }
+                        const uint32_t count        = scenario == 3   ? 0u
+                                                      : scenario == 4 ? 1u
+                                                      : scenario == 5 ? 2u
+                                                      : scenario == 6 ? 3u
+                                                      : scenario == 7 ? 4u
+                                                                      : 14u;
+                        const uint32_t instances    = scenario == 9   ? 5u
+                                                      : scenario == 8 ? 0u
+                                                      : scenario >= 4 ? 1u
+                                                                      : 2u;
+                        const uint32_t baseInstance = scenario == 9 ? 3u : 0u;
+                        const bool multi            = scenario == 1 || scenario == 2;
+                        const uint32_t stride       = scenario == 2 ? 8u : 4u;
+                        const uint32_t base         = scenario == 0 ? 0u : 64u;
+                        const GLuint active         = (scenario & 1u) ? binary.get() : render.get();
+                        glUseProgram(active);
+                        glUniform1i(glGetUniformLocation(active, "fetchMode"), -fetchMode);
+                        glUniform1i(glGetUniformLocation(active, "referenceBase"), baseInstance);
+                        glDisableVertexAttribArray(0);
+                        glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                        glProvokingVertexANGLE(GL_FIRST_VERTEX_CONVENTION_ANGLE);
+                        glClearColor(0, 0, 1, 1);
+                        glClear(GL_COLOR_BUFFER_BIT);
+                        for (uint32_t draw = 0; draw < 1u + uint32_t(multi); ++draw)
+                        {
+                            std::vector<uint32_t> list;
+                            const uint32_t first = 3u + 8u * draw;
+                            auto line            = [&](uint32_t a, uint32_t b) {
+                                list.push_back(first + (last ? b : a));
+                                list.push_back(first + (last ? a : b));
+                            };
+                            auto triangle = [&](uint32_t a, uint32_t b, uint32_t c,
+                                                uint32_t provoking) {
+                                const uint32_t values[3] = {a, b, c};
+                                for (uint32_t corner = 0; corner < 3; ++corner)
+                                {
+                                    list.push_back(first + values[(provoking + corner) % 3]);
+                                }
+                            };
+                            for (uint32_t i = 0; i < count; ++i)
+                            {
+                                switch (mode)
+                                {
+                                    case GL_POINTS:
+                                        list.push_back(first + i);
+                                        break;
+                                    case GL_LINES:
+                                        if (i % 2)
+                                        {
+                                            line(i - 1, i);
+                                        }
+                                        break;
+                                    case GL_LINE_STRIP:
+                                    case GL_LINE_LOOP:
+                                        if (i)
+                                        {
+                                            line(i - 1, i);
+                                        }
+                                        break;
+                                    case GL_TRIANGLES:
+                                        if (i % 3 == 2)
+                                        {
+                                            triangle(i - 2, i - 1, i, last ? 2u : 0u);
+                                        }
+                                        break;
+                                    case GL_TRIANGLE_STRIP:
+                                        if (i >= 2)
+                                        {
+                                            triangle(i % 2 ? i - 1 : i - 2, i % 2 ? i - 2 : i - 1,
+                                                     i,
+                                                     last    ? 2u
+                                                     : i % 2 ? 1u
+                                                             : 0u);
+                                        }
+                                        break;
+                                    case GL_TRIANGLE_FAN:
+                                        if (i >= 2)
+                                        {
+                                            triangle(0, i - 1, i, last ? 2u : 1u);
+                                        }
+                                        break;
+                                }
+                            }
+                            if (mode == GL_LINE_LOOP && count >= 2)
+                            {
+                                line(count - 1, 0);
+                            }
+                            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, reference);
+                            glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                                         std::max<size_t>(4, list.size() * 4),
+                                         list.empty() ? nullptr : list.data(), GL_STATIC_DRAW);
+                            const GLenum nativeMode = mode == GL_POINTS      ? GL_POINTS
+                                                      : mode >= GL_TRIANGLES ? GL_TRIANGLES
+                                                                             : GL_LINES;
+                            if (!list.empty() && instances)
+                            {
+                                glDrawElementsInstanced(nativeMode, list.size(), GL_UNSIGNED_INT,
+                                                        nullptr, instances);
+                            }
+                        }
+                        std::array<GLColor, 256> expectedPixels, actualPixels;
+                        glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE,
+                                     expectedPixels.data());
+                        ASSERT_GL_NO_ERROR();
+                        std::vector<uint32_t> expectedWords(scenario == 0 ? 4u : 128u, 0xcdcdcdcdu);
+                        for (uint32_t draw = 0; draw < 1u + uint32_t(multi); ++draw)
+                        {
+                            const uint32_t at     = base + draw * stride;
+                            expectedWords[at]     = count;
+                            expectedWords[at + 1] = instances;
+                            expectedWords[at + 2] = 3u + 8u * draw;
+                            expectedWords[at + 3] = baseInstance;
+                        }
+                        const GLuint arguments = scenario == 0 ? minimal.get() : commands.get();
+                        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, arguments);
+                        std::vector<uint32_t> initial(expectedWords.size(), 0xcdcdcdcdu);
+                        glBufferData(GL_DRAW_INDIRECT_BUFFER, initial.size() * 4, initial.data(),
+                                     GL_DYNAMIC_DRAW);
+                        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, arguments);
+                        glUseProgram(compute);
+                        for (const auto &uniform : std::array<std::pair<const char *, uint32_t>, 6>{
+                                 {{"base", base},
+                                  {"count", count},
+                                  {"instances", instances},
+                                  {"stride", stride},
+                                  {"multi", multi ? 1u : 0u},
+                                  {"baseInstance", baseInstance}}})
+                        {
+                            glUniform1ui(glGetUniformLocation(compute, uniform.first),
+                                         uniform.second);
+                        }
+                        glDispatchCompute(1, 1, 1);
+                        glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+                        // No host readback between command production and the actual draw.
+                        glUseProgram(active);
+                        glUniform1i(glGetUniformLocation(active, "fetchMode"), fetchMode);
+                        if (fetchMode)
+                        {
+                            glEnableVertexAttribArray(0);
+                        }
+                        glVertexAttribFormat(0, 2, fetchMode == 5 ? GL_FIXED : GL_FLOAT, GL_FALSE,
+                                             fetchMode == 4   ? 8u
+                                             : fetchMode == 5 ? 4u
+                                                              : 0u);
+                        const GLuint vertexBuffer = fetchMode == 1   ? positions.get()
+                                                    : fetchMode == 4 ? relative.get()
+                                                    : fetchMode == 5 ? fixed.get()
+                                                                     : offsets.get();
+                        glBindVertexBuffer(0, vertexBuffer, fetchMode == 3 ? 8 : 0,
+                                           fetchMode == 3                     ? 0
+                                           : fetchMode == 4 || fetchMode == 5 ? 16
+                                                                              : 8);
+                        glVertexBindingDivisor(0, fetchMode == 2   ? 1u
+                                                  : fetchMode == 6 ? 3u
+                                                  : fetchMode == 7 ? 0x80000001u
+                                                                   : 0u);
+                        glProvokingVertexANGLE(last ? GL_LAST_VERTEX_CONVENTION_ANGLE
+                                                    : GL_FIRST_VERTEX_CONVENTION_ANGLE);
+                        if (restarting)
+                        {
+                            glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                        }
+                        glClear(GL_COLOR_BUFFER_BIT);
+                        if (multi)
+                        {
+                            glMultiDrawArraysIndirectEXT(
+                                mode, reinterpret_cast<const void *>(base * 4), 2, stride * 4);
+                        }
+                        else
+                        {
+                            glDrawArraysIndirect(mode, reinterpret_cast<const void *>(base * 4));
+                        }
+                        ASSERT_GL_NO_ERROR();
+                        glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, actualPixels.data());
+                        ASSERT_EQ(actualPixels, expectedPixels);
+                        glBindBuffer(GL_SHADER_STORAGE_BUFFER, arguments);
+                        const auto *actual = static_cast<const uint32_t *>(glMapBufferRange(
+                            GL_SHADER_STORAGE_BUFFER, 0, initial.size() * 4, GL_MAP_READ_BIT));
+                        ASSERT_NE(actual, nullptr);
+                        for (size_t word = 0; word < expectedWords.size(); ++word)
+                        {
+                            EXPECT_EQ(actual[word], expectedWords[word])
+                                << "command/source/guard word " << word;
+                        }
+                        EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+                        ++compared;
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_EQ(compared, 2240u);
+    RecordProperty("ComparedArrayIndirectFrames", compared);
+    ASSERT_GL_NO_ERROR();
+}
+
+// Boolean storage uses GL uint-sized components even for packed vectors.
+// Cover noncanonical inputs, assignment values, swizzles and helper copy-out.
+TEST_P(ComputeDispatchTestMetal, BooleanStorageCopiesNormalizeEachComponent)
+{
+    constexpr char producer[] = R"(#version 310 es
+        layout(local_size_x=1) in;
+        layout(std430,binding=0) buffer Allocation { uint words[]; } data;
+        void main() {
+            data.words[64]=0x80000000u;
+            data.words[66]=0u; data.words[67]=0x01000000u;
+            data.words[68]=0xffffffffu; data.words[69]=0u; data.words[70]=7u;
+            data.words[71]=123u;
+            data.words[72]=0u; data.words[73]=7u; data.words[74]=0u;
+            data.words[75]=0x80000000u;
+        }
+    )";
+    constexpr char consumer[] = R"(#version 310 es
+        layout(local_size_x=1) in;
+        layout(std430,binding=0) readonly buffer Input {
+            bool one; bvec2 two; bvec3 three; uint tag; bvec4 four;
+        } inputData;
+        layout(std430,binding=1) buffer Output {
+            bool one; bvec2 two; bvec3 three; uint tag; bvec4 four;
+        } result;
+        void invert(inout bvec3 value) { value=not(value); }
+        void main() {
+            result.one=inputData.one;
+            result.two=inputData.two;
+            result.three=inputData.three;
+            result.four=inputData.four;
+            result.tag=(result.one=inputData.one) &&
+                all(equal((result.two=inputData.two),bvec2(false,true))) ? inputData.tag : 0u;
+            invert(result.three);
+            result.four.yx=inputData.two;
+        }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(produce, producer);
+    ANGLE_GL_COMPUTE_PROGRAM(consume, consumer);
+    GLProgram binary;
+    reloadProgram(consume, binary);
+    GLBuffer allocation;
+    std::array<uint32_t, 512> expected;
+    expected.fill(0xcdcdcdcdu);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, allocation);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(expected), expected.data(), GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, allocation);
+    glUseProgram(produce);
+    glDispatchCompute(1, 1, 1);
+    glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, allocation, 256, 48);
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 1, allocation, 768, 48);
+    glUseProgram(binary);
+    glDispatchCompute(1, 1, 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    ASSERT_GL_NO_ERROR();
+    const std::array<uint32_t, 12> input  = {0x80000000u, 0xcdcdcdcdu, 0u, 0x01000000u,
+                                             0xffffffffu, 0u,          7u, 123u,
+                                             0u,          7u,          0u, 0x80000000u};
+    const std::array<uint32_t, 12> output = {1u, 0xcdcdcdcdu, 0u, 1u, 0u, 1u,
+                                             0u, 123u,        1u, 0u, 0u, 1u};
+    std::copy(input.begin(), input.end(), expected.begin() + 64);
+    std::copy(output.begin(), output.end(), expected.begin() + 192);
+    const auto *actual = static_cast<const uint32_t *>(
+        glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(expected), GL_MAP_READ_BIT));
+    ASSERT_NE(actual, nullptr);
+    for (size_t word = 0; word < expected.size(); ++word)
+    {
+        EXPECT_EQ(actual[word], expected[word]) << "source/result/guard word " << word;
+    }
+    EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    ASSERT_GL_NO_ERROR();
+}
+
+// Check every byte of the advertised 64 KB UBO, after a GPU producer and
+// binary reload, then consume the same storage in both graphics stages.
+TEST_P(ComputeDispatchTestMetal, LargeGPUWrittenUniformBlockAllStages)
+{
+    GLint limit = 0;
+    glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &limit);
+    RecordProperty("UniformBlockSize", limit);
+    ASSERT_GE(limit, 65536);
+    constexpr char producer[] = R"(#version 310 es
+        layout(local_size_x=256) in;
+        layout(std430,binding=0) buffer Data { uvec4 values[]; } data;
+        void main() {
+            uint i=gl_GlobalInvocationID.x;
+            data.values[i]=uvec4(i,i^0x5a5a1234u,~i,i*i);
+        }
+    )";
+    constexpr char consumer[] = R"(#version 310 es
+        layout(local_size_x=256) in;
+        layout(std140,binding=7) uniform Large { uvec4 values[4096]; } data;
+        layout(std430,binding=1) buffer Copy { uvec4 values[]; } result;
+        void main() { uint i=gl_GlobalInvocationID.x; result.values[i]=data.values[i]; }
+    )";
+    constexpr char vertex[]   = R"(#version 310 es
+        layout(std140,binding=7) uniform Large { uvec4 values[4096]; } data;
+        uniform uint index;
+        void main() {
+            vec2 p=gl_VertexID==0 ? vec2(-1,-1) : gl_VertexID==1 ? vec2(3,-1) : vec2(-1,3);
+            gl_Position=vec4(data.values[index].x==index ? p : vec2(4),0,1);
+        }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        layout(std140,binding=7) uniform Large { uvec4 values[4096]; } data;
+        uniform highp uint index;
+        out vec4 color;
+        void main() {
+            bool valid=all(equal(data.values[index],uvec4(index,index^0x5a5a1234u,~index,index*index)));
+            color=valid ? vec4(0,1,0,1) : vec4(1,0,0,1);
+        }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(produce, producer);
+    ANGLE_GL_COMPUTE_PROGRAM(consume, consumer);
+    ANGLE_GL_PROGRAM(render, vertex, fragment);
+    GLProgram binary;
+    reloadProgram(consume, binary);
+    constexpr size_t words = 4096 * 4 + 128;
+    std::vector<uint32_t> expected(words, 0xcafebabeu);
+    GLBuffer sourceBuffer, resultBuffer;
+    for (GLuint buffer : {sourceBuffer.get(), resultBuffer.get()})
+    {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+        glBufferData(GL_SHADER_STORAGE_BUFFER, words * 4, expected.data(), GL_DYNAMIC_DRAW);
+    }
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sourceBuffer, 256, 65536);
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 1, resultBuffer, 256, 65536);
+    glBindBufferRange(GL_UNIFORM_BUFFER, 7, sourceBuffer, 256, 65536);
+    glUseProgram(produce);
+    glDispatchCompute(16, 1, 1);
+    glMemoryBarrier(GL_UNIFORM_BARRIER_BIT);
+    glUseProgram(binary);
+    glDispatchCompute(16, 1, 1);
+    glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    glUseProgram(render);
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    for (uint32_t index : {0u, 2048u, 4095u})
+    {
+        glUniform1ui(glGetUniformLocation(render, "index"), index);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        EXPECT_PIXEL_COLOR_EQ(8, 8, GLColor::green);
+    }
+    ASSERT_GL_NO_ERROR();
+    for (uint32_t i = 0; i < 4096; ++i)
+    {
+        const size_t offset  = 64 + 4 * i;
+        expected[offset]     = i;
+        expected[offset + 1] = i ^ 0x5a5a1234u;
+        expected[offset + 2] = ~i;
+        expected[offset + 3] = i * i;
+    }
+    for (GLuint buffer : {sourceBuffer.get(), resultBuffer.get()})
+    {
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
+        const auto *actual = static_cast<const uint32_t *>(
+            glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, words * 4, GL_MAP_READ_BIT));
+        ASSERT_NE(actual, nullptr);
+        for (size_t word = 0; word < expected.size(); ++word)
+        {
+            EXPECT_EQ(actual[word], expected[word]) << "buffer " << buffer << " word " << word;
+        }
+        EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    }
+    ASSERT_GL_NO_ERROR();
+}
+
+// Non-layered image2D bindings must alias the original 3D storage, including
+// writes observed through a second image in the same invocation.
+TEST_P(ComputeDispatchTestMetal, VolumeSliceAliasesArraysAndBinary)
+{
+    constexpr char source[] = R"(#version 310 es
+        layout(local_size_x=1) in;
+        layout(r32ui,binding=0) uniform highp uimage2D views[1][2];
+        layout(r32ui,binding=2) uniform highp uimage3D volume;
+        layout(std430,binding=0) buffer Results { uvec4 words[]; } result;
+        uniform uint phase;
+        uint fetch(highp uimage2D image) { return imageLoad(image,ivec2(0)).x; }
+        uint fetchArray(highp uimage2D images[1][2]) { return fetch(images[0][0]); }
+        void main() {
+            uint base=phase*4u;
+            result.words[base]=uvec4(imageSize(views[0][0]),imageSize(views[0][1]));
+            result.words[base+1u]=uvec4(fetchArray(views),fetch(views[0][1]),0u,0u);
+            imageStore(views[0][0],ivec2(0),uvec4(100u+phase));
+            imageStore(views[0][1],ivec2(0),uvec4(200u+phase));
+            memoryBarrierImage();
+            result.words[base+2u]=uvec4(fetch(views[0][0]),fetch(views[0][1]),
+                                      imageLoad(volume,ivec3(0,0,0)).x,
+                                      imageLoad(volume,ivec3(0,0,1)).x);
+            // Out-of-bounds stores must not cross into a neighboring volume slice.
+            imageStore(views[0][0],ivec2(0,2),uvec4(0xffffffffu));
+            result.words[base+3u]=uvec4(imageSize(volume),0u);
+        }
+    )";
+    ANGLE_GL_COMPUTE_PROGRAM(program, source);
+    GLProgram binary;
+    reloadProgram(program, binary);
+    GLTexture volume, planar;
+    glBindTexture(GL_TEXTURE_3D, volume);
+    glTexStorage3D(GL_TEXTURE_3D, 2, GL_R32UI, 4, 4, 4);
+    std::array<uint32_t, 8> initialVolume;
+    initialVolume.fill(11u);
+    std::fill(initialVolume.begin() + 4, initialVolume.end(), 22u);
+    glTexSubImage3D(GL_TEXTURE_3D, 1, 0, 0, 0, 2, 2, 2, GL_RED_INTEGER, GL_UNSIGNED_INT,
+                    initialVolume.data());
+    glBindTexture(GL_TEXTURE_2D, planar);
+    glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32UI, 2, 2);
+    const std::array<uint32_t, 4> initialPlanar = {777u, 777u, 777u, 777u};
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 2, 2, GL_RED_INTEGER, GL_UNSIGNED_INT,
+                    initialPlanar.data());
+    GLBuffer allocation;
+    std::array<uint32_t, 256> expected;
+    expected.fill(0x13579bdfu);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, allocation);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(expected), expected.data(), GL_DYNAMIC_DRAW);
+    glBindBufferRange(GL_SHADER_STORAGE_BUFFER, 0, allocation, 256, 7 * 64);
+    uint32_t slice0 = 11u, slice1 = 22u, plane = 777u;
+    for (uint32_t phase = 0; phase < 7; ++phase)
+    {
+        SCOPED_TRACE(phase);
+        const GLuint active = phase >= 5 ? binary : program;
+        glUseProgram(active);
+        glUniform1ui(glGetUniformLocation(active, "phase"), phase);
+        // Slice 1/0, 0/1, 1/1, planar/0, null/1, null/1, then deleted/null.
+        const bool firstNull       = phase >= 4;
+        const bool firstPlanar     = phase == 3;
+        const uint32_t firstSlice  = phase == 1 ? 0u : 1u;
+        const uint32_t secondSlice = (phase == 0 || phase == 3) ? 0u : 1u;
+        glBindImageTexture(0,
+                           firstNull     ? 0u
+                           : firstPlanar ? planar.get()
+                                         : volume.get(),
+                           firstPlanar ? 0 : 1, GL_FALSE, firstSlice, GL_READ_WRITE, GL_R32UI);
+        glBindImageTexture(1, volume, 1, GL_FALSE, secondSlice, GL_READ_WRITE, GL_R32UI);
+        glBindImageTexture(2, volume, 1, GL_TRUE, 0, GL_READ_WRITE, GL_R32UI);
+        const uint32_t before0 = firstNull     ? 0u
+                                 : firstPlanar ? plane
+                                 : firstSlice  ? slice1
+                                               : slice0;
+        const uint32_t before1 = secondSlice ? slice1 : slice0;
+        if (phase == 6)
+        {
+            volume.reset();
+            for (GLuint unit = 0; unit < 3; ++unit)
+            {
+                GLint name = -1;
+                glGetIntegeri_v(GL_IMAGE_BINDING_NAME, unit, &name);
+                EXPECT_EQ(name, 0);
+            }
+        }
+        glDispatchCompute(1, 1, 1);
+        glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
+        ASSERT_GL_NO_ERROR();
+        if (phase < 6)
+        {
+            if (!firstNull)
+            {
+                if (firstPlanar)
+                {
+                    plane = 100u + phase;
+                }
+                else
+                {
+                    (firstSlice ? slice1 : slice0) = 100u + phase;
+                }
+            }
+            (secondSlice ? slice1 : slice0) = 200u + phase;
+        }
+        const size_t base                     = 64 + phase * 16;
+        const std::array<uint32_t, 16> record = {firstNull ? 0u : 2u,
+                                                 firstNull ? 0u : 2u,
+                                                 phase == 6 ? 0u : 2u,
+                                                 phase == 6 ? 0u : 2u,
+                                                 phase == 6 ? 0u : before0,
+                                                 phase == 6 ? 0u : before1,
+                                                 0u,
+                                                 0u,
+                                                 firstNull     ? 0u
+                                                 : firstPlanar ? plane
+                                                 : firstSlice  ? slice1
+                                                               : slice0,
+                                                 phase == 6    ? 0u
+                                                 : secondSlice ? slice1
+                                                               : slice0,
+                                                 phase == 6 ? 0u : slice0,
+                                                 phase == 6 ? 0u : slice1,
+                                                 phase == 6 ? 0u : 2u,
+                                                 phase == 6 ? 0u : 2u,
+                                                 phase == 6 ? 0u : 2u,
+                                                 0u};
+        std::copy(record.begin(), record.end(), expected.begin() + base);
+    }
+    const auto *actual = static_cast<const uint32_t *>(
+        glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(expected), GL_MAP_READ_BIT));
+    ASSERT_NE(actual, nullptr);
+    for (size_t word = 0; word < expected.size(); ++word)
+    {
+        EXPECT_EQ(actual[word], expected[word]) << "result/guard word " << word;
     }
     EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
     ASSERT_GL_NO_ERROR();
@@ -3017,6 +4014,231 @@ TEST_P(ComputeByteIndirectTestMetal, GPUGeneratedIndicesAndTightMultiDraw)
     ASSERT_GL_NO_ERROR();
 }
 
+class GraphicsPipelineTestMetal : public ComputeDispatchTestMetal
+{};
+
+// Keep mutable uniforms, bindings and conversion ranges with the installed
+// stage owner, including one program shared by both stages and queued deletion.
+TEST_P(GraphicsPipelineTestMetal, GPUUniformConversionsStageOwnershipAndBinary)
+{
+    constexpr char vertex[]   = R"(#version 310 es
+        precision highp float;
+        layout(std140) uniform Params {
+            layout(row_major) mat2x3 basis; bvec3 enabled; vec4 color;
+        } data;
+        uniform float factor;
+        layout(location=0) out vec4 carrier;
+        layout(location=3) out mat2x3 matrices[2];
+        void main() {
+            vec2 p=gl_VertexID==0 ? vec2(-1,-1) : gl_VertexID==1 ? vec2(3,-1) : vec2(-1,3);
+            bool valid=all(equal(data.enabled,bvec3(true,false,true))) &&
+                all(equal(data.basis[0],vec3(1,2,3))) && all(equal(data.basis[1],vec3(4,5,6)));
+            gl_Position=vec4(valid ? p : vec2(4),0,1);
+            carrier=data.color*factor;
+            matrices[0]=data.basis; matrices[1]=data.basis*2.;
+        }
+    )";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        layout(std140) uniform Params {
+            layout(row_major) mat2x3 basis; bvec3 enabled; vec4 color;
+        } data;
+        uniform float factor;
+        layout(location=0) in vec4 payload;
+        layout(location=3) in mat2x3 received[2];
+        out vec4 color;
+        void main() {
+            bool valid=all(equal(data.enabled,bvec3(true,false,true)));
+            for(int m=0;m<2;++m) for(int c=0;c<2;++c)
+                valid=valid && all(equal(received[m][c],data.basis[c]*float(m+1)));
+            color=valid ? vec4(payload.rgb*data.color.rgb*factor,1) : vec4(1,0,0,1);
+        }
+    )";
+    constexpr char producer[] = R"(#version 310 es
+        precision highp float;
+        layout(local_size_x=1) in;
+        layout(std430,binding=0) buffer Allocation { uint words[]; } data;
+        uniform vec4 colors[3];
+        void put(uint index,float value) { data.words[index]=floatBitsToUint(value); }
+        void block(uint base,vec4 color) {
+            put(base,1.); put(base+1u,4.); put(base+4u,2.); put(base+5u,5.);
+            put(base+8u,3.); put(base+9u,6.);
+            data.words[base+12u]=0x80000000u; data.words[base+13u]=0u;
+            data.words[base+14u]=0x01000000u;
+            for(uint lane=0u;lane<4u;++lane) put(base+16u+lane,color[lane]);
+        }
+        void main() {
+            block(64u,colors[0]); block(192u,colors[1]); block(320u,colors[2]);
+            data.words[400]=3u; data.words[401]=1u; data.words[402]=0u; data.words[403]=0u;
+        }
+    )";
+    auto link                 = [&](GLProgram &program, const char *vs, const char *fs) {
+        glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_TRUE);
+        for (const auto &stage : std::array<std::pair<GLenum, const char *>, 2>{
+                 {{GL_VERTEX_SHADER, vs}, {GL_FRAGMENT_SHADER, fs}}})
+        {
+            if (!stage.second)
+            {
+                continue;
+            }
+            GLShader shader(stage.first);
+            glShaderSource(shader, 1, &stage.second, nullptr);
+            glCompileShader(shader);
+            GLint compiled = GL_FALSE;
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+            ASSERT_EQ(compiled, GL_TRUE);
+            glAttachShader(program, shader);
+        }
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        ASSERT_EQ(linked, GL_TRUE);
+        ASSERT_GL_NO_ERROR();
+    };
+    GLProgram vs, fs, both, vsBinary, fsBinary, bothBinary;
+    ASSERT_NO_FATAL_FAILURE(link(vs, vertex, nullptr));
+    ASSERT_NO_FATAL_FAILURE(link(fs, nullptr, fragment));
+    ASSERT_NO_FATAL_FAILURE(link(both, vertex, fragment));
+    for (GLProgram *destination : {&vsBinary, &fsBinary, &bothBinary})
+    {
+        glProgramParameteri(*destination, GL_PROGRAM_SEPARABLE, GL_TRUE);
+    }
+    ASSERT_NO_FATAL_FAILURE(reloadProgram(vs, vsBinary));
+    ASSERT_NO_FATAL_FAILURE(reloadProgram(fs, fsBinary));
+    ASSERT_NO_FATAL_FAILURE(reloadProgram(both, bothBinary));
+    ANGLE_GL_COMPUTE_PROGRAM(produce, producer);
+    GLBuffer allocation;
+    std::array<uint32_t, 512> expected;
+    expected.fill(0xcdcdcdcdu);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, allocation);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(expected), expected.data(), GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, allocation);
+    GLVertexArray vao;
+    glBindVertexArray(vao);
+    GLProgramPipeline pipeline;
+    glBindProgramPipeline(pipeline);
+    std::array<float, 12> colors;
+    for (uint32_t phase = 0; phase < 8; ++phase)
+    {
+        SCOPED_TRACE(phase);
+        colors = {
+            .25f + .0625f * phase, .5f,  .75f, 1.f, .5f, 1.f, .25f + .0625f * phase, 1.f, .25f,
+            .5f + .03125f * phase, .75f, 1.f};
+        glUseProgram(produce);
+        glUniform4fv(glGetUniformLocation(produce, "colors[0]"), 3, colors.data());
+        glDispatchCompute(1, 1, 1);
+        glMemoryBarrier(GL_UNIFORM_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT |
+                        GL_COMMAND_BARRIER_BIT);
+        GLProgram *vertexOwner   = phase >= 3 ? &vsBinary : &vs;
+        GLProgram *fragmentOwner = phase >= 2 ? &fsBinary : &fs;
+        if (phase == 4 || phase == 5)
+        {
+            vertexOwner = fragmentOwner = &both;
+        }
+        if (phase == 6)
+        {
+            vertexOwner = fragmentOwner = &bothBinary;
+        }
+        const bool shared            = vertexOwner == fragmentOwner;
+        const GLuint vertexBinding   = shared ? (phase == 6 ? 13u : 5u) : phase >= 3 ? 11u : 3u;
+        const GLuint fragmentBinding = shared ? vertexBinding : phase >= 2 ? 9u : 7u;
+        // Leave old bindings pointing at a different color to expose stale maps.
+        for (GLuint binding : {3u, 7u, 5u})
+        {
+            glBindBufferRange(GL_UNIFORM_BUFFER, binding, allocation, 1280, 80);
+        }
+        glBindBufferRange(GL_UNIFORM_BUFFER, vertexBinding, allocation, shared ? 1280 : 256, 80);
+        glBindBufferRange(GL_UNIFORM_BUFFER, fragmentBinding, allocation, shared ? 1280 : 768, 80);
+        const float vertexFactor   = phase == 1 || phase == 6 ? .5f : 1.f;
+        const float fragmentFactor = shared ? vertexFactor : 1.f;
+        glUniformBlockBinding(*vertexOwner, glGetUniformBlockIndex(*vertexOwner, "Params"),
+                              vertexBinding);
+        glUniformBlockBinding(*fragmentOwner, glGetUniformBlockIndex(*fragmentOwner, "Params"),
+                              fragmentBinding);
+        glProgramUniform1f(*vertexOwner, glGetUniformLocation(*vertexOwner, "factor"),
+                           vertexFactor);
+        glProgramUniform1f(*fragmentOwner, glGetUniformLocation(*fragmentOwner, "factor"),
+                           fragmentFactor);
+        glUseProgramStages(pipeline, GL_VERTEX_SHADER_BIT, *vertexOwner);
+        glUseProgramStages(pipeline, GL_FRAGMENT_SHADER_BIT, *fragmentOwner);
+        glUseProgram(0);
+        if (phase == 3)
+        {
+            glActiveShaderProgram(pipeline, fs);
+            glUniform1f(glGetUniformLocation(fs, "factor"), 9.f);
+        }
+        if (phase == 5)
+        {
+            glUseProgram(both);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glUseProgram(0);
+        }
+        if (phase == 7)
+        {
+            glActiveShaderProgram(pipeline, 0);
+            vsBinary.reset();
+            fsBinary.reset();
+            vs.reset();
+            fs.reset();
+        }
+        glClearColor(1, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (phase == 5 || phase == 6)
+        {
+            glBindBuffer(GL_DRAW_INDIRECT_BUFFER, allocation);
+            glDrawArraysIndirect(GL_TRIANGLE_FAN, reinterpret_cast<const void *>(1600));
+        }
+        else
+        {
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+        ASSERT_GL_NO_ERROR();
+        GLColor expectedPixel(0, 0, 0, 255);
+        for (size_t lane = 0; lane < 3; ++lane)
+        {
+            const float a       = colors[(shared ? 8 : 0) + lane] * vertexFactor;
+            const float b       = colors[(shared ? 8 : 4) + lane] * fragmentFactor;
+            expectedPixel[lane] = static_cast<GLubyte>(std::lround(a * b * 255.f));
+        }
+        EXPECT_PIXEL_COLOR_NEAR(8, 8, expectedPixel, 1);
+    }
+    auto word = [](float value) {
+        uint32_t bits;
+        std::memcpy(&bits, &value, 4);
+        return bits;
+    };
+    for (size_t block = 0; block < 3; ++block)
+    {
+        const size_t base = 64 + 128 * block;
+        for (size_t row = 0; row < 3; ++row)
+        {
+            expected[base + 4 * row]     = word(float(row + 1));
+            expected[base + 4 * row + 1] = word(float(row + 4));
+        }
+        expected[base + 12] = 0x80000000u;
+        expected[base + 13] = 0u;
+        expected[base + 14] = 0x01000000u;
+        for (size_t lane = 0; lane < 4; ++lane)
+        {
+            expected[base + 16 + lane] = word(colors[4 * block + lane]);
+        }
+    }
+    expected[400] = 3u;
+    expected[401] = 1u;
+    expected[402] = 0u;
+    expected[403] = 0u;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, allocation);
+    const auto *actual = static_cast<const uint32_t *>(
+        glMapBufferRange(GL_SHADER_STORAGE_BUFFER, 0, sizeof(expected), GL_MAP_READ_BIT));
+    ASSERT_NE(actual, nullptr);
+    for (size_t index = 0; index < expected.size(); ++index)
+    {
+        EXPECT_EQ(actual[index], expected[index]) << "source/padding/guard word " << index;
+    }
+    EXPECT_EQ(glUnmapBuffer(GL_SHADER_STORAGE_BUFFER), GL_TRUE);
+    ASSERT_GL_NO_ERROR();
+}
+
 }  // namespace
 ANGLE_INSTANTIATE_TEST(ComputeDispatchTestMetal,
                        ES31_METAL().enable(Feature::AlwaysEnableEmulatedMultidrawExtensions));
@@ -3027,5 +4249,9 @@ ANGLE_INSTANTIATE_TEST(ComputeByteIndirectTestMetal,
                            .disable(Feature::HasCheapRenderPass));
 
 ANGLE_INSTANTIATE_TEST(ComputeLinkValidationTestMetal,
+                       ES31_METAL(),
+                       ES31_METAL().disable(Feature::EnableParallelMtlLibraryCompilation));
+
+ANGLE_INSTANTIATE_TEST(GraphicsPipelineTestMetal,
                        ES31_METAL(),
                        ES31_METAL().disable(Feature::EnableParallelMtlLibraryCompilation));

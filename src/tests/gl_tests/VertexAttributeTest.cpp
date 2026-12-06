@@ -3293,8 +3293,8 @@ void main()
 
 TEST_P(VertexAttributeTestES31, UsePpoComputeShaderToUpdateVertexBuffer)
 {
-    // PPOs are only supported in the Vulkan backend
-    ANGLE_SKIP_TEST_IF(!isVulkanRenderer());
+    // Exercise both backends with implemented program-pipeline ownership.
+    ANGLE_SKIP_TEST_IF(!isVulkanRenderer() && !IsMetal());
 
     initTest();
     constexpr char kComputeShader[] =
@@ -3363,8 +3363,8 @@ void main()
 
 TEST_P(VertexAttributeTestES31, UseComputeShaderToUpdateVertexBufferSamePpo)
 {
-    // PPOs are only supported in the Vulkan backend
-    ANGLE_SKIP_TEST_IF(!isVulkanRenderer());
+    // Exercise both backends with implemented program-pipeline ownership.
+    ANGLE_SKIP_TEST_IF(!isVulkanRenderer() && !IsMetal());
 
     initTest();
     constexpr char kComputeShader[] =
