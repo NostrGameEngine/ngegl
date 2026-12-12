@@ -4747,7 +4747,8 @@ angle::Result Renderer::enableDeviceExtensions(vk::ErrorContext *context,
 
 void Renderer::initDeviceExtensionEntryPoints()
 {
-    if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled)
+    if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled &&
+        !mFeatures.useComputeRayQuery.enabled)
     {
         mRayQueryFunctions.create = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
             vkGetDeviceProcAddr(mDevice, "vkCreateAccelerationStructureKHR"));
@@ -4762,6 +4763,7 @@ void Renderer::initDeviceExtensionEntryPoints()
         mRayQueryFunctions.getBufferAddress = reinterpret_cast<PFN_vkGetBufferDeviceAddress>(
             vkGetDeviceProcAddr(mDevice, "vkGetBufferDeviceAddress"));
     }
+    ANGLE_FEATURE_CONDITION(&mFeatures, useComputeRayQuery, !supportsNativeRayQuery());
 #if !defined(ANGLE_SHARED_LIBVULKAN)
     // Device entry points
     if (mFeatures.supportsTransformFeedbackExtension.enabled)

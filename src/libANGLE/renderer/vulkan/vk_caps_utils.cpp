@@ -1514,12 +1514,12 @@ void Renderer::ensureCapsInitialized() const
     // GL_OES_compressed_paletted_texture
     mNativeExtensions.compressedPalettedTextureOES = true;
 
-    // Use the compute fallback only when native traversal is unavailable.
+    // A compute implementation must fit the resource limits of every supported shader stage.
     const bool nativeRayQuery = supportsNativeRayQuery();
     mNativeExtensions.rayQueryNGE = nativeRayQuery;
     const std::string fallbackSetting =
         angle::GetEnvironmentVar("ANGLE_ENABLE_EXPERIMENTAL_NGE_RAY_QUERY_FALLBACK");
-    if (!nativeRayQuery && !isMockICDEnabled() &&
+    if (mFeatures.useComputeRayQuery.enabled && !isMockICDEnabled() &&
         (fallbackSetting.empty() || fallbackSetting == "1"))
     {
         constexpr VkShaderStageFlags kRayQueryStages =

@@ -36,6 +36,7 @@ class TemporalScaler
     virtual bool scale(gl::Context *context,
                        const TemporalImages &images,
                        const EGLCompositorTemporalNGE &frame,
+                       float sharpness,
                        bool reset) = 0;
     virtual bool interpolate(gl::Context *context,
                              const TemporalImages &images,
@@ -49,6 +50,7 @@ class TemporalScaler
 
 #if defined(ANGLE_ENABLE_NGE_METALFX)
 bool SupportsMetalFx(const gl::Context *context);
+float GetMetalFxMaximumUpscale(const gl::Context *context);
 bool SupportsMetalFxInterpolation(const gl::Context *context);
 std::unique_ptr<TemporalScaler> CreateMetalFxScaler(const gl::Context *context);
 #endif

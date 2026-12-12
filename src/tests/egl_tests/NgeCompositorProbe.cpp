@@ -6,22 +6,26 @@
 
 // Standalone probe, linked against the ANGLE EGL and GLES libraries.
 
+#include "../../libGLESv2/composer/AdaptiveResolution.h"
+
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <string>
+#include <thread>
+#include <vector>
 
 #if defined(NGE_COMPOSITOR_X11)
 #    include <X11/Xlib.h>
 #    include <X11/Xutil.h>
-#    include <chrono>
-#    include <thread>
 #endif
 
 namespace
@@ -90,6 +94,83 @@ void ClearMotion(const EGLCompositorLayerImageNGE &image)
     glClearBufferfv(GL_COLOR, 1, noMotion);
     glDrawBuffers(1, outputs);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
+}
+
+// Render a stationary vertical and horizontal edge with known subpixel sample positions.
+// Integrating each edge profile measures its position continuously in output pixels.
+void TestTemporalStability(EGLDisplay display, EGLCompositorNGE composer, GLuint framebuffer, int inputSize)
+{
+    auto begin = Load<PFNEGLBEGINCOMPOSITORFRAMENGEPROC>("eglBeginCompositorFrameNGE");
+    auto acquire = Load<PFNEGLACQUIRECOMPOSITORLAYERNGEPROC>("eglAcquireCompositorLayerNGE");
+    auto release = Load<PFNEGLRELEASECOMPOSITORLAYERNGEPROC>("eglReleaseCompositorLayerNGE");
+    auto end = Load<PFNEGLENDCOMPOSITORFRAMENGEPROC>("eglEndCompositorFrameNGE");
+    auto query = Load<PFNEGLQUERYCOMPOSITORNGEPROC>("eglQueryCompositorNGE");
+    constexpr int size = 256;
+    const float phases[] = {-.375f, .375f, -.125f, .125f};
+    std::vector<GLubyte> input(inputSize * inputSize * 4), output(size * size * 4);
+    EGLCompositorTemporalNGE temporal{0, 0, 1, 1, 1, 16.67f, .1f, 1000, 1, 0};
+    EGLCompositorLayerNGE layer{};
+    layer.layer = 1;
+    layer.width = layer.height = 1;
+    layer.filter = EGL_COMPOSITOR_FILTER_QUALITY_NGE;
+    layer.blend = EGL_COMPOSITOR_BLEND_OPAQUE_NGE;
+    layer.temporal = &temporal;
+
+    for (bool resetEachFrame : {true, false})
+    {
+        float low[2] = {1000, 1000}, high[2] = {-1000, -1000};
+        for (int i = 0; i < 24; ++i)
+        {
+            float xOffset = phases[i % 4], yOffset = phases[(i + i / 2) % 4];
+            for (int y = 0; y < inputSize; ++y)
+            {
+                for (int x = 0; x < inputSize; ++x)
+                {
+                    int pixel = 4 * (y * inputSize + x);
+                    auto edge = [inputSize](float position) {
+                        return static_cast<GLubyte>(255 * std::clamp(.5f + .2f * (position - inputSize * .5f), 0.f, 1.f));
+                    };
+                    input[pixel] = edge(x + .5f + xOffset);
+                    input[pixel + 1] = edge(y + .5f + yOffset);
+                    input[pixel + 3] = 255;
+                }
+            }
+
+            CHECK(begin(display, composer));
+            EGLCompositorLayerImageNGE scene{};
+            CHECK(acquire(display, composer, layer.layer, inputSize, inputSize,
+                          EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE | EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE, &scene));
+            Paint(framebuffer, scene, 0, 0, 0, 1, .8f);
+            ClearMotion(scene);
+            glBindTexture(GL_TEXTURE_2D, scene.colorTexture);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, inputSize, inputSize, GL_RGBA, GL_UNSIGNED_BYTE, input.data());
+            temporal.jitterX = xOffset;
+            temporal.jitterY = -yOffset;  // Public ABI uses top-left sample coordinates.
+            temporal.flags = resetEachFrame || i == 0 ? EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE : 0;
+            CHECK(release(display, composer, layer.layer));
+            CHECK(end(display, composer, &layer, 1));
+            EGLint used = 0;
+            CHECK(query(display, composer, EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE, &used) && used == 1);
+            if (i < 12) continue;
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, output.data());
+            for (int axis = 0; axis < 2; ++axis)
+            {
+                auto sample = [&](int pos) {
+                    int pixel = axis == 0 ? size / 2 * size + pos : pos * size + size / 2;
+                    return output[4 * pixel + axis];
+                };
+                CHECK(sample(105) < 10 && sample(150) > 245);
+                float sum = 0;
+                for (int j = 106; j < 150; ++j) sum += sample(j) / 255.f;
+                low[axis] = std::min(low[axis], sum);
+                high[axis] = std::max(high[axis], sum);
+            }
+        }
+        std::printf("NGE_STATIONARY_EDGE input=%d reset=%d excursionPixels=%.3f %.3f\n", inputSize,
+                    resetEachFrame, high[0] - low[0], high[1] - low[1]);
+        CHECK(high[0] - low[0] < .5f && high[1] - low[1] < .5f);
+    }
 }
 
 void FloatPixel(float r, float g, float b)
@@ -399,6 +480,83 @@ void TestX11Window()
 
 }  // namespace
 
+// Fixed GPU costs and VSync pacing model a scene that reaches 60 Hz at 40% without
+// interpolation. Exercise an affordable interpolator, an expensive one and missed swaps.
+static void TestFrameGenerationScale()
+{
+    for (double interpolation : {.005, .017})
+    {
+        egl::composer::AdaptiveResolution controller;
+        float scale = 1;
+        double time = 0;
+        auto sample = [&](int swaps, double cost) {
+            const double seconds = std::max(swaps / 60.0, .006 + .0625 * scale * scale + cost);
+            scale = controller.update(1000, 800, 1000, 60, seconds, swaps);
+            time += seconds;
+        };
+        while (time < 30) sample(1, 0);
+        CHECK(std::abs(scale - .40f) < .001f);
+        // Briefly generating a frame must not trigger exploration.
+        for (int i = 0; i < 4; ++i) sample(2, 0);
+        while (time < 32) sample(1, 0);
+        CHECK(std::abs(scale - .40f) < .001f);
+        while (time < 39) sample(2, interpolation);
+        if (interpolation == .005) CHECK(scale >= .54f);
+        // A missed generated frame should not be treated as switching FG off and on.
+        sample(1, interpolation);
+        while (time < 58) sample(2, interpolation);
+        const float enabledScale = scale;
+        CHECK(std::abs(scale - (interpolation == .005 ? .55f : .40f)) < .001f);
+        while (time < 75) sample(1, 0);
+        CHECK(std::abs(scale - .40f) < .001f);
+        std::printf("NGE_CADENCE_PASS modeledInterpolationMs=%.0f off=40%% on=%.0f%% offAgain=%.0f%%\n",
+                    1000 * interpolation, enabledScale * 100, scale * 100);
+    }
+}
+
+// Exercise different alignments of a camera turn against the controller's measurement windows.
+static void TestSettledScale()
+{
+    for (int swaps : {1, 2})
+    {
+        for (double offset : {0., .5, 1.})
+        {
+            egl::composer::AdaptiveResolution controller;
+            float scale = 1;
+            auto run = [&](double duration, int fps) {
+                int changes = 0;
+                const double interval = static_cast<double>(swaps) / fps;
+                for (double time = 0; time < duration; time += interval)
+                {
+                    float next = controller.update(1000, 800, 1000, 60, interval, swaps);
+                    if (next != scale) ++changes;
+                    scale = next;
+                }
+                return changes;
+            };
+            CHECK(run(24 + offset, 60) == 0);
+            for (int turn = 0; turn < 4; ++turn)
+            {
+                CHECK(run(2.4, 32) == 0);
+                CHECK(run(5, 60) == 0);
+            }
+            CHECK(run(20, 57) == 0);
+            CHECK(run(4, 48) == 0);
+            CHECK(run(3, 48) == 1 && scale < 1);
+            // At VSync we cannot tell whether there is headroom for a larger buffer.
+            CHECK(run(180, 60) == 0);
+            CHECK(run(2, 120) == 0);
+            CHECK(run(15, 60) == 0);
+            CHECK(run(60, 120) >= 1 && scale == 1);
+            // Missing one refresh every third frame is a sustained deficit (45 FPS average).
+            for (int i = 0; i < 360; ++i)
+                scale = controller.update(1000, 800, 1000, 60, swaps * (i % 3 == 0 ? 2. : 1.) / 60, swaps);
+            CHECK(scale < 1);
+        }
+    }
+    std::puts("NGE_SETTLED_SCALE_PASS");
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2);
@@ -453,6 +611,55 @@ int main(int argc, char **argv)
 
     EGLCompositorNGE composer = create(display, surface, config);
     CHECK(composer != 0);
+    auto targetFps = Load<PFNEGLSETCOMPOSITORTARGETFPSNGEPROC>("eglSetCompositorTargetFpsNGE");
+    CHECK(!targetFps(display, composer, 0) && eglGetError() == EGL_BAD_PARAMETER);
+    CHECK(targetFps(display, composer, 60));
+    TestFrameGenerationScale();
+    TestSettledScale();
+    egl::composer::AdaptiveResolution controller;
+    float ratio = 1;
+    for (int i = 0; i < 50; ++i) CHECK(controller.update(400, 240, 800, 60, .04, 1) == 1);
+    for (int i = 0; i < 160; ++i) ratio = controller.update(400, 240, 800, 60, .04, 1);
+    CHECK(ratio < 1 && ratio >= .6f);
+    for (int i = 0; i < 4500; ++i) ratio = controller.update(400, 240, 800, 60, .02, 2);
+    CHECK(ratio == 1);
+
+    // One slow upload at steady cadence, or two swaps per engine tick, must not resize the scene.
+    for (int i = 0; i < 1800; ++i)
+        CHECK(controller.update(800, 480, 800, 60, i % 200 == 0 ? .4 : 1.0 / 30, 2) == 1);
+    // Model a GPU with 6 ms of fixed work and 30 ms of full-resolution pixel work.
+    // Include a resize hitch. Once within the target band, the acquired size must stay sticky.
+    int changes = 0;
+    float scale = 1;
+    double settlingSeconds = 0;
+    for (int i = 0; i < 1800; ++i)
+    {
+        const double render = .006 + .030 * scale * scale;
+        const double elapsed = std::max(1.0 / 60, render) + (i == 500 ? .5 : 0);
+        const float next = controller.update(800, 480, 800, 60, elapsed, 1);
+        if (next != scale)
+        {
+            ++changes;
+            settlingSeconds = 0;
+        }
+        else
+            settlingSeconds += elapsed;
+        scale = next;
+    }
+    CHECK(changes >= 1 && changes <= 4 && settlingSeconds > 15);
+    CHECK(.006 + .030 * scale * scale <= 1.06 / 60);
+    CHECK(controller.update(400, 240, 800, 60, .5, 1) == 1);
+    for (int i = 0; i < 90; ++i)
+        CHECK(controller.update(400, 240, 800, 60, .05, 0) == 1);
+    for (int i = 0; i < 900; ++i)
+        ratio = controller.update(128, 128, 256, 60, .040, 1, 86.f / 128);
+    CHECK(std::lround(128 * ratio) == 86);
+    // A manually requested size smaller than the effect supports remains the ceiling.
+    for (int i = 0; i < 100; ++i)
+        CHECK(controller.update(76, 76, 256, 60, .040, 1, 86.f / 76) == 1);
+    std::printf("NGE_ADAPTIVE_PASS changes=%d steadyScale=%.0f%% stableSeconds=%.1f\n",
+                changes, scale * 100, settlingSeconds);
+
     auto setHdr = Load<PFNEGLSETCOMPOSITORHDROUTPUTNGEPROC>("eglSetCompositorHdrOutputNGE");
     const EGLCompositorHdrOutputNGE hdrOutput{2, 1};
     CHECK(!setHdr(display, composer, &hdrOutput) && eglGetError() == EGL_BAD_MATCH);
@@ -461,7 +668,8 @@ int main(int argc, char **argv)
     CHECK(!begin(display, composer) && eglGetError() == EGL_BAD_ACCESS);
 
     EGLCompositorLayerImageNGE scene{}, ui{};
-    CHECK(acquire(display, composer, 1, 16, 16, EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE, &scene));
+    CHECK(!targetFps(display, composer, 90) && eglGetError() == EGL_BAD_ACCESS);
+    CHECK(acquire(display, composer, 1, 16, 16, EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE | EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE, &scene));
     CHECK(scene.width == 16 && scene.height == 16 && scene.colorTexture && scene.depthTexture);
     CHECK(!acquire(display, composer, 1, 16, 16, 0, &ui) && eglGetError() == EGL_BAD_ACCESS);
     CHECK(acquire(display, composer, 2, 8, 8, EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE, &ui));
@@ -473,7 +681,7 @@ int main(int argc, char **argv)
     EGLCompositorLayerNGE layers[] = {
         {1, 0, 0, 1, 1, EGL_COMPOSITOR_FILTER_FAST_NGE, EGL_COMPOSITOR_BLEND_OPAQUE_NGE,
          EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE, 1},
-        {2, 0.25f, 0.25f, 0.5f, 0.5f, EGL_COMPOSITOR_FILTER_LINEAR_NGE,
+        {2, 0.25f, 0.25f, 0.5f, 0.5f, EGL_COMPOSITOR_FILTER_UI_QUALITY_NGE,
          EGL_COMPOSITOR_BLEND_STRAIGHT_NGE, EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE, 1},
     };
     CHECK(!end(display, composer, layers, 2) && eglGetError() == EGL_BAD_ACCESS);
@@ -514,8 +722,10 @@ int main(int argc, char **argv)
     Pixel(16, 16, 127, 128, 0);
 
     // A nonuniform diagonal edge must exercise the SGSR1 reconstruction kernel.
-    GLubyte scaled[2][32 * 32 * 4] = {};
-    for (int pass = 0; pass < 2; ++pass)
+    constexpr EGLint filters[] = {EGL_COMPOSITOR_FILTER_LINEAR_NGE, EGL_COMPOSITOR_FILTER_FAST_NGE,
+                                  EGL_COMPOSITOR_FILTER_UI_NORMAL_NGE, EGL_COMPOSITOR_FILTER_UI_QUALITY_NGE};
+    GLubyte scaled[4][32 * 32 * 4] = {};
+    for (int pass = 0; pass < 4; ++pass)
     {
         CHECK(begin(display, composer));
         CHECK(acquire(display, composer, 1, 16, 16, 0, &scene));
@@ -529,14 +739,17 @@ int main(int argc, char **argv)
         }
         glDisable(GL_SCISSOR_TEST);
         CHECK(release(display, composer, 1));
-        layers[0].filter =
-            pass == 0 ? EGL_COMPOSITOR_FILTER_LINEAR_NGE : EGL_COMPOSITOR_FILTER_FAST_NGE;
+        layers[0].filter = filters[pass];
         CHECK(end(display, composer, layers, 1));
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glReadPixels(0, 0, 32, 32, GL_RGBA, GL_UNSIGNED_BYTE, scaled[pass]);
         CHECK(glGetError() == GL_NO_ERROR);
     }
     CHECK(std::memcmp(scaled[0], scaled[1], sizeof(scaled[0])) != 0);
+    CHECK(std::memcmp(scaled[0], scaled[2], sizeof(scaled[0])) != 0);
+    CHECK(std::memcmp(scaled[0], scaled[3], sizeof(scaled[0])) != 0);
+    CHECK(std::memcmp(scaled[2], scaled[3], sizeof(scaled[0])) != 0);
+    layers[0].filter = EGL_COMPOSITOR_FILTER_FAST_NGE;
 
     CHECK(begin(display, composer));
     CHECK(acquire(display, composer, 1, 16, 16, 0, &scene));
@@ -555,6 +768,29 @@ int main(int argc, char **argv)
     Pixel(0, 16, 255, 0, 0);
     Pixel(31, 16, 255, 0, 0);
     layers[0].sourceX = layers[0].sourceWidth = layers[0].sourceHeight = 0;
+
+    // A slow sequence shrinks only the opt-in scene. Disabling restores its requested size.
+    CHECK(targetFps(display, composer, 120));
+    layers[0].filter = EGL_COMPOSITOR_FILTER_LINEAR_NGE;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    do
+    {
+        CHECK(begin(display, composer));
+        CHECK(acquire(display, composer, 1, 24, 16, EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE, &scene));
+        CHECK(acquire(display, composer, 2, 8, 8, 0, &ui));
+        CHECK(ui.width == 8 && ui.height == 8);
+        Paint(framebuffer, scene, .5f, 0, 0, 1, 1);
+        CHECK(release(display, composer, 1));
+        CHECK(release(display, composer, 2));
+        CHECK(end(display, composer, layers, 1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(24));
+    } while (scene.width == 24 && std::chrono::steady_clock::now() < deadline);
+    CHECK(scene.width < 24 && scene.height < 16);
+    CHECK(begin(display, composer));
+    CHECK(acquire(display, composer, 1, 24, 16, 0, &scene));
+    CHECK(scene.width == 24 && scene.height == 16);
+    CHECK(cancel(display, composer));
+    std::puts("NGE_COMPOSITOR_ADAPTIVE_LAYER_PASS");
 
     CHECK(destroy(display, composer));
     EGLSurface canvas                     = surface;
@@ -588,7 +824,7 @@ int main(int argc, char **argv)
         layers[0].temporal = &temporal;
         layers[0].flags    = frameGenerationSupported ? EGL_COMPOSITOR_GENERATE_FRAME_BIT_NGE : 0;
         int previousDimension = 0;
-        for (int dimension : {128, 128, 256, 256})
+        for (int dimension : {128, 128, 256, 256, 192, 192, 128, 128})
         {
             CHECK(begin(display, composer));
             const EGLint inputs =
@@ -605,11 +841,103 @@ int main(int argc, char **argv)
             CHECK(query(display, composer, EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE, &generated));
             CHECK(generated ==
                   (frameGenerationSupported && previousDimension == dimension ? 1 : 0));
+            EGLint swaps = 0;
+            CHECK(query(display, composer, EGL_COMPOSITOR_LAST_PRESENTED_FRAMES_NGE, &swaps));
+            CHECK(swaps == 1 + generated);
             previousDimension = dimension;
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             Pixel(16, 16, 128, 64, 191);
             temporal.flags = 0;
         }
+        // Drop the temporal inputs long enough for the compositor to retire its effects, then
+        // reacquire them. While the descriptor stays constant the GL images must stay identical.
+        EGLuint64KHR heldColor = 0;
+        for (int i = 0; i < 18; ++i)
+        {
+            const bool quality = i >= 16;
+            layers[0].filter = quality ? EGL_COMPOSITOR_FILTER_QUALITY_NGE : EGL_COMPOSITOR_FILTER_FAST_NGE;
+            layers[0].temporal = quality ? &temporal : nullptr;
+            layers[0].flags = quality && frameGenerationSupported ? EGL_COMPOSITOR_GENERATE_FRAME_BIT_NGE : 0;
+            CHECK(begin(display, composer));
+            CHECK(acquire(display, composer, 1, 128, 128, EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE |
+                          (quality ? EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE : 0), &scene));
+            if (i > 0 && i < 16) CHECK(heldColor == scene.colorTexture);
+            heldColor = scene.colorTexture;
+            Paint(framebuffer, scene, .5f, .25f, .75f, 1, .9f);
+            if (quality) ClearMotion(scene);
+            CHECK(release(display, composer, 1));
+            CHECK(end(display, composer, layers, 1));
+            EGLint used = 0, generated = 0;
+            CHECK(query(display, composer, EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE, &used));
+            CHECK(query(display, composer, EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE, &generated));
+            CHECK(used == (quality ? 1 : 0));
+            CHECK(generated == (i == 17 && frameGenerationSupported ? 1 : 0));
+        }
+        if (frameGenerationSupported)
+        {
+            // Keep interpolation active while alternating the owner of the opaque scene image.
+            // At identical geometry each pair should present its current color and keep a valid
+            // previous scene for the next interpolated frame.
+            layers[0].temporal = &temporal;
+            layers[0].flags = EGL_COMPOSITOR_GENERATE_FRAME_BIT_NGE;
+            for (int i = 0; i < 6; ++i)
+            {
+                const bool quality = i / 2 != 1;
+                layers[0].filter = quality ? EGL_COMPOSITOR_FILTER_QUALITY_NGE : EGL_COMPOSITOR_FILTER_FAST_NGE;
+                temporal.flags = i % 2 == 0 ? EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE : 0;
+                CHECK(begin(display, composer));
+                CHECK(acquire(display, composer, 1, 128, 128, EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE |
+                              EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE, &scene));
+                Paint(framebuffer, scene, i / 2 == 1 ? 0 : 1, i / 2 == 2 ? 1 : 0, i / 2 == 1 ? 1 : 0, .25f, .9f);
+                ClearMotion(scene);
+                CHECK(release(display, composer, 1));
+                CHECK(end(display, composer, layers, 1));
+                EGLint generated = 0;
+                CHECK(query(display, composer, EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE, &generated));
+                CHECK(generated == i % 2);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                Pixel(16, 16, i / 2 == 1 ? 0 : 255, i / 2 == 2 ? 255 : 0, i / 2 == 1 ? 255 : 0);
+            }
+        }
+        if (const char *limit = std::getenv("NGE_TEST_MAX_TEMPORAL_UPSCALE"))
+        {
+            // Pass the limit reported by the tested device for this 256x256 output.
+            const int floor = static_cast<int>(std::ceil(256 / std::stod(limit)));
+            CHECK(floor > 1 && floor + 12 <= 256);
+            layers[0].flags = 0;
+            const int inputs = EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE | EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE;
+            for (int i = 0; i < 110; ++i)
+            {
+                const bool manual = i == 109;
+                const int request = manual ? floor - 1 : floor + 12;
+                CHECK(begin(display, composer));
+                CHECK(acquire(display, composer, 1, request, request,
+                              inputs | (manual ? 0 : EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE), &scene));
+                CHECK(scene.width == scene.height && scene.width <= request);
+                CHECK(manual ? scene.width == request : scene.width >= floor);
+                if (i == 0) CHECK(scene.width == request);
+                if (i == 108) CHECK(scene.width == floor);
+                Paint(framebuffer, scene, .5f, .25f, .75f, 1, .9f);
+                ClearMotion(scene);
+                CHECK(release(display, composer, 1));
+                std::this_thread::sleep_for(std::chrono::milliseconds(38));
+                CHECK(end(display, composer, layers, 1));
+                EGLint used = 0;
+                CHECK(query(display, composer, EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE, &used));
+                CHECK(used == (manual ? 0 : 1));
+            }
+            std::printf("NGE_ADAPTIVE_QUALITY_PASS cap=%d minimum=%d explicit=%d\n",
+                        floor + 12, floor, floor - 1);
+        }
+        auto setSharpness = Load<PFNEGLSETCOMPOSITORTEMPORALSHARPNESSNGEPROC>("eglSetCompositorTemporalSharpnessNGE");
+        EGLint adjustable = 0;
+        CHECK(query(display, composer, EGL_COMPOSITOR_TEMPORAL_SHARPNESS_SUPPORTED_NGE, &adjustable));
+        CHECK(!setSharpness(display, composer, 1001) && eglGetError() == EGL_BAD_PARAMETER);
+        if (adjustable) CHECK(setSharpness(display, composer, 0));
+        else CHECK(!setSharpness(display, composer, 0) && eglGetError() == EGL_BAD_MATCH);
+        TestTemporalStability(display, composer, framebuffer, 128);
+        if (adjustable) CHECK(setSharpness(display, composer, 1000));
+        TestTemporalStability(display, composer, framebuffer, 256);
         std::puts("NGE_COMPOSITOR_TEMPORAL_PASS");
         if (frameGenerationSupported)
         {

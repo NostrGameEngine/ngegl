@@ -8,6 +8,7 @@
 
 #include <EGL/eglext.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -23,6 +24,7 @@
 #include "libANGLE/Display.h"
 #include "libANGLE/Error.h"
 #include "libANGLE/Thread.h"
+#include "libGLESv2/composer/AdaptiveResolution.h"
 #include "libGLESv2/composer/SGSR1.h"
 #include "libGLESv2/composer/Shaders.h"
 #include "libGLESv2/composer/Temporal.h"
@@ -58,6 +60,8 @@ struct LayerImage
     EGLint width        = 0;
     EGLint height       = 0;
     EGLint storageFlags = 0;
+    EGLint minTemporalWidth = 0;
+    EGLint minTemporalHeight = 0;
     ImageState state    = ImageState::Available;
 };
 
@@ -66,6 +70,9 @@ struct TemporalLayer
     std::unique_ptr<composer::TemporalScaler> scaler;
     LayerImage output;
     EGLuint64KHR lastFrame = 0;
+    EGLuint64KHR lastRequested = 0;
+    EGLint inputWidth = 0;
+    EGLint inputHeight = 0;
 };
 
 struct Composer
@@ -79,10 +86,18 @@ struct Composer
     bool hdrSurface             = false;
     EGLCompositorHdrOutputNGE hdrOutput = {};
     bool temporalSupported      = false;
+    float maxTemporalUpscale    = 0;
     bool interpolationSupported = false;
     EGLint temporalLayersUsed   = 0;
+    EGLint presentedFrames      = 0;
+    bool temporalSharpnessSupported = false;
+    float temporalSharpness = 0.3f;
     EGLint generatedFrames      = 0;
     EGLuint64KHR frameNumber    = 0;
+    std::map<EGLuint64KHR, composer::AdaptiveResolution> adaptiveLayers;
+    std::chrono::steady_clock::time_point lastPresent{};
+    double presentationSeconds = 0;
+    EGLint targetFps = 60;
     bool frameOpen              = false;
     bool destroyed              = false;
     std::mutex mutex;
@@ -103,9 +118,11 @@ struct Composer
     LayerImage hdrComposition;
     GLuint scratchFramebuffer = 0;
     LayerImage scratch;
+    EGLuint64KHR lastScratchUse = 0;
     GLuint interpolationFramebuffer = 0;
     LayerImage current, previous, generated;
     EGLuint64KHR previousFrame = 0;
+    EGLuint64KHR lastInterpolationUse = 0;
     EGLuint64KHR previousLayer = 0;
     EGLint previousInputWidth  = 0;
     EGLint previousInputHeight = 0;
@@ -344,12 +361,23 @@ bool FullSource(const EGLCompositorLayerNGE &layer)
             (layer.sourceWidth == 1 && layer.sourceHeight == 1));
 }
 
+// GLES texture row zero is the bottom row in display coordinates. The native effects
+// address that same memory as row zero and take the displacement of rasterized geometry,
+// opposite to the sampling offset. Motion already denotes a displacement, not a sample.
+EGLCompositorTemporalNGE NativeTemporalInputs(EGLCompositorTemporalNGE frame)
+{
+    frame.jitterX = -frame.jitterX;
+    frame.motionScaleY = -frame.motionScaleY;
+    return frame;
+}
+
 GLuint ScaleTemporal(Composer &composer,
                      const EGLCompositorLayerNGE &layer,
-                     const LayerImage &image,
+                     LayerImage &image,
                      EGLint width,
                      EGLint height)
 {
+    image.minTemporalWidth = image.minTemporalHeight = 0;
     if (!composer.temporalSupported || !layer.temporal || !image.motion ||
         layer.filter != EGL_COMPOSITOR_FILTER_QUALITY_NGE || !FullSource(layer) ||
         layer.blend != EGL_COMPOSITOR_BLEND_OPAQUE_NGE || image.width > width ||
@@ -357,7 +385,16 @@ GLuint ScaleTemporal(Composer &composer,
     {
         return 0;
     }
+    if (composer.maxTemporalUpscale > 0)
+    {
+        // Use the destination rectangle of this layer, including non-fullscreen projections.
+        image.minTemporalWidth = static_cast<int>(std::ceil(width / composer.maxTemporalUpscale));
+        image.minTemporalHeight = static_cast<int>(std::ceil(height / composer.maxTemporalUpscale));
+        if (image.width < image.minTemporalWidth || image.height < image.minTemporalHeight)
+            return 0;
+    }
     TemporalLayer &history = composer.temporalLayers[layer.layer];
+    history.lastRequested  = composer.frameNumber;
     gl::Context *context   = gl::GetValidGlobalContext();
     if (!history.scaler)
     {
@@ -377,15 +414,18 @@ GLuint ScaleTemporal(Composer &composer,
     }
     const bool reset = newOutput || history.lastFrame == 0 ||
                        history.lastFrame + 1 != composer.frameNumber ||
+                       history.inputWidth != image.width || history.inputHeight != image.height ||
                        (layer.temporal->flags & EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE) != 0;
     if (!history.scaler->scale(context,
                                {image.color, image.depth, image.motion, history.output.color},
-                               *layer.temporal, reset))
+                               NativeTemporalInputs(*layer.temporal), composer.temporalSharpness, reset))
     {
         history.lastFrame = 0;
         return 0;
     }
-    history.lastFrame = composer.frameNumber;
+    history.lastFrame   = composer.frameNumber;
+    history.inputWidth  = image.width;
+    history.inputHeight = image.height;
     ++composer.temporalLayersUsed;
     return history.output.color;
 }
@@ -429,7 +469,8 @@ EGLint DrawLayers(Composer &composer,
         }
         const GLuint temporalColor = resolved[i];
         const bool filtering =
-            temporalColor == 0 && layer.filter != EGL_COMPOSITOR_FILTER_LINEAR_NGE;
+            temporalColor == 0 && (layer.filter == EGL_COMPOSITOR_FILTER_FAST_NGE ||
+                                   layer.filter == EGL_COMPOSITOR_FILTER_QUALITY_NGE);
         const float sourceWidth  = layer.sourceWidth == 0 ? 1 : layer.sourceWidth;
         const float sourceHeight = layer.sourceHeight == 0 ? 1 : layer.sourceHeight;
         const float inputWidth   = image.width * sourceWidth;
@@ -441,6 +482,7 @@ EGLint DrawLayers(Composer &composer,
         GLuint color = temporalColor ? temporalColor : image.color;
         if (upscale && needsAA)
         {
+            composer.lastScratchUse = composer.frameNumber;
             const EGLint scratchFormat =
                 image.storageFlags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
             if (composer.scratch.width != image.width || composer.scratch.height != image.height ||
@@ -504,7 +546,9 @@ EGLint DrawLayers(Composer &composer,
         }
 
         GL_Viewport(x0, y0, width, height);
-        GL_Uniform1i(composer.filterLocation, upscale ? 1 : (needsAA ? 2 : 0));
+        const bool uiFilter = layer.filter >= EGL_COMPOSITOR_FILTER_UI_NORMAL_NGE &&
+                              (inputWidth < width || inputHeight < height);
+        GL_Uniform1i(composer.filterLocation, uiFilter ? layer.filter : upscale ? 1 : (needsAA ? 2 : 0));
         GL_Uniform1i(composer.blendLocation, layer.blend);
         const bool reversedDepth =
             layer.temporal && (layer.temporal->flags & EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE);
@@ -624,16 +668,21 @@ EGLint ComposeFrame(Composer &composer,
         });
     if (interpolate)
     {
+        composer.lastInterpolationUse = composer.frameNumber;
         const auto &layer   = layers[0];
         const auto &image   = composer.images.at(layer.layer);
-        const auto &frame   = *layer.temporal;
+        const auto frame    = NativeTemporalInputs(*layer.temporal);
         const EGLint format = image.storageFlags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
         bool reset =
             composer.previousFrame == 0 || composer.previousFrame + 1 != composer.frameNumber ||
             composer.previousLayer != layer.layer || composer.previousInputWidth != image.width ||
             composer.previousInputHeight != image.height ||
             (frame.flags & EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE);
-        for (auto *texture : {&composer.current, &composer.previous, &composer.generated})
+        // A temporal resolve already produced the HUD-free opaque scene at output size.
+        // Rotate that output with the previous image so the next resolve cannot overwrite it.
+        LayerImage &current = resolved[0] ? composer.temporalLayers.at(layer.layer).output
+                                         : composer.current;
+        for (auto *texture : {&current, &composer.previous, &composer.generated})
         {
             if (texture->width != width || texture->height != height ||
                 texture->storageFlags != format)
@@ -646,21 +695,23 @@ EGLint ComposeFrame(Composer &composer,
                 }
             }
         }
-        if (!composer.interpolationFramebuffer)
+        if (!resolved[0])
         {
-            GL_GenFramebuffers(1, &composer.interpolationFramebuffer);
+            if (!composer.interpolationFramebuffer)
+            {
+                GL_GenFramebuffers(1, &composer.interpolationFramebuffer);
+            }
+            GL_BindFramebuffer(GL_FRAMEBUFFER, composer.interpolationFramebuffer);
+            GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                    current.color, 0);
+            error = DrawLayers(composer, layers, 1, width, height, composer.interpolationFramebuffer,
+                               resolved);
+            if (error != EGL_SUCCESS)
+            {
+                return error;
+            }
+            GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
         }
-        GL_BindFramebuffer(GL_FRAMEBUFFER, composer.interpolationFramebuffer);
-        GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                                composer.current.color, 0);
-        EGLCompositorLayerNGE scene = layer;
-        error = DrawLayers(composer, &scene, 1, width, height, composer.interpolationFramebuffer,
-                           resolved);
-        if (error != EGL_SUCCESS)
-        {
-            return error;
-        }
-        GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
         auto *context = gl::GetValidGlobalContext();
         if (!composer.interpolator)
         {
@@ -670,8 +721,8 @@ EGLint ComposeFrame(Composer &composer,
             composer.interpolator &&
             composer.interpolator->interpolate(
                 context,
-                {composer.current.color, image.depth, image.motion, composer.generated.color},
-                reset ? composer.current.color : composer.previous.color, frame, reset);
+                {current.color, image.depth, image.motion, composer.generated.color},
+                reset ? current.color : composer.previous.color, frame, reset);
         if (generated && !reset)
         {
             resolved[0] = composer.generated.color;
@@ -681,15 +732,51 @@ EGLint ComposeFrame(Composer &composer,
                 return error != EGL_SUCCESS ? error : EGL_GetError();
             }
             composer.generatedFrames = 1;
+            ++composer.presentedFrames;
         }
         composer.previousFrame       = generated ? composer.frameNumber : 0;
         composer.previousLayer       = layer.layer;
         composer.previousInputWidth  = image.width;
         composer.previousInputHeight = image.height;
-        resolved[0]                  = composer.current.color;
-        std::swap(composer.current, composer.previous);
+        resolved[0]                  = current.color;
+        std::swap(current, composer.previous);
     }
-    return PresentLayers(composer, layers, count, width, height, resolved);
+    error = PresentLayers(composer, layers, count, width, height, resolved);
+    // Keep resources through a short gap in motion inputs. Retire inactive effects on the
+    // worker while its framebuffer bindings and the device queue are still accessible.
+    constexpr EGLuint64KHR kIdleFrames = 12;
+    if (composer.lastInterpolationUse != 0 &&
+        composer.frameNumber - composer.lastInterpolationUse >= kIdleFrames)
+    {
+        composer.interpolator.reset();
+        GL_DeleteFramebuffers(1, &composer.interpolationFramebuffer);
+        composer.interpolationFramebuffer = 0;
+        DeleteImage(composer.current);
+        DeleteImage(composer.previous);
+        DeleteImage(composer.generated);
+        composer.previousFrame = 0;
+        composer.lastInterpolationUse = 0;
+    }
+    for (auto it = composer.temporalLayers.begin(); it != composer.temporalLayers.end();)
+    {
+        if (composer.frameNumber - it->second.lastRequested >= kIdleFrames)
+        {
+            DeleteImage(it->second.output);
+            it = composer.temporalLayers.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    if (composer.scratch.color && composer.frameNumber - composer.lastScratchUse >= kIdleFrames)
+    {
+        GL_BindFramebuffer(GL_FRAMEBUFFER, composer.scratchFramebuffer);
+        GL_FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+        GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+        DeleteImage(composer.scratch);
+    }
+    return error;
 }
 
 EGLCompositorNGE EGLAPIENTRY CreateCompositor(EGLDisplay display,
@@ -766,11 +853,14 @@ EGLCompositorNGE EGLAPIENTRY CreateCompositor(EGLDisplay display,
     composer->hdrSurface      = hdrSurface;
 #if defined(ANGLE_ENABLE_NGE_METALFX)
     composer->temporalSupported = egl::composer::SupportsMetalFx(gl::GetValidGlobalContext());
+    if (composer->temporalSupported)
+        composer->maxTemporalUpscale = egl::composer::GetMetalFxMaximumUpscale(gl::GetValidGlobalContext());
     composer->interpolationSupported =
         egl::composer::SupportsMetalFxInterpolation(gl::GetValidGlobalContext());
 #endif
 #if defined(ANGLE_ENABLE_NGE_FSR31)
-    composer->temporalSupported |= egl::composer::SupportsFsr31(gl::GetValidGlobalContext());
+    composer->temporalSharpnessSupported = egl::composer::SupportsFsr31(gl::GetValidGlobalContext());
+    composer->temporalSupported |= composer->temporalSharpnessSupported;
     composer->interpolationSupported |=
         egl::composer::SupportsFsr31Interpolation(gl::GetValidGlobalContext());
 #endif
@@ -889,6 +979,35 @@ EGLBoolean EGLAPIENTRY SetHdrOutput(EGLDisplay display,
     return EGL_TRUE;
 }
 
+EGLBoolean EGLAPIENTRY SetTargetFps(EGLDisplay display, EGLCompositorNGE id, EGLint fps)
+{
+    constexpr char kEntryPoint[] = "eglSetCompositorTargetFpsNGE";
+    auto composer = FindComposer(display, id);
+    if (!composer || fps <= 0) return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Invalid target FPS");
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || composer->frameOpen)
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint, "Set target FPS between frames");
+    composer->targetFps = fps;
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
+EGLBoolean EGLAPIENTRY SetTemporalSharpness(EGLDisplay display, EGLCompositorNGE id, EGLint thousandths)
+{
+    constexpr char kEntryPoint[] = "eglSetCompositorTemporalSharpnessNGE";
+    auto composer = FindComposer(display, id);
+    if (!composer || thousandths < 0 || thousandths > 1000)
+        return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Sharpness must be between 0 and 1000");
+    std::lock_guard<std::mutex> lock(composer->mutex);
+    if (!HasOwnerCurrent(*composer) || composer->frameOpen)
+        return ReportError(EGL_BAD_ACCESS, kEntryPoint, "Set sharpness between frames with the owner current");
+    if (!composer->temporalSharpnessSupported)
+        return ReportError(EGL_BAD_MATCH, kEntryPoint, "The active temporal scaler controls its own sharpness");
+    composer->temporalSharpness = thousandths * 0.001f;
+    GetCurrentThread()->setSuccess();
+    return EGL_TRUE;
+}
+
 EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
                                     EGLCompositorNGE id,
                                     EGLuint64KHR layer,
@@ -899,6 +1018,8 @@ EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
 {
     constexpr char kEntryPoint[] = "eglAcquireCompositorLayerNGE";
     auto composer                = FindComposer(display, id);
+    const bool adaptive = (flags & EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE) != 0;
+    flags &= ~EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE;
     const bool matchSurface      = width == 0 && height == 0;
     const bool needsDepth        = (flags & EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE) != 0 &&
                                    (flags & EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE) == 0;
@@ -932,6 +1053,24 @@ EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
     {
         return ReportError(EGL_BAD_ACCESS, kEntryPoint,
                            "A layer may only be acquired once per frame");
+    }
+    if (adaptive)
+    {
+        EGLint surfaceWidth = 0;
+        if (!EGL_QuerySurface(display, composer->surface, EGL_WIDTH, &surfaceWidth)) return EGL_FALSE;
+        const float minimumRatio = (flags & EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE)
+                                       ? std::max(float(image.minTemporalWidth) / width,
+                                                  float(image.minTemporalHeight) / height)
+                                       : 0;
+        const float ratio = composer->adaptiveLayers[layer].update(
+            width, height, std::max(1, surfaceWidth), composer->targetFps, composer->presentationSeconds,
+            composer->presentedFrames, minimumRatio);
+        width = std::max(1, static_cast<int>(std::lround(width * static_cast<double>(ratio))));
+        height = std::max(1, static_cast<int>(std::lround(height * static_cast<double>(ratio))));
+    }
+    else
+    {
+        composer->adaptiveLayers.erase(layer);
     }
     if (image.width != width || image.height != height || image.storageFlags != flags)
     {
@@ -993,6 +1132,7 @@ EGLBoolean EGLAPIENTRY DestroyLayer(EGLDisplay display, EGLCompositorNGE id, EGL
     }
     DeleteImage(item->second);
     composer->images.erase(item);
+    composer->adaptiveLayers.erase(layer);
     if (composer->previousLayer == layer)
     {
         composer->previousFrame = 0;
@@ -1022,6 +1162,8 @@ EGLBoolean EGLAPIENTRY CancelFrame(EGLDisplay display, EGLCompositorNGE id)
                            "An open frame and current owner are required");
     }
     composer->frameOpen = false;
+    composer->lastPresent = {};
+    composer->presentationSeconds = 0;
     ++composer->frameNumber;
     for (auto &item : composer->images)
     {
@@ -1061,6 +1203,12 @@ EGLBoolean EGLAPIENTRY QueryCompositor(EGLDisplay display,
             break;
         case EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE:
             *value = composer->generatedFrames;
+            break;
+        case EGL_COMPOSITOR_TEMPORAL_SHARPNESS_SUPPORTED_NGE:
+            *value = composer->temporalSharpnessSupported;
+            break;
+        case EGL_COMPOSITOR_LAST_PRESENTED_FRAMES_NGE:
+            *value = composer->presentedFrames;
             break;
         case EGL_COMPOSITOR_LAYER_SIZE_NGE:
             *value = sizeof(EGLCompositorLayerNGE);
@@ -1112,7 +1260,7 @@ EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
             !std::isfinite(layer.height) || layer.x < 0 || layer.y < 0 || layer.width <= 0 ||
             layer.height <= 0 || layer.x + layer.width > 1 || layer.y + layer.height > 1 ||
             (layer.flags & ~kLayerFlags) != 0 || layer.filter < EGL_COMPOSITOR_FILTER_LINEAR_NGE ||
-            layer.filter > EGL_COMPOSITOR_FILTER_QUALITY_NGE ||
+            layer.filter > EGL_COMPOSITOR_FILTER_UI_QUALITY_NGE ||
             layer.blend < EGL_COMPOSITOR_BLEND_OPAQUE_NGE ||
             layer.blend > EGL_COMPOSITOR_BLEND_STRAIGHT_NGE || !std::isfinite(layer.colorRange) ||
             layer.colorRange < 0)
@@ -1164,6 +1312,7 @@ EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
     }
 
     // Only the GPU waits for the application's writes and for the compositor's reads.
+    composer->presentedFrames = 0;
     GLsync renderFinished      = GL_FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     GLsync compositionFinished = nullptr;
     EGLint error               = EGL_BAD_ALLOC;
@@ -1185,10 +1334,11 @@ EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
                 return EGL_BAD_ALLOC;
             }
             GL_Flush();
-            if (drawError == EGL_SUCCESS && width > 0 && height > 0 &&
-                !EGL_SwapBuffers(display, composer->surface))
+            if (drawError == EGL_SUCCESS && width > 0 && height > 0)
             {
-                return EGL_GetError();
+                if (!EGL_SwapBuffers(display, composer->surface))
+                    return EGL_GetError();
+                ++composer->presentedFrames;
             }
             return drawError;
         });
@@ -1211,6 +1361,12 @@ EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
     {
         return ReportError(error, kEntryPoint, "Composition or presentation failed");
     }
+    const auto now = std::chrono::steady_clock::now();
+    if (composer->lastPresent != std::chrono::steady_clock::time_point{})
+    {
+        composer->presentationSeconds = std::chrono::duration<double>(now - composer->lastPresent).count();
+    }
+    composer->lastPresent = now;
     GetCurrentThread()->setSuccess();
     return EGL_TRUE;
 }
@@ -1237,6 +1393,8 @@ __eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char 
         NGE_PROC("eglDestroyCompositorLayerNGE", DestroyLayer),
         NGE_PROC("eglEndCompositorFrameNGE", EndFrame),
         NGE_PROC("eglCancelCompositorFrameNGE", CancelFrame),
+        NGE_PROC("eglSetCompositorTargetFpsNGE", SetTargetFps),
+        NGE_PROC("eglSetCompositorTemporalSharpnessNGE", SetTemporalSharpness),
         NGE_PROC("eglQueryCompositorNGE", QueryCompositor),
         NGE_PROC("eglSetCompositorHdrOutputNGE", SetHdrOutput),
     };

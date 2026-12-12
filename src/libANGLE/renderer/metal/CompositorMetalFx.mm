@@ -72,6 +72,7 @@ class MetalFxScaler final : public TemporalScaler
     bool scale(gl::Context *context,
                const TemporalImages &images,
                const EGLCompositorTemporalNGE &frame,
+               float /*sharpness*/,
                bool reset) override
     {
         if (@available(macOS 13.0, *))
@@ -209,6 +210,7 @@ class MetalFxScaler final : public TemporalScaler
                 effect.motionTextureFormat != nativeMotion.pixelFormat ||
                 effect.outputTextureFormat != nativeOutput.pixelFormat)
             {
+                mInterpolator.reset();
                 auto descriptor =
                     angle::adoptObjCPtr([[MTLFXFrameInterpolatorDescriptor alloc] init]);
                 descriptor.get().inputWidth          = nativeDepth.width;
@@ -295,6 +297,16 @@ bool SupportsMetalFx(const gl::Context *context)
                    supportsDevice:rx::mtl::GetImpl(context)->getMetalDevice().get()];
     }
     return false;
+}
+
+float GetMetalFxMaximumUpscale(const gl::Context *context)
+{
+    if (@available(macOS 14.0, iOS 17.0, *))
+    {
+        return [MTLFXTemporalScalerDescriptor
+            supportedInputContentMaxScaleForDevice:rx::mtl::GetImpl(context)->getMetalDevice().get()];
+    }
+    return 0;
 }
 
 std::unique_ptr<TemporalScaler> CreateMetalFxScaler(const gl::Context *context)

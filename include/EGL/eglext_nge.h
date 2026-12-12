@@ -16,10 +16,13 @@ typedef EGLuint64KHR EGLCompositorNGE;
 #define EGL_COMPOSITOR_FILTER_LINEAR_NGE 0
 #define EGL_COMPOSITOR_FILTER_FAST_NGE 1
 #define EGL_COMPOSITOR_FILTER_QUALITY_NGE 2
+#define EGL_COMPOSITOR_FILTER_UI_NORMAL_NGE 3
+#define EGL_COMPOSITOR_FILTER_UI_QUALITY_NGE 4
 
 #define EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE 0x1
 #define EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE 0x2
 #define EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE 0x4
+#define EGL_COMPOSITOR_LAYER_AUTO_SCALE_BIT_NGE 0x8
 
 #define EGL_COMPOSITOR_BLEND_OPAQUE_NGE 0
 #define EGL_COMPOSITOR_BLEND_PREMULTIPLIED_NGE 1
@@ -38,6 +41,8 @@ typedef EGLuint64KHR EGLCompositorNGE;
 #define EGL_COMPOSITOR_FRAME_GENERATION_SUPPORTED_NGE 3
 #define EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE 4
 #define EGL_COMPOSITOR_LAYER_SIZE_NGE 5
+#define EGL_COMPOSITOR_LAST_PRESENTED_FRAMES_NGE 6
+#define EGL_COMPOSITOR_TEMPORAL_SHARPNESS_SUPPORTED_NGE 7
 
 typedef struct EGLCompositorLayerImageNGE
 {
@@ -51,7 +56,8 @@ typedef struct EGLCompositorLayerImageNGE
 
 typedef struct EGLCompositorTemporalNGE
 {
-    // Jitter is in render pixels in top-left coordinates. Motions point from current to previous.
+    // Sample location minus pixel center in render pixels, +X right and +Y down.
+    // Scaled motion points from current to previous, in the same display axes.
     float jitterX;
     float jitterY;
     float motionScaleX;
@@ -129,6 +135,12 @@ typedef EGLBoolean(EGLAPIENTRYP PFNEGLSETCOMPOSITORHDROUTPUTNGEPROC)(
     EGLDisplay dpy,
     EGLCompositorNGE composer,
     const EGLCompositorHdrOutputNGE *output);
+
+typedef EGLBoolean(EGLAPIENTRYP PFNEGLSETCOMPOSITORTARGETFPSNGEPROC)(
+    EGLDisplay dpy, EGLCompositorNGE composer, EGLint targetFps);
+
+typedef EGLBoolean(EGLAPIENTRYP PFNEGLSETCOMPOSITORTEMPORALSHARPNESSNGEPROC)(
+    EGLDisplay dpy, EGLCompositorNGE composer, EGLint thousandths);
 
 #endif  // EGL_NGE_compositor
 #endif  // INCLUDE_EGL_EGLEXT_NGE_

@@ -108,6 +108,36 @@ vec4 spatialAA(vec4 center)
     return y < low || y > high ? inner : outer;
 }
 
+// A limited cubic kernel keeps text and alpha edges inside the local color range.
+vec4 uiCubic(vec4 a, vec4 b, vec4 c, vec4 d, float t)
+{
+    vec4 result = b + 0.5 * t * ((c - a) + t * (2.0*a - 5.0*b + 4.0*c - d +
+                  t * (3.0*(b-c) + d-a)));
+    return clamp(result, min(b, c), max(b, c));
+}
+
+vec4 filterUi(int mode)
+{
+    vec2 size = vec2(textureSize(colorTex, 0));
+    vec2 p = sourceUV * size - 0.5;
+    vec2 base = floor(p);
+    vec2 f = fract(p);
+    if (mode == 3)
+    {
+        vec2 weights = smoothstep(vec2(0), vec2(1), f);
+        return sampleColor((base + 0.5 + weights) / size);
+    }
+    vec4 rows[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        vec2 row = base + vec2(0.5, float(i) - 0.5);
+        rows[i] = uiCubic(sampleColor((row - vec2(1,0)) / size), sampleColor(row / size),
+                          sampleColor((row + vec2(1,0)) / size),
+                          sampleColor((row + vec2(2,0)) / size), f.x);
+    }
+    return uiCubic(rows[0], rows[1], rows[2], rows[3], f.y);
+}
+
 void main()
 {
     sourceUV = sourceRect.xy + uv * sourceRect.zw;
@@ -115,7 +145,11 @@ void main()
     sourceMin = sourceRect.xy + inset;
     sourceMax = sourceRect.xy + sourceRect.zw - inset;
     vec4 color = sampleColor(sourceUV);
-    if (filterMode == 1)
+    if (filterMode >= 3)
+    {
+        color = filterUi(filterMode);
+    }
+    else if (filterMode == 1)
     {
         color.rgb = sgsr1(color.rgb);
     }

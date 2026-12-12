@@ -218,6 +218,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
     bool scale(gl::Context *context,
                const TemporalImages &images,
                const EGLCompositorTemporalNGE &frame,
+               float sharpness,
                bool reset) override
     {
         ScopedContextMutexLock lock(&context->getContextMutex());
@@ -246,7 +247,8 @@ class VulkanFsr31Scaler final : public TemporalScaler
             return false;
         }
 
-        uint32_t flags = FFX_FSR3UPSCALER_ENABLE_AUTO_EXPOSURE;
+        uint32_t flags = FFX_FSR3UPSCALER_ENABLE_AUTO_EXPOSURE |
+                         FFX_FSR3UPSCALER_ENABLE_DYNAMIC_RESOLUTION;
         if (colorInfo.format == VK_FORMAT_R16G16B16A16_SFLOAT)
         {
             flags |= FFX_FSR3UPSCALER_ENABLE_HIGH_DYNAMIC_RANGE;
@@ -260,8 +262,8 @@ class VulkanFsr31Scaler final : public TemporalScaler
             flags |= FFX_FSR3UPSCALER_ENABLE_DEPTH_INFINITE;
         }
 
-        if (!mInitialized || mInput.width != colorInfo.extent.width ||
-            mInput.height != colorInfo.extent.height || mOutput.width != outputInfo.extent.width ||
+        if (!mInitialized || mInput.width < colorInfo.extent.width ||
+            mInput.height < colorInfo.extent.height || mOutput.width != outputInfo.extent.width ||
             mOutput.height != outputInfo.extent.height || mFlags != flags)
         {
             releaseEffect();
@@ -301,10 +303,10 @@ class VulkanFsr31Scaler final : public TemporalScaler
             mUpscaleBackend.fpGetResource(&mUpscaleBackend, mUpscaleShared[2]);
         dispatch.jitterOffset            = {frame.jitterX, frame.jitterY};
         dispatch.motionVectorScale       = {frame.motionScaleX, frame.motionScaleY};
-        dispatch.renderSize              = mInput;
+        dispatch.renderSize              = {colorInfo.extent.width, colorInfo.extent.height};
         dispatch.upscaleSize             = mOutput;
-        dispatch.enableSharpening        = true;
-        dispatch.sharpness               = 0.3f;
+        dispatch.enableSharpening        = sharpness > 0;
+        dispatch.sharpness               = sharpness;
         dispatch.frameTimeDelta          = frame.frameTimeMilliseconds;
         dispatch.preExposure             = frame.preExposure;
         dispatch.reset                   = reset;
@@ -386,8 +388,8 @@ class VulkanFsr31Scaler final : public TemporalScaler
                 .format;
         const FfxDimensions2D input   = {depthInfo.extent.width, depthInfo.extent.height};
         const FfxDimensions2D display = {outputInfo.extent.width, outputInfo.extent.height};
-        if (!mInterpolation || mInterpolationInput.width != input.width ||
-            mInterpolationInput.height != input.height ||
+        if (!mInterpolation || mInterpolationInput.width < input.width ||
+            mInterpolationInput.height < input.height ||
             mInterpolationDisplay.width != display.width ||
             mInterpolationDisplay.height != display.height || mInterpolationFlags != flags ||
             mInterpolationFormat != format)

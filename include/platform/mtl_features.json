@@ -406,6 +406,13 @@
             "description": [
                 "The renderer supports purgeable BufferPool memory in the Metal backend"
             ]
+        },
+        {
+            "name": "use_compute_ray_query",
+            "category": "Features",
+            "description": [
+                "Use compute-built acceleration structures and in-shader traversal for NGE ray queries."
+            ]
         }
     ]
 }

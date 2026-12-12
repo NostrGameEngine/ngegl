@@ -1087,21 +1087,13 @@ void DisplayMtl::initializeExtensions() const
 {
     // Reset
     mNativeExtensions = gl::Extensions();
-    mNativeNGERayQuery = false;
     const bool gles31 = supportsMetalGLES31();
     const std::string nativeSetting = angle::GetEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY");
-    if (@available(macOS 12.0, iOS 16.0, *))
-    {
-        const bool allowNative = nativeSetting.empty() ? gles31 : nativeSetting == "1";
-        mNativeNGERayQuery = allowNative && mMetalDevice.get().supportsRaytracing &&
-                             mMetalDevice.get().supportsRaytracingFromRender &&
-                             mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
-    }
     // The software path uses one tier-2 argument buffer per shader stage,
     // regular device buffers, and the GLES 3.1 storage and compute profile.
     const std::string fallbackSetting =
         angle::GetEnvironmentVar("ANGLE_ENABLE_EXPERIMENTAL_NGE_RAY_QUERY_FALLBACK");
-    const bool softwareRayQuery = !mNativeNGERayQuery && gles31 &&
+    const bool softwareRayQuery = mFeatures.useComputeRayQuery.enabled && gles31 &&
                                   (fallbackSetting.empty() || fallbackSetting == "1") &&
                                   mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
     mNativeExtensions.rayQueryNGE = mNativeNGERayQuery || softwareRayQuery;
@@ -1389,6 +1381,22 @@ void DisplayMtl::initializeFeatures()
     bool isARM       = ANGLE_APPLE_IS_ARM;
 
     ApplyFeatureOverrides(&mFeatures, getState().featureOverrides);
+    mNativeNGERayQuery = false;
+    const bool gles31 = supportsMetalGLES31();
+    const std::string nativeSetting = angle::GetEnvironmentVar("ANGLE_METAL_ENABLE_NGE_RAY_QUERY");
+    if (@available(macOS 12.0, iOS 16.0, *))
+    {
+        const bool allowNative = nativeSetting.empty() ? gles31 : nativeSetting == "1";
+        mNativeNGERayQuery = allowNative && mMetalDevice.get().supportsRaytracing &&
+                             mMetalDevice.get().supportsRaytracingFromRender &&
+                             mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
+    }
+    ANGLE_FEATURE_CONDITION(&mFeatures, useComputeRayQuery, !mNativeNGERayQuery);
+    if (mFeatures.useComputeRayQuery.enabled)
+    {
+        mNativeNGERayQuery = false;
+    }
+
     if (mState.featureOverrides.allDisabled)
     {
         return;
