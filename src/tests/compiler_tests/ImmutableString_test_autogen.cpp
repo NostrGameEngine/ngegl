@@ -1335,209 +1335,216 @@ TEST(ImmutableStringTest, ScriptGeneratedHashesMatch)
     ASSERT_EQ(0x00000512u, ImmutableString("saturate(10B").mangledNameHash());
     ASSERT_EQ(0x00000513u, ImmutableString("saturate(20B").mangledNameHash());
     ASSERT_EQ(0x00000514u, ImmutableString("saturate(30B").mangledNameHash());
-    ASSERT_EQ(0x00000515u,
+    ASSERT_EQ(0x00000515u, ImmutableString("hiZQueryNGE(00H10B10B00B00E").mangledNameHash());
+    ASSERT_EQ(0x00000516u, ImmutableString("hiZQueryNGE(00H20B20BF0B00E").mangledNameHash());
+    ASSERT_EQ(0x00000517u, ImmutableString("hiZQueryNGE(00H30BF0B00E").mangledNameHash());
+    ASSERT_EQ(0x00000518u, ImmutableString("textureLodNGE(00D10B00B").mangledNameHash());
+    ASSERT_EQ(0x00000519u, ImmutableString("textureLodNGE(00D20B00B").mangledNameHash());
+    ASSERT_EQ(0x0000051au, ImmutableString("textureGradNGE(00D10B10B10B").mangledNameHash());
+    ASSERT_EQ(0x0000051bu, ImmutableString("textureGradNGE(00D20B20B20B").mangledNameHash());
+    ASSERT_EQ(0x0000051cu,
               ImmutableString("rayQueryInitializeEXT(01N01M00D00D20B00B20B00B").mangledNameHash());
-    ASSERT_EQ(0x00000516u, ImmutableString("rayQueryProceedEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x00000517u, ImmutableString("rayQueryConfirmIntersectionEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x00000518u, ImmutableString("rayQueryTerminateEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x00000519u,
+    ASSERT_EQ(0x0000051du, ImmutableString("rayQueryProceedEXT(01N").mangledNameHash());
+    ASSERT_EQ(0x0000051eu, ImmutableString("rayQueryConfirmIntersectionEXT(01N").mangledNameHash());
+    ASSERT_EQ(0x0000051fu, ImmutableString("rayQueryTerminateEXT(01N").mangledNameHash());
+    ASSERT_EQ(0x00000520u,
               ImmutableString("rayQueryGenerateIntersectionEXT(01N00B").mangledNameHash());
-    ASSERT_EQ(0x0000051au, ImmutableString("rayQueryGetRayTMinEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x0000051bu, ImmutableString("rayQueryGetRayFlagsEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x0000051cu, ImmutableString("rayQueryGetWorldRayOriginEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x0000051du,
-              ImmutableString("rayQueryGetWorldRayDirectionEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x0000051eu,
-              ImmutableString("rayQueryGetIntersectionTypeEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(0x0000051fu, ImmutableString("rayQueryGetIntersectionTEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(
-        0x00000520u,
-        ImmutableString("rayQueryGetIntersectionInstanceCustomIndexEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(0x00000521u,
-              ImmutableString("rayQueryGetIntersectionInstanceIdEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(
-        0x00000522u,
-        ImmutableString("rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(01N00E")
-            .mangledNameHash());
-    ASSERT_EQ(0x00000523u,
-              ImmutableString("rayQueryGetIntersectionGeometryIndexEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x00000521u, ImmutableString("rayQueryGetRayTMinEXT(01N").mangledNameHash());
+    ASSERT_EQ(0x00000522u, ImmutableString("rayQueryGetRayFlagsEXT(01N").mangledNameHash());
+    ASSERT_EQ(0x00000523u, ImmutableString("rayQueryGetWorldRayOriginEXT(01N").mangledNameHash());
     ASSERT_EQ(0x00000524u,
-              ImmutableString("rayQueryGetIntersectionPrimitiveIndexEXT(01N00E").mangledNameHash());
+              ImmutableString("rayQueryGetWorldRayDirectionEXT(01N").mangledNameHash());
     ASSERT_EQ(0x00000525u,
-              ImmutableString("rayQueryGetIntersectionBarycentricsEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(0x00000526u,
-              ImmutableString("rayQueryGetIntersectionFrontFaceEXT(01N00E").mangledNameHash());
+              ImmutableString("rayQueryGetIntersectionTypeEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x00000526u, ImmutableString("rayQueryGetIntersectionTEXT(01N00E").mangledNameHash());
     ASSERT_EQ(
         0x00000527u,
+        ImmutableString("rayQueryGetIntersectionInstanceCustomIndexEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x00000528u,
+              ImmutableString("rayQueryGetIntersectionInstanceIdEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(
+        0x00000529u,
+        ImmutableString("rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(01N00E")
+            .mangledNameHash());
+    ASSERT_EQ(0x0000052au,
+              ImmutableString("rayQueryGetIntersectionGeometryIndexEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x0000052bu,
+              ImmutableString("rayQueryGetIntersectionPrimitiveIndexEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x0000052cu,
+              ImmutableString("rayQueryGetIntersectionBarycentricsEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(0x0000052du,
+              ImmutableString("rayQueryGetIntersectionFrontFaceEXT(01N00E").mangledNameHash());
+    ASSERT_EQ(
+        0x0000052eu,
         ImmutableString("rayQueryGetIntersectionObjectRayOriginEXT(01N00E").mangledNameHash());
     ASSERT_EQ(
-        0x00000528u,
+        0x0000052fu,
         ImmutableString("rayQueryGetIntersectionObjectRayDirectionEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(0x00000529u,
+    ASSERT_EQ(0x00000530u,
               ImmutableString("rayQueryGetIntersectionObjectToWorldEXT(01N00E").mangledNameHash());
-    ASSERT_EQ(0x0000052au,
+    ASSERT_EQ(0x00000531u,
               ImmutableString("rayQueryGetIntersectionWorldToObjectEXT(01N00E").mangledNameHash());
     ASSERT_EQ(
-        0x0000052bu,
+        0x00000532u,
         ImmutableString("rayQueryGetIntersectionCandidateAABBOpaqueEXT(01N").mangledNameHash());
-    ASSERT_EQ(0x0000052cu, ImmutableString("gl_DepthRangeParameters").mangledNameHash());
-    ASSERT_EQ(0x0000052du, ImmutableString("gl_DepthRange").mangledNameHash());
-    ASSERT_EQ(0x0000052eu, ImmutableString("gl_NumSamples").mangledNameHash());
-    ASSERT_EQ(0x0000052fu, ImmutableString("gl_MaxVertexAttribs").mangledNameHash());
-    ASSERT_EQ(0x00000530u, ImmutableString("gl_MaxVertexUniformVectors").mangledNameHash());
-    ASSERT_EQ(0x00000531u, ImmutableString("gl_MaxVertexTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000532u, ImmutableString("gl_MaxCombinedTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000533u, ImmutableString("gl_MaxTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000534u, ImmutableString("gl_MaxFragmentUniformVectors").mangledNameHash());
-    ASSERT_EQ(0x00000535u, ImmutableString("gl_MaxVaryingVectors").mangledNameHash());
-    ASSERT_EQ(0x00000536u, ImmutableString("gl_MaxDrawBuffers").mangledNameHash());
-    ASSERT_EQ(0x00000537u, ImmutableString("gl_MaxDualSourceDrawBuffersEXT").mangledNameHash());
-    ASSERT_EQ(0x00000538u, ImmutableString("gl_MaxVertexOutputVectors").mangledNameHash());
-    ASSERT_EQ(0x00000539u, ImmutableString("gl_MaxFragmentInputVectors").mangledNameHash());
-    ASSERT_EQ(0x0000053au, ImmutableString("gl_MinProgramTexelOffset").mangledNameHash());
-    ASSERT_EQ(0x0000053bu, ImmutableString("gl_MaxProgramTexelOffset").mangledNameHash());
-    ASSERT_EQ(0x0000053cu, ImmutableString("gl_MaxImageUnits").mangledNameHash());
-    ASSERT_EQ(0x0000053du, ImmutableString("gl_MaxVertexImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x0000053eu, ImmutableString("gl_MaxFragmentImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x0000053fu, ImmutableString("gl_MaxComputeImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x00000540u, ImmutableString("gl_MaxCombinedImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x00000541u,
+    ASSERT_EQ(0x00000533u, ImmutableString("gl_DepthRangeParameters").mangledNameHash());
+    ASSERT_EQ(0x00000534u, ImmutableString("gl_DepthRange").mangledNameHash());
+    ASSERT_EQ(0x00000535u, ImmutableString("gl_NumSamples").mangledNameHash());
+    ASSERT_EQ(0x00000536u, ImmutableString("gl_MaxVertexAttribs").mangledNameHash());
+    ASSERT_EQ(0x00000537u, ImmutableString("gl_MaxVertexUniformVectors").mangledNameHash());
+    ASSERT_EQ(0x00000538u, ImmutableString("gl_MaxVertexTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x00000539u, ImmutableString("gl_MaxCombinedTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x0000053au, ImmutableString("gl_MaxTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x0000053bu, ImmutableString("gl_MaxFragmentUniformVectors").mangledNameHash());
+    ASSERT_EQ(0x0000053cu, ImmutableString("gl_MaxVaryingVectors").mangledNameHash());
+    ASSERT_EQ(0x0000053du, ImmutableString("gl_MaxDrawBuffers").mangledNameHash());
+    ASSERT_EQ(0x0000053eu, ImmutableString("gl_MaxDualSourceDrawBuffersEXT").mangledNameHash());
+    ASSERT_EQ(0x0000053fu, ImmutableString("gl_MaxVertexOutputVectors").mangledNameHash());
+    ASSERT_EQ(0x00000540u, ImmutableString("gl_MaxFragmentInputVectors").mangledNameHash());
+    ASSERT_EQ(0x00000541u, ImmutableString("gl_MinProgramTexelOffset").mangledNameHash());
+    ASSERT_EQ(0x00000542u, ImmutableString("gl_MaxProgramTexelOffset").mangledNameHash());
+    ASSERT_EQ(0x00000543u, ImmutableString("gl_MaxImageUnits").mangledNameHash());
+    ASSERT_EQ(0x00000544u, ImmutableString("gl_MaxVertexImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x00000545u, ImmutableString("gl_MaxFragmentImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x00000546u, ImmutableString("gl_MaxComputeImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x00000547u, ImmutableString("gl_MaxCombinedImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x00000548u,
               ImmutableString("gl_MaxCombinedShaderOutputResources").mangledNameHash());
-    ASSERT_EQ(0x00000542u, ImmutableString("gl_MaxComputeWorkGroupCount").mangledNameHash());
-    ASSERT_EQ(0x00000543u, ImmutableString("gl_MaxComputeWorkGroupSize").mangledNameHash());
-    ASSERT_EQ(0x00000544u, ImmutableString("gl_MaxComputeUniformComponents").mangledNameHash());
-    ASSERT_EQ(0x00000545u, ImmutableString("gl_MaxComputeTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000546u, ImmutableString("gl_MaxComputeAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x00000547u, ImmutableString("gl_MaxComputeAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x00000548u, ImmutableString("gl_MaxVertexAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x00000549u, ImmutableString("gl_MaxFragmentAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x0000054au, ImmutableString("gl_MaxCombinedAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x0000054bu, ImmutableString("gl_MaxAtomicCounterBindings").mangledNameHash());
-    ASSERT_EQ(0x0000054cu, ImmutableString("gl_MaxVertexAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x0000054du, ImmutableString("gl_MaxFragmentAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x0000054eu, ImmutableString("gl_MaxCombinedAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x0000054fu, ImmutableString("gl_MaxAtomicCounterBufferSize").mangledNameHash());
-    ASSERT_EQ(0x00000550u,
+    ASSERT_EQ(0x00000549u, ImmutableString("gl_MaxComputeWorkGroupCount").mangledNameHash());
+    ASSERT_EQ(0x0000054au, ImmutableString("gl_MaxComputeWorkGroupSize").mangledNameHash());
+    ASSERT_EQ(0x0000054bu, ImmutableString("gl_MaxComputeUniformComponents").mangledNameHash());
+    ASSERT_EQ(0x0000054cu, ImmutableString("gl_MaxComputeTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x0000054du, ImmutableString("gl_MaxComputeAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x0000054eu, ImmutableString("gl_MaxComputeAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x0000054fu, ImmutableString("gl_MaxVertexAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x00000550u, ImmutableString("gl_MaxFragmentAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x00000551u, ImmutableString("gl_MaxCombinedAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x00000552u, ImmutableString("gl_MaxAtomicCounterBindings").mangledNameHash());
+    ASSERT_EQ(0x00000553u, ImmutableString("gl_MaxVertexAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x00000554u, ImmutableString("gl_MaxFragmentAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x00000555u, ImmutableString("gl_MaxCombinedAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x00000556u, ImmutableString("gl_MaxAtomicCounterBufferSize").mangledNameHash());
+    ASSERT_EQ(0x00000557u,
               ImmutableString("gl_ShadingRateFlag2VerticalPixelsEXT").mangledNameHash());
-    ASSERT_EQ(0x00000551u,
+    ASSERT_EQ(0x00000558u,
               ImmutableString("gl_ShadingRateFlag4VerticalPixelsEXT").mangledNameHash());
-    ASSERT_EQ(0x00000552u,
-              ImmutableString("gl_ShadingRateFlag2HorizontalPixelsEXT").mangledNameHash());
-    ASSERT_EQ(0x00000553u,
-              ImmutableString("gl_ShadingRateFlag4HorizontalPixelsEXT").mangledNameHash());
-    ASSERT_EQ(0x00000554u, ImmutableString("gl_MaxGeometryInputComponents").mangledNameHash());
-    ASSERT_EQ(0x00000555u, ImmutableString("gl_MaxGeometryOutputComponents").mangledNameHash());
-    ASSERT_EQ(0x00000556u, ImmutableString("gl_MaxGeometryImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x00000557u, ImmutableString("gl_MaxGeometryTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000558u, ImmutableString("gl_MaxGeometryOutputVertices").mangledNameHash());
     ASSERT_EQ(0x00000559u,
+              ImmutableString("gl_ShadingRateFlag2HorizontalPixelsEXT").mangledNameHash());
+    ASSERT_EQ(0x0000055au,
+              ImmutableString("gl_ShadingRateFlag4HorizontalPixelsEXT").mangledNameHash());
+    ASSERT_EQ(0x0000055bu, ImmutableString("gl_MaxGeometryInputComponents").mangledNameHash());
+    ASSERT_EQ(0x0000055cu, ImmutableString("gl_MaxGeometryOutputComponents").mangledNameHash());
+    ASSERT_EQ(0x0000055du, ImmutableString("gl_MaxGeometryImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x0000055eu, ImmutableString("gl_MaxGeometryTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x0000055fu, ImmutableString("gl_MaxGeometryOutputVertices").mangledNameHash());
+    ASSERT_EQ(0x00000560u,
               ImmutableString("gl_MaxGeometryTotalOutputComponents").mangledNameHash());
-    ASSERT_EQ(0x0000055au, ImmutableString("gl_MaxGeometryUniformComponents").mangledNameHash());
-    ASSERT_EQ(0x0000055bu, ImmutableString("gl_MaxGeometryAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x0000055cu, ImmutableString("gl_MaxGeometryAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x0000055du, ImmutableString("gl_MaxTessControlInputComponents").mangledNameHash());
-    ASSERT_EQ(0x0000055eu, ImmutableString("gl_MaxTessControlOutputComponents").mangledNameHash());
-    ASSERT_EQ(0x0000055fu, ImmutableString("gl_MaxTessControlTextureImageUnits").mangledNameHash());
-    ASSERT_EQ(0x00000560u, ImmutableString("gl_MaxTessControlUniformComponents").mangledNameHash());
-    ASSERT_EQ(0x00000561u,
-              ImmutableString("gl_MaxTessControlTotalOutputComponents").mangledNameHash());
-    ASSERT_EQ(0x00000562u, ImmutableString("gl_MaxTessControlImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x00000563u, ImmutableString("gl_MaxTessControlAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x00000564u,
-              ImmutableString("gl_MaxTessControlAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x00000565u, ImmutableString("gl_MaxTessPatchComponents").mangledNameHash());
-    ASSERT_EQ(0x00000566u, ImmutableString("gl_MaxPatchVertices").mangledNameHash());
-    ASSERT_EQ(0x00000567u, ImmutableString("gl_MaxTessGenLevel").mangledNameHash());
+    ASSERT_EQ(0x00000561u, ImmutableString("gl_MaxGeometryUniformComponents").mangledNameHash());
+    ASSERT_EQ(0x00000562u, ImmutableString("gl_MaxGeometryAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x00000563u, ImmutableString("gl_MaxGeometryAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x00000564u, ImmutableString("gl_MaxTessControlInputComponents").mangledNameHash());
+    ASSERT_EQ(0x00000565u, ImmutableString("gl_MaxTessControlOutputComponents").mangledNameHash());
+    ASSERT_EQ(0x00000566u, ImmutableString("gl_MaxTessControlTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x00000567u, ImmutableString("gl_MaxTessControlUniformComponents").mangledNameHash());
     ASSERT_EQ(0x00000568u,
-              ImmutableString("gl_MaxTessEvaluationInputComponents").mangledNameHash());
-    ASSERT_EQ(0x00000569u,
-              ImmutableString("gl_MaxTessEvaluationOutputComponents").mangledNameHash());
-    ASSERT_EQ(0x0000056au,
-              ImmutableString("gl_MaxTessEvaluationTextureImageUnits").mangledNameHash());
+              ImmutableString("gl_MaxTessControlTotalOutputComponents").mangledNameHash());
+    ASSERT_EQ(0x00000569u, ImmutableString("gl_MaxTessControlImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x0000056au, ImmutableString("gl_MaxTessControlAtomicCounters").mangledNameHash());
     ASSERT_EQ(0x0000056bu,
+              ImmutableString("gl_MaxTessControlAtomicCounterBuffers").mangledNameHash());
+    ASSERT_EQ(0x0000056cu, ImmutableString("gl_MaxTessPatchComponents").mangledNameHash());
+    ASSERT_EQ(0x0000056du, ImmutableString("gl_MaxPatchVertices").mangledNameHash());
+    ASSERT_EQ(0x0000056eu, ImmutableString("gl_MaxTessGenLevel").mangledNameHash());
+    ASSERT_EQ(0x0000056fu,
+              ImmutableString("gl_MaxTessEvaluationInputComponents").mangledNameHash());
+    ASSERT_EQ(0x00000570u,
+              ImmutableString("gl_MaxTessEvaluationOutputComponents").mangledNameHash());
+    ASSERT_EQ(0x00000571u,
+              ImmutableString("gl_MaxTessEvaluationTextureImageUnits").mangledNameHash());
+    ASSERT_EQ(0x00000572u,
               ImmutableString("gl_MaxTessEvaluationUniformComponents").mangledNameHash());
-    ASSERT_EQ(0x0000056cu, ImmutableString("gl_MaxTessEvaluationImageUniforms").mangledNameHash());
-    ASSERT_EQ(0x0000056du, ImmutableString("gl_MaxTessEvaluationAtomicCounters").mangledNameHash());
-    ASSERT_EQ(0x0000056eu,
+    ASSERT_EQ(0x00000573u, ImmutableString("gl_MaxTessEvaluationImageUniforms").mangledNameHash());
+    ASSERT_EQ(0x00000574u, ImmutableString("gl_MaxTessEvaluationAtomicCounters").mangledNameHash());
+    ASSERT_EQ(0x00000575u,
               ImmutableString("gl_MaxTessEvaluationAtomicCounterBuffers").mangledNameHash());
-    ASSERT_EQ(0x0000056fu, ImmutableString("gl_MaxSamples").mangledNameHash());
-    ASSERT_EQ(0x00000570u, ImmutableString("gl_MaxClipDistances").mangledNameHash());
-    ASSERT_EQ(0x00000571u, ImmutableString("gl_MaxCullDistances").mangledNameHash());
-    ASSERT_EQ(0x00000572u, ImmutableString("gl_MaxCombinedClipAndCullDistances").mangledNameHash());
-    ASSERT_EQ(0x00000573u, ImmutableString("gl_FragCoord").mangledNameHash());
-    ASSERT_EQ(0x00000574u, ImmutableString("gl_FrontFacing").mangledNameHash());
-    ASSERT_EQ(0x00000575u, ImmutableString("gl_PointCoord").mangledNameHash());
-    ASSERT_EQ(0x00000576u, ImmutableString("gl_FragColor").mangledNameHash());
-    ASSERT_EQ(0x00000577u, ImmutableString("gl_FragData").mangledNameHash());
-    ASSERT_EQ(0x00000578u, ImmutableString("gl_FragDepth").mangledNameHash());
-    ASSERT_EQ(0x00000579u, ImmutableString("gl_HelperInvocation").mangledNameHash());
-    ASSERT_EQ(0x0000057au, ImmutableString("gl_SecondaryFragColorEXT").mangledNameHash());
-    ASSERT_EQ(0x0000057bu, ImmutableString("gl_SecondaryFragDataEXT").mangledNameHash());
-    ASSERT_EQ(0x0000057cu, ImmutableString("gl_FragDepthEXT").mangledNameHash());
-    ASSERT_EQ(0x0000057du, ImmutableString("gl_LastFragData").mangledNameHash());
-    ASSERT_EQ(0x0000057eu, ImmutableString("gl_LastFragColorARM").mangledNameHash());
-    ASSERT_EQ(0x0000057fu, ImmutableString("gl_LastFragDepthARM").mangledNameHash());
-    ASSERT_EQ(0x00000580u, ImmutableString("gl_LastFragStencilARM").mangledNameHash());
-    ASSERT_EQ(0x00000581u, ImmutableString("gl_PrimitiveID").mangledNameHash());
-    ASSERT_EQ(0x00000582u, ImmutableString("gl_Layer").mangledNameHash());
-    ASSERT_EQ(0x00000583u, ImmutableString("gl_ShadingRateEXT").mangledNameHash());
-    ASSERT_EQ(0x00000584u, ImmutableString("gl_SampleID").mangledNameHash());
-    ASSERT_EQ(0x00000585u, ImmutableString("gl_SamplePosition").mangledNameHash());
-    ASSERT_EQ(0x00000586u, ImmutableString("gl_SampleMaskIn").mangledNameHash());
-    ASSERT_EQ(0x00000587u, ImmutableString("gl_SampleMask").mangledNameHash());
-    ASSERT_EQ(0x00000588u, ImmutableString("gl_Position").mangledNameHash());
-    ASSERT_EQ(0x00000589u, ImmutableString("gl_PointSize").mangledNameHash());
-    ASSERT_EQ(0x0000058au, ImmutableString("gl_InstanceID").mangledNameHash());
-    ASSERT_EQ(0x0000058bu, ImmutableString("gl_InstanceIndex").mangledNameHash());
-    ASSERT_EQ(0x0000058cu, ImmutableString("gl_VertexID").mangledNameHash());
-    ASSERT_EQ(0x0000058du, ImmutableString("gl_VertexIndex").mangledNameHash());
-    ASSERT_EQ(0x0000058eu, ImmutableString("gl_DrawID").mangledNameHash());
-    ASSERT_EQ(0x0000058fu, ImmutableString("gl_BaseVertex").mangledNameHash());
-    ASSERT_EQ(0x00000590u, ImmutableString("gl_BaseInstance").mangledNameHash());
-    ASSERT_EQ(0x00000591u, ImmutableString("gl_ClipDistance").mangledNameHash());
-    ASSERT_EQ(0x00000592u, ImmutableString("gl_PrimitiveShadingRateEXT").mangledNameHash());
-    ASSERT_EQ(0x00000593u, ImmutableString("gl_NumWorkGroups").mangledNameHash());
-    ASSERT_EQ(0x00000594u, ImmutableString("gl_WorkGroupSize").mangledNameHash());
-    ASSERT_EQ(0x00000595u, ImmutableString("gl_WorkGroupID").mangledNameHash());
-    ASSERT_EQ(0x00000596u, ImmutableString("gl_LocalInvocationID").mangledNameHash());
-    ASSERT_EQ(0x00000597u, ImmutableString("gl_GlobalInvocationID").mangledNameHash());
-    ASSERT_EQ(0x00000598u, ImmutableString("gl_LocalInvocationIndex").mangledNameHash());
-    ASSERT_EQ(0x00000599u, ImmutableString("gl_PrimitiveIDIn").mangledNameHash());
-    ASSERT_EQ(0x0000059au, ImmutableString("gl_InvocationID").mangledNameHash());
-    ASSERT_EQ(0x0000059bu, ImmutableString("gl_PerVertex").mangledNameHash());
-    ASSERT_EQ(0x0000059cu, ImmutableString("gl_in").mangledNameHash());
-    ASSERT_EQ(0x0000059du, ImmutableString("gl_PatchVerticesIn").mangledNameHash());
-    ASSERT_EQ(0x0000059eu, ImmutableString("gl_TessLevelOuter").mangledNameHash());
-    ASSERT_EQ(0x0000059fu, ImmutableString("gl_TessLevelInner").mangledNameHash());
-    ASSERT_EQ(0x000005a0u, ImmutableString("gl_out").mangledNameHash());
-    ASSERT_EQ(0x000005a1u, ImmutableString("gl_BoundingBox").mangledNameHash());
-    ASSERT_EQ(0x000005a2u, ImmutableString("gl_BoundingBoxEXT").mangledNameHash());
-    ASSERT_EQ(0x000005a3u, ImmutableString("gl_BoundingBoxOES").mangledNameHash());
-    ASSERT_EQ(0x000005a4u, ImmutableString("gl_TessCoord").mangledNameHash());
-    ASSERT_EQ(0x000005a5u, ImmutableString("gl_ViewID_OVR").mangledNameHash());
-    ASSERT_EQ(0x000005a6u, ImmutableString("gl_CullDistance").mangledNameHash());
-    ASSERT_EQ(0x000005a7u, ImmutableString("gl_RayFlagsNoneEXT").mangledNameHash());
-    ASSERT_EQ(0x000005a8u, ImmutableString("gl_RayFlagsOpaqueEXT").mangledNameHash());
-    ASSERT_EQ(0x000005a9u, ImmutableString("gl_RayFlagsNoOpaqueEXT").mangledNameHash());
-    ASSERT_EQ(0x000005aau, ImmutableString("gl_RayFlagsTerminateOnFirstHitEXT").mangledNameHash());
-    ASSERT_EQ(0x000005abu, ImmutableString("gl_RayFlagsSkipClosestHitShaderEXT").mangledNameHash());
-    ASSERT_EQ(0x000005acu,
-              ImmutableString("gl_RayFlagsCullBackFacingTrianglesEXT").mangledNameHash());
-    ASSERT_EQ(0x000005adu,
-              ImmutableString("gl_RayFlagsCullFrontFacingTrianglesEXT").mangledNameHash());
-    ASSERT_EQ(0x000005aeu, ImmutableString("gl_RayFlagsCullOpaqueEXT").mangledNameHash());
-    ASSERT_EQ(0x000005afu, ImmutableString("gl_RayFlagsCullNoOpaqueEXT").mangledNameHash());
-    ASSERT_EQ(0x000005b0u, ImmutableString("gl_RayFlagsSkipTrianglesEXT").mangledNameHash());
-    ASSERT_EQ(0x000005b1u, ImmutableString("gl_RayFlagsSkipAABBEXT").mangledNameHash());
-    ASSERT_EQ(0x000005b2u,
-              ImmutableString("gl_RayQueryCommittedIntersectionNoneEXT").mangledNameHash());
+    ASSERT_EQ(0x00000576u, ImmutableString("gl_MaxSamples").mangledNameHash());
+    ASSERT_EQ(0x00000577u, ImmutableString("gl_MaxClipDistances").mangledNameHash());
+    ASSERT_EQ(0x00000578u, ImmutableString("gl_MaxCullDistances").mangledNameHash());
+    ASSERT_EQ(0x00000579u, ImmutableString("gl_MaxCombinedClipAndCullDistances").mangledNameHash());
+    ASSERT_EQ(0x0000057au, ImmutableString("gl_FragCoord").mangledNameHash());
+    ASSERT_EQ(0x0000057bu, ImmutableString("gl_FrontFacing").mangledNameHash());
+    ASSERT_EQ(0x0000057cu, ImmutableString("gl_PointCoord").mangledNameHash());
+    ASSERT_EQ(0x0000057du, ImmutableString("gl_FragColor").mangledNameHash());
+    ASSERT_EQ(0x0000057eu, ImmutableString("gl_FragData").mangledNameHash());
+    ASSERT_EQ(0x0000057fu, ImmutableString("gl_FragDepth").mangledNameHash());
+    ASSERT_EQ(0x00000580u, ImmutableString("gl_HelperInvocation").mangledNameHash());
+    ASSERT_EQ(0x00000581u, ImmutableString("gl_SecondaryFragColorEXT").mangledNameHash());
+    ASSERT_EQ(0x00000582u, ImmutableString("gl_SecondaryFragDataEXT").mangledNameHash());
+    ASSERT_EQ(0x00000583u, ImmutableString("gl_FragDepthEXT").mangledNameHash());
+    ASSERT_EQ(0x00000584u, ImmutableString("gl_LastFragData").mangledNameHash());
+    ASSERT_EQ(0x00000585u, ImmutableString("gl_LastFragColorARM").mangledNameHash());
+    ASSERT_EQ(0x00000586u, ImmutableString("gl_LastFragDepthARM").mangledNameHash());
+    ASSERT_EQ(0x00000587u, ImmutableString("gl_LastFragStencilARM").mangledNameHash());
+    ASSERT_EQ(0x00000588u, ImmutableString("gl_PrimitiveID").mangledNameHash());
+    ASSERT_EQ(0x00000589u, ImmutableString("gl_Layer").mangledNameHash());
+    ASSERT_EQ(0x0000058au, ImmutableString("gl_ShadingRateEXT").mangledNameHash());
+    ASSERT_EQ(0x0000058bu, ImmutableString("gl_SampleID").mangledNameHash());
+    ASSERT_EQ(0x0000058cu, ImmutableString("gl_SamplePosition").mangledNameHash());
+    ASSERT_EQ(0x0000058du, ImmutableString("gl_SampleMaskIn").mangledNameHash());
+    ASSERT_EQ(0x0000058eu, ImmutableString("gl_SampleMask").mangledNameHash());
+    ASSERT_EQ(0x0000058fu, ImmutableString("gl_Position").mangledNameHash());
+    ASSERT_EQ(0x00000590u, ImmutableString("gl_PointSize").mangledNameHash());
+    ASSERT_EQ(0x00000591u, ImmutableString("gl_InstanceID").mangledNameHash());
+    ASSERT_EQ(0x00000592u, ImmutableString("gl_InstanceIndex").mangledNameHash());
+    ASSERT_EQ(0x00000593u, ImmutableString("gl_VertexID").mangledNameHash());
+    ASSERT_EQ(0x00000594u, ImmutableString("gl_VertexIndex").mangledNameHash());
+    ASSERT_EQ(0x00000595u, ImmutableString("gl_DrawID").mangledNameHash());
+    ASSERT_EQ(0x00000596u, ImmutableString("gl_BaseVertex").mangledNameHash());
+    ASSERT_EQ(0x00000597u, ImmutableString("gl_BaseInstance").mangledNameHash());
+    ASSERT_EQ(0x00000598u, ImmutableString("gl_ClipDistance").mangledNameHash());
+    ASSERT_EQ(0x00000599u, ImmutableString("gl_PrimitiveShadingRateEXT").mangledNameHash());
+    ASSERT_EQ(0x0000059au, ImmutableString("gl_NumWorkGroups").mangledNameHash());
+    ASSERT_EQ(0x0000059bu, ImmutableString("gl_WorkGroupSize").mangledNameHash());
+    ASSERT_EQ(0x0000059cu, ImmutableString("gl_WorkGroupID").mangledNameHash());
+    ASSERT_EQ(0x0000059du, ImmutableString("gl_LocalInvocationID").mangledNameHash());
+    ASSERT_EQ(0x0000059eu, ImmutableString("gl_GlobalInvocationID").mangledNameHash());
+    ASSERT_EQ(0x0000059fu, ImmutableString("gl_LocalInvocationIndex").mangledNameHash());
+    ASSERT_EQ(0x000005a0u, ImmutableString("gl_PrimitiveIDIn").mangledNameHash());
+    ASSERT_EQ(0x000005a1u, ImmutableString("gl_InvocationID").mangledNameHash());
+    ASSERT_EQ(0x000005a2u, ImmutableString("gl_PerVertex").mangledNameHash());
+    ASSERT_EQ(0x000005a3u, ImmutableString("gl_in").mangledNameHash());
+    ASSERT_EQ(0x000005a4u, ImmutableString("gl_PatchVerticesIn").mangledNameHash());
+    ASSERT_EQ(0x000005a5u, ImmutableString("gl_TessLevelOuter").mangledNameHash());
+    ASSERT_EQ(0x000005a6u, ImmutableString("gl_TessLevelInner").mangledNameHash());
+    ASSERT_EQ(0x000005a7u, ImmutableString("gl_out").mangledNameHash());
+    ASSERT_EQ(0x000005a8u, ImmutableString("gl_BoundingBox").mangledNameHash());
+    ASSERT_EQ(0x000005a9u, ImmutableString("gl_BoundingBoxEXT").mangledNameHash());
+    ASSERT_EQ(0x000005aau, ImmutableString("gl_BoundingBoxOES").mangledNameHash());
+    ASSERT_EQ(0x000005abu, ImmutableString("gl_TessCoord").mangledNameHash());
+    ASSERT_EQ(0x000005acu, ImmutableString("gl_ViewID_OVR").mangledNameHash());
+    ASSERT_EQ(0x000005adu, ImmutableString("gl_CullDistance").mangledNameHash());
+    ASSERT_EQ(0x000005aeu, ImmutableString("gl_RayFlagsNoneEXT").mangledNameHash());
+    ASSERT_EQ(0x000005afu, ImmutableString("gl_RayFlagsOpaqueEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b0u, ImmutableString("gl_RayFlagsNoOpaqueEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b1u, ImmutableString("gl_RayFlagsTerminateOnFirstHitEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b2u, ImmutableString("gl_RayFlagsSkipClosestHitShaderEXT").mangledNameHash());
     ASSERT_EQ(0x000005b3u,
-              ImmutableString("gl_RayQueryCommittedIntersectionTriangleEXT").mangledNameHash());
+              ImmutableString("gl_RayFlagsCullBackFacingTrianglesEXT").mangledNameHash());
     ASSERT_EQ(0x000005b4u,
+              ImmutableString("gl_RayFlagsCullFrontFacingTrianglesEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b5u, ImmutableString("gl_RayFlagsCullOpaqueEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b6u, ImmutableString("gl_RayFlagsCullNoOpaqueEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b7u, ImmutableString("gl_RayFlagsSkipTrianglesEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b8u, ImmutableString("gl_RayFlagsSkipAABBEXT").mangledNameHash());
+    ASSERT_EQ(0x000005b9u,
+              ImmutableString("gl_RayQueryCommittedIntersectionNoneEXT").mangledNameHash());
+    ASSERT_EQ(0x000005bau,
+              ImmutableString("gl_RayQueryCommittedIntersectionTriangleEXT").mangledNameHash());
+    ASSERT_EQ(0x000005bbu,
               ImmutableString("gl_RayQueryCommittedIntersectionGeneratedEXT").mangledNameHash());
-    ASSERT_EQ(0x000005b5u,
+    ASSERT_EQ(0x000005bcu,
               ImmutableString("gl_RayQueryCandidateIntersectionTriangleEXT").mangledNameHash());
-    ASSERT_EQ(0x000005b6u,
+    ASSERT_EQ(0x000005bdu,
               ImmutableString("gl_RayQueryCandidateIntersectionAABBEXT").mangledNameHash());
     ASSERT_EQ(0x00000000u, ImmutableString("radians").unmangledNameHash());
     ASSERT_EQ(0x00000001u, ImmutableString("degrees").unmangledNameHash());
@@ -1718,41 +1725,44 @@ TEST(ImmutableStringTest, ScriptGeneratedHashesMatch)
     ASSERT_EQ(0x000000b0u, ImmutableString("interpolateAtCenter").unmangledNameHash());
     ASSERT_EQ(0x000000b1u, ImmutableString("loopForwardProgress").unmangledNameHash());
     ASSERT_EQ(0x000000b2u, ImmutableString("saturate").unmangledNameHash());
-    ASSERT_EQ(0x000000b3u, ImmutableString("rayQueryInitializeEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b4u, ImmutableString("rayQueryProceedEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b5u, ImmutableString("rayQueryConfirmIntersectionEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b6u, ImmutableString("rayQueryTerminateEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b7u, ImmutableString("rayQueryGenerateIntersectionEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b8u, ImmutableString("rayQueryGetRayTMinEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000b9u, ImmutableString("rayQueryGetRayFlagsEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000bau, ImmutableString("rayQueryGetWorldRayOriginEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000bbu, ImmutableString("rayQueryGetWorldRayDirectionEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000bcu, ImmutableString("rayQueryGetIntersectionTypeEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000bdu, ImmutableString("rayQueryGetIntersectionTEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000beu,
+    ASSERT_EQ(0x000000b3u, ImmutableString("hiZQueryNGE").unmangledNameHash());
+    ASSERT_EQ(0x000000b4u, ImmutableString("textureLodNGE").unmangledNameHash());
+    ASSERT_EQ(0x000000b5u, ImmutableString("textureGradNGE").unmangledNameHash());
+    ASSERT_EQ(0x000000b6u, ImmutableString("rayQueryInitializeEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000b7u, ImmutableString("rayQueryProceedEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000b8u, ImmutableString("rayQueryConfirmIntersectionEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000b9u, ImmutableString("rayQueryTerminateEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000bau, ImmutableString("rayQueryGenerateIntersectionEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000bbu, ImmutableString("rayQueryGetRayTMinEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000bcu, ImmutableString("rayQueryGetRayFlagsEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000bdu, ImmutableString("rayQueryGetWorldRayOriginEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000beu, ImmutableString("rayQueryGetWorldRayDirectionEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000bfu, ImmutableString("rayQueryGetIntersectionTypeEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000c0u, ImmutableString("rayQueryGetIntersectionTEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000c1u,
               ImmutableString("rayQueryGetIntersectionInstanceCustomIndexEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000bfu,
+    ASSERT_EQ(0x000000c2u,
               ImmutableString("rayQueryGetIntersectionInstanceIdEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000c0u,
+    ASSERT_EQ(0x000000c3u,
               ImmutableString("rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT")
                   .unmangledNameHash());
-    ASSERT_EQ(0x000000c1u,
-              ImmutableString("rayQueryGetIntersectionGeometryIndexEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000c2u,
-              ImmutableString("rayQueryGetIntersectionPrimitiveIndexEXT").unmangledNameHash());
-    ASSERT_EQ(0x000000c3u,
-              ImmutableString("rayQueryGetIntersectionBarycentricsEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c4u,
-              ImmutableString("rayQueryGetIntersectionFrontFaceEXT").unmangledNameHash());
+              ImmutableString("rayQueryGetIntersectionGeometryIndexEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c5u,
-              ImmutableString("rayQueryGetIntersectionObjectRayOriginEXT").unmangledNameHash());
+              ImmutableString("rayQueryGetIntersectionPrimitiveIndexEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c6u,
-              ImmutableString("rayQueryGetIntersectionObjectRayDirectionEXT").unmangledNameHash());
+              ImmutableString("rayQueryGetIntersectionBarycentricsEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c7u,
-              ImmutableString("rayQueryGetIntersectionObjectToWorldEXT").unmangledNameHash());
+              ImmutableString("rayQueryGetIntersectionFrontFaceEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c8u,
-              ImmutableString("rayQueryGetIntersectionWorldToObjectEXT").unmangledNameHash());
+              ImmutableString("rayQueryGetIntersectionObjectRayOriginEXT").unmangledNameHash());
     ASSERT_EQ(0x000000c9u,
+              ImmutableString("rayQueryGetIntersectionObjectRayDirectionEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000cau,
+              ImmutableString("rayQueryGetIntersectionObjectToWorldEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000cbu,
+              ImmutableString("rayQueryGetIntersectionWorldToObjectEXT").unmangledNameHash());
+    ASSERT_EQ(0x000000ccu,
               ImmutableString("rayQueryGetIntersectionCandidateAABBOpaqueEXT").unmangledNameHash());
 }
 

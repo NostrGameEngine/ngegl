@@ -1096,6 +1096,11 @@ void DisplayMtl::initializeExtensions() const
     const bool softwareRayQuery = mFeatures.useComputeRayQuery.enabled && gles31 &&
                                   (fallbackSetting.empty() || fallbackSetting == "1") &&
                                   mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
+    mNativeExtensions.hierarchicalDepthNGE = gles31;
+    mNativeExtensions.meshShaderNGE = gles31;
+    mNativeExtensions.denoiserNGE = gles31;
+    mNativeExtensions.bindlessTextureNGE =
+        gles31 && mMetalDevice.get().argumentBuffersSupport == MTLArgumentBuffersTier2;
     mNativeExtensions.rayQueryNGE = mNativeNGERayQuery || softwareRayQuery;
     mNativeLimitations.usesSoftwareRayQuery = softwareRayQuery;
     // Keep the existing explicit native opt-in for Metal GLES 3.0 contexts.
@@ -1391,6 +1396,13 @@ void DisplayMtl::initializeFeatures()
                              mMetalDevice.get().supportsRaytracingFromRender &&
                              mMetalDevice.get().argumentBuffersSupport >= MTLArgumentBuffersTier2;
     }
+    bool meshSupported = false;
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        meshSupported = gles31 && (supportsAppleGPUFamily(7) || supportsMacGPUFamily(2)) &&
+                        [mMetalDevice.get() supportsFamily:MTLGPUFamilyMetal3];
+    }
+    ANGLE_FEATURE_CONDITION(&mFeatures, useComputeMeshShader, !meshSupported);
     ANGLE_FEATURE_CONDITION(&mFeatures, useComputeRayQuery, !mNativeNGERayQuery);
     if (mFeatures.useComputeRayQuery.enabled)
     {

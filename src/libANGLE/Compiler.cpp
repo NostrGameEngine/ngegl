@@ -105,6 +105,8 @@ Compiler::Compiler(rx::GLImplFactory *implFactory, const State &state)
     mResources.OES_texture_3D = extensions.texture3DOES;
     mResources.ANGLE_base_vertex_base_instance_shader_builtin =
         extensions.baseVertexBaseInstanceShaderBuiltinANGLE;
+    mResources.NGE_bindless_texture = extensions.bindlessTextureNGE;
+    mResources.NGE_hierarchical_depth = extensions.hierarchicalDepthNGE;
     mResources.NGE_ray_query = extensions.rayQueryNGE;
     mResources.MaxAccelerationStructureBindingsNGE = 4;
     mResources.ANGLE_multi_draw                 = extensions.multiDrawANGLE;

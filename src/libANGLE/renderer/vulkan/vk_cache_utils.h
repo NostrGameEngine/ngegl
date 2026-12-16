@@ -2863,11 +2863,14 @@ class PipelineLayoutCache final : public HasCacheStats<VulkanCacheType::Pipeline
     angle::Result getPipelineLayout(vk::ErrorContext *context,
                                     const vk::PipelineLayoutDesc &desc,
                                     const vk::DescriptorSetLayoutPointerArray &descriptorSetLayouts,
-                                    vk::PipelineLayoutPtr *pipelineLayoutOut);
+                                    vk::PipelineLayoutPtr *pipelineLayoutOut,
+                                    VkDescriptorSetLayout textureTable = VK_NULL_HANDLE);
 
   private:
     mutable angle::SimpleMutex mMutex;
     std::unordered_map<vk::PipelineLayoutDesc, vk::PipelineLayoutPtr> mPayload;
+    // The fifth set is identical for all table users on this device.
+    decltype(mPayload) mTextureTablePayload;
 };
 
 class SamplerCache final : public HasCacheStats<VulkanCacheType::Sampler>

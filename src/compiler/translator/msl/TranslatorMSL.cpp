@@ -732,6 +732,59 @@ void AddFragDepthEXTDeclaration(TCompiler &compiler, TIntermBlock &root, TSymbol
     return fragment ? RunAtTheBeginningOfShader(compiler, root, assignBlock)
                     : RunAtTheEndOfShader(compiler, root, assignBlock, symbolTable);
 }
+// Accept only a top-level assignment in main with a single reference to the output
+// outside its declaration. This also excludes component writes and out/inout aliases.
+class FlatCopyUses final : public TIntermTraverser
+{
+  public:
+    FlatCopyUses() : TIntermTraverser(true, false, false) {}
+
+    void visitSymbol(TIntermSymbol *node) override
+    {
+        if (node->getQualifier() == EvqFlatOut && !getParentNode()->getAsDeclarationNode())
+        {
+            ++uses[&node->variable()];
+        }
+    }
+
+    bool visitBranch(Visit, TIntermBranch *branch) override
+    {
+        hasReturn |= branch->getFlowOp() == EOpReturn;
+        return true;
+    }
+
+    std::unordered_map<const TVariable *, unsigned int> uses;
+    bool hasReturn = false;
+};
+
+void CollectFlatInputCopies(TIntermBlock *root, TranslatorMetalReflection &reflection)
+{
+    TIntermBlock *body = FindMain(root)->getBody();
+    FlatCopyUses visitor;
+    body->traverse(&visitor);
+    if (visitor.hasReturn || visitor.uses.empty())
+    {
+        return;
+    }
+    visitor.uses.clear();
+    root->traverse(&visitor);
+    for (TIntermNode *statement : *body->getSequence())
+    {
+        auto *assign = statement->getAsBinaryNode();
+        if (!assign || assign->getOp() != EOpAssign)
+        {
+            continue;
+        }
+        auto *out = assign->getLeft()->getAsSymbolNode();
+        auto *in  = assign->getRight()->getAsSymbolNode();
+        if (out && in && out->getQualifier() == EvqFlatOut && in->getQualifier() == EvqVertexIn &&
+            !in->isArray() && !in->isMatrix() && visitor.uses[&out->variable()] == 1)
+        {
+            reflection.flatInputCopies.emplace(out->getName().data(), in->getName().data());
+        }
+    }
+}
+
 }  // namespace
 
 namespace mtl
@@ -1605,6 +1658,11 @@ bool TranslatorMSL::translate(TIntermBlock *root,
     }
 
     translatorMetalReflection.resetStorageBufferBindings();
+    translatorMetalReflection.flatInputCopies.clear();
+    if (getShaderType() == GL_VERTEX_SHADER)
+    {
+        CollectFlatInputCopies(root, translatorMetalReflection);
+    }
     // TODO: refactor the code in TranslatorMSL to not issue raw function calls.
     // http://anglebug.com/42264589#comment3
     mValidateASTOptions.validateNoRawFunctionCalls = false;

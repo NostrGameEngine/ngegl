@@ -632,6 +632,8 @@
                         GLboolean unpackUnmultiplyAlpha);                                          \
     /* GL_CHROMIUM_lose_context */                                                                 \
     void loseContext(GraphicsResetStatus currentPacked, GraphicsResetStatus otherPacked);          \
+    /* GL_NGE_bindless_texture */                                                                  \
+    void bindTextureSlot(GLenum target, GLuint slot, TextureID texturePacked);                     \
     /* GL_NGE_ray_query */                                                                         \
     void genAccelerationStructures(GLsizei n, AccelerationStructureID *structuresPacked);          \
     void deleteAccelerationStructures(GLsizei n, const AccelerationStructureID *structuresPacked); \

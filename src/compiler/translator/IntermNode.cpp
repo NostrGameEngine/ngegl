@@ -723,6 +723,8 @@ TPrecision TIntermAggregate::derivePrecision() const
         case EOpBitfieldInsert:
             return GetHigherPrecision(mArguments[0]->getAsTyped()->getPrecision(),
                                       mArguments[1]->getAsTyped()->getPrecision());
+        case EOpTextureLodNGE:
+        case EOpTextureGradNGE:
         case EOpTextureSize:
         case EOpImageSize:
         case EOpUaddCarry:

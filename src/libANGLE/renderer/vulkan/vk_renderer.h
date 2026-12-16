@@ -307,6 +307,13 @@ class Renderer : angle::NonCopyable
                                                   std::vector<uint8_t> *pipelineCacheDataOut);
 
     const angle::FeaturesVk &getFeatures() const { return mFeatures; }
+    bool supportsTextureTable() const { return mSupportsTextureTable; }
+    VkDescriptorSetLayout getTextureTableLayout() const { return mTextureTableLayout->getHandle(); }
+    PFN_vkCmdDrawMeshTasksEXT getMeshDraw() const { return mMeshDraw; }
+    PFN_vkCmdDrawMeshTasksIndirectEXT getMeshDrawIndirect() const { return mMeshDrawIndirect; }
+    bool supportsNativeMesh() const { return mNativeMesh && !mFeatures.useComputeMeshShader.enabled; }
+    bool supportsTaskStage() const { return mMeshFeatures.taskShader == VK_TRUE; }
+    const VkPhysicalDeviceMeshShaderPropertiesEXT &getMeshProperties() const { return mMeshProperties; }
     bool supportsNativeRayQuery() const
     {
         return mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled && mRayQueryFunctions.complete();
@@ -636,7 +643,7 @@ class Renderer : angle::NonCopyable
 
     VkExtent2D getMaxFragmentShadingRateAttachmentTexelSize() const
     {
-        ASSERT(mFeatures.supportsFoveatedRendering.enabled);
+        ASSERT(mFragmentShadingRateFeatures.attachmentFragmentShadingRate);
         return mFragmentShadingRateProperties.maxFragmentShadingRateAttachmentTexelSize;
     }
 
@@ -985,9 +992,18 @@ class Renderer : angle::NonCopyable
     VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures mShaderDemoteToHelperInvocationFeatures;
     VkPhysicalDeviceGlobalPriorityQueryFeatures mPhysicalDeviceGlobalPriorityQueryFeatures;
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT mExternalMemoryHostProperties;
+    VkPhysicalDeviceMeshShaderFeaturesEXT mMeshFeatures = {};
+    VkPhysicalDeviceMeshShaderPropertiesEXT mMeshProperties = {};
+    bool mNativeMesh = false;
+    PFN_vkCmdDrawMeshTasksEXT mMeshDraw = nullptr;
+    PFN_vkCmdDrawMeshTasksIndirectEXT mMeshDrawIndirect = nullptr;
     bool mNativeRayQuery = false;
     RayQueryFunctions mRayQueryFunctions;
     VkPhysicalDeviceAccelerationStructureFeaturesKHR mAccelerationStructureFeatures;
+    bool mSupportsTextureTable = false;
+    VkPhysicalDeviceDescriptorIndexingFeatures mTableFeatures = {};
+    VkPhysicalDeviceDescriptorIndexingProperties mTableProperties = {};
+    vk::DescriptorSetLayoutPtr mTextureTableLayout;
     VkPhysicalDeviceRayQueryFeaturesKHR mRayQueryFeatures;
     VkPhysicalDeviceAccelerationStructurePropertiesKHR mAccelerationStructureProperties;
     VkPhysicalDeviceBufferDeviceAddressFeaturesKHR mBufferDeviceAddressFeatures;

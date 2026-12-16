@@ -72,6 +72,8 @@ enum class CommandID : uint16_t
     Dispatch,
     DispatchIndirect,
     Draw,
+    DrawMeshTasks,
+    DrawMeshTasksIndirect,
     DrawIndexed,
     DrawIndexedBaseVertex,
     DrawIndexedIndirect,
@@ -386,6 +388,24 @@ struct DispatchIndirectParams
     VkDeviceSize offset;
 };
 VERIFY_8_BYTE_ALIGNMENT(DispatchIndirectParams)
+
+struct DrawMeshTasksParams
+{
+    CommandHeader header;
+    uint32_t x, y, z;
+    PFN_vkCmdDrawMeshTasksEXT draw;
+};
+VERIFY_8_BYTE_ALIGNMENT(DrawMeshTasksParams)
+
+struct DrawMeshTasksIndirectParams
+{
+    CommandHeader header;
+    uint32_t padding;
+    VkBuffer buffer;
+    VkDeviceSize offset;
+    PFN_vkCmdDrawMeshTasksIndirectEXT draw;
+};
+VERIFY_8_BYTE_ALIGNMENT(DrawMeshTasksIndirectParams)
 
 struct DrawParams
 {
@@ -1145,6 +1165,10 @@ class SecondaryCommandBuffer final : angle::NonCopyable
 
     void dispatchIndirect(const Buffer &buffer, VkDeviceSize offset);
 
+    void drawMeshTasksIndirect(PFN_vkCmdDrawMeshTasksIndirectEXT draw,
+                               VkBuffer buffer,
+                               VkDeviceSize offset);
+    void drawMeshTasks(PFN_vkCmdDrawMeshTasksEXT draw, uint32_t x, uint32_t y, uint32_t z);
     void draw(uint32_t vertexCount, uint32_t firstVertex);
 
     void drawIndexed(uint32_t indexCount);
@@ -1933,6 +1957,29 @@ ANGLE_INLINE void SecondaryCommandBuffer::dispatchIndirect(const Buffer &buffer,
         initCommand<DispatchIndirectParams>(CommandID::DispatchIndirect);
     paramStruct->buffer = buffer.getHandle();
     paramStruct->offset = offset;
+}
+
+ANGLE_INLINE void SecondaryCommandBuffer::drawMeshTasksIndirect(
+    PFN_vkCmdDrawMeshTasksIndirectEXT draw,
+    VkBuffer buffer,
+    VkDeviceSize offset)
+{
+    auto *params   = initCommand<DrawMeshTasksIndirectParams>(CommandID::DrawMeshTasksIndirect);
+    params->buffer = buffer;
+    params->offset = offset;
+    params->draw   = draw;
+    mCommandTracker.onDraw();
+}
+
+ANGLE_INLINE void SecondaryCommandBuffer::drawMeshTasks(PFN_vkCmdDrawMeshTasksEXT draw,
+                                                         uint32_t x, uint32_t y, uint32_t z)
+{
+    auto *params = initCommand<DrawMeshTasksParams>(CommandID::DrawMeshTasks);
+    params->x = x;
+    params->y = y;
+    params->z = z;
+    params->draw = draw;
+    mCommandTracker.onDraw();
 }
 
 ANGLE_INLINE void SecondaryCommandBuffer::draw(uint32_t vertexCount, uint32_t firstVertex)

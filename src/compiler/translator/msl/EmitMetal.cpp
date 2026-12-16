@@ -8,6 +8,7 @@
 #include <cctype>
 #include <map>
 
+#include "common/BindlessTexture.h"
 #include "common/metal_shader_bindings.h"
 #include "common/system_utils.h"
 #include "common/unsafe_buffers.h"
@@ -89,6 +90,7 @@ class GenMetalTraverser : public TIntermTraverser
                       SymbolEnv &symbolEnv,
                       const ShCompileOptions &compileOptions);
 
+    bool usesTextureTable = false;
     bool storageAccessSupported() const { return mStorageAccessSupported; }
     void visitSymbol(TIntermSymbol *) override;
     void visitConstantUnion(TIntermConstantUnion *) override;
@@ -2851,6 +2853,21 @@ void GenMetalTraverser::emitFunctionSignature(const TFunction &func)
         emitFunctionParameter(func, param);
     }
 
+    if (usesTextureTable)
+    {
+        if (emitComma)
+            mOut << ", ";
+        mOut << "const device ANGLE_TextureTable &ANGLE_table";
+        if (isMain)
+        {
+            const auto buffer = mCompiler.getShaderType() == GL_COMPUTE_SHADER
+                                    ? angle::bindless::kComputeBuffer
+                                    : angle::bindless::kFragmentBuffer;
+            mOut << " [[buffer(" << buffer << ")]]";
+        }
+        emitComma = true;
+    }
+
     if (isMain && hasSoftwareScene)
     {
         if (emitComma)
@@ -3417,6 +3434,22 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
         }
     }
 
+    const TOperator tableOp = aggregateNode->getOp();
+    if (BuiltInGroup::IsBindlessTexture(tableOp))
+    {
+        const bool cube = args[1]->getAsTyped()->getType().getNominalSize() == 3;
+        const bool grad = tableOp == EOpTextureGradNGE;
+        mOut << (cube ? "ANGLE_cube" : "ANGLE_2d") << (grad ? "Grad" : "Lod")
+             << "(ANGLE_table";
+        for (auto *arg : args)
+        {
+            mOut << ", ";
+            arg->traverse(this);
+        }
+        mOut << ")";
+        return false;
+    }
+
     auto emitArgList = [&](const char *open, const char *close) {
         mOut << open;
 
@@ -3432,6 +3465,8 @@ bool GenMetalTraverser::visitAggregate(Visit, TIntermAggregate *aggregateNode)
             arg->traverse(this);
         }
 
+        if (usesTextureTable && tableOp == EOpCallFunctionInAST)
+            mOut << (emitComma ? ", ANGLE_table" : "ANGLE_table");
         mOut << close;
     };
 
@@ -4105,6 +4140,52 @@ bool sh::EmitMetal(TCompiler &compiler,
 #endif
         GenMetalTraverser gen(compiler, outWrapper, idGen, pipelineStructs, symbolEnv,
                               compileOptions);
+        // Only add the hidden argument when a live call survived the AST passes.
+        struct FindTable final : TIntermTraverser
+        {
+            FindTable() : TIntermTraverser(true, false, false) {}
+            bool used = false;
+            bool visitAggregate(Visit, TIntermAggregate *node) override
+            {
+                used |= BuiltInGroup::IsBindlessTexture(node->getOp());
+                return !used;
+            }
+        } table;
+        root.traverse(&table);
+        gen.usesTextureTable = table.used;
+        mtl::getTranslatorMetalReflection(&compiler)->hasTextureTable = table.used;
+        if (table.used)
+        {
+            using namespace angle::bindless;
+            out << "struct ANGLE_TextureTable {\n"
+                << "metal::array<metal::texture2d<float>, " << k2D << "> t [[id(0)]];\n"
+                << "metal::array<metal::texturecube<float>, " << kCube << "> c [[id(" << k2D << ")]];\n"
+                << "metal::array<metal::sampler, " << kCount << "> s [[id(" << kCount << ")]];\n"
+                << "};\n";
+            for (bool cube : {false, true})
+            {
+                for (bool grad : {false, true})
+                {
+                    const char *coord = cube ? "float3" : "float2";
+                    out << "inline float4 " << (cube ? "ANGLE_cube" : "ANGLE_2d")
+                        << (grad ? "Grad" : "Lod")
+                        << "(const device ANGLE_TextureTable &b, uint i, " << coord << " p, ";
+                    if (grad)
+                        out << coord << " dx, " << coord << " dy";
+                    else
+                        out << "float lod";
+                    out << ") { if (i >= " << (cube ? kCube : k2D) << "u) return float4(0);"
+                        << " auto t = b." << (cube ? "c" : "t") << "[i];"
+                        << " if (metal::is_null_texture(t)) return float4(0,0,0,1);"
+                        << " return t.sample(b.s[i + " << (cube ? k2D : 0u) << "u], p, ";
+                    if (grad)
+                        out << (cube ? "metal::gradientcube" : "metal::gradient2d") << "(dx,dy)";
+                    else
+                        out << "metal::level(lod)";
+                    out << "); }\n";
+                }
+            }
+        }
         root.traverse(&gen);
         if (!gen.storageAccessSupported())
         {

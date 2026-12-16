@@ -8645,6 +8645,21 @@ CallCapture CaptureGetFramebufferParameterivMESA(const State &glState,
     return CallCapture(angle::EntryPoint::GLGetFramebufferParameterivMESA, std::move(paramBuffer));
 }
 
+CallCapture CaptureBindTextureSlotNGE(const State &glState,
+                                      bool isCallValid,
+                                      GLenum target,
+                                      GLuint slot,
+                                      TextureID texturePacked)
+{
+    ParamBuffer paramBuffer;
+
+    paramBuffer.addEnumParam("target", GLESEnum::AllEnums, ParamType::TGLenum, target);
+    paramBuffer.addValueParam("slot", ParamType::TGLuint, slot);
+    paramBuffer.addValueParam("texturePacked", ParamType::TTextureID, texturePacked);
+
+    return CallCapture(angle::EntryPoint::GLBindTextureSlotNGE, std::move(paramBuffer));
+}
+
 CallCapture CaptureGenAccelerationStructures(const State &glState,
                                              bool isCallValid,
                                              GLsizei n,

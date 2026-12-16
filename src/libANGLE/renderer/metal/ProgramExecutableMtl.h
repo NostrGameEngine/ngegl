@@ -133,6 +133,20 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
                                         gl::ShaderType selectedStage = gl::ShaderType::InvalidEnum);
 
     void installLinkedShaders(gl::ShaderMap<mtl::TranslatedShaderInfo> shaders);
+    angle::ObjCPtr<id<MTLFunction>> meshFunction;
+    angle::ObjCPtr<id<MTLFunction>> objectFunction;
+    MTLSize objectThreads = {1, 1, 1};
+    GLuint meshUniformProgram = 0, objectUniformProgram = 0;
+    const angle::MemoryBuffer &meshStageUniforms() const
+    {
+        return mDefaultUniformBlocks[gl::ShaderType::Compute].uniformData;
+    }
+    angle::ObjCPtr<id<MTLRenderPipelineState>> meshPipeline;
+    mtl::RenderPipelineDesc meshDesc;
+    MTLSize meshThreads = {};
+    std::vector<std::pair<GLuint, uint32_t>> meshStreams;
+    std::vector<std::pair<GLuint, uint32_t>> objectStreams;
+    std::unordered_map<std::string, mtl::SamplerBinding> meshSamplers;
     const mtl::TranslatedShaderInfo &getComputeShaderInfo() const
     {
         return mMslShaderTranslateInfo[gl::ShaderType::Compute];
@@ -194,7 +208,7 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     void getUniformiv(const gl::Context *context, GLint location, GLint *params) const override;
     void getUniformuiv(const gl::Context *context, GLint location, GLuint *params) const override;
 
-    bool hasFlatAttribute() const;
+    bool needsProvokingVertex(const gl::State &state) const;
 
     angle::Result setupDispatch(const gl::Context *context,
                                 mtl::ComputeCommandEncoder **encoderOut);
@@ -244,7 +258,8 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result loadDefaultUniformBlocksInfo(mtl::Context *context,
                                                gl::BinaryInputStream *stream);
 
-    void linkUpdateHasFlatAttributes(const gl::SharedCompiledShaderState &vertexShader);
+    void linkUpdateHasFlatAttributes(const gl::SharedCompiledShaderState &vertexShader,
+                                     const std::unordered_map<std::string, std::string> *copies);
 
     angle::Result initDefaultUniformBlocks(
         mtl::Context *context,
@@ -271,6 +286,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
     angle::Result encodeGraphicsStorageBuffers(const gl::Context *glContext,
                                                gl::ShaderType stage,
                                                mtl::RenderCommandEncoder *encoder);
+    angle::Result encodeTextureTable(const gl::Context *context, gl::ShaderType stage,
+                                     mtl::RenderCommandEncoder *render,
+                                     mtl::ComputeCommandEncoder *compute);
     angle::Result encodeAccelerationStructures(ContextMtl *context, gl::ShaderType stage,
         mtl::RenderCommandEncoder *render, mtl::ComputeCommandEncoder *compute);
     angle::Result updateUniformBuffers(ContextMtl *context,
@@ -295,7 +313,9 @@ class ProgramExecutableMtl : public ProgramExecutableImpl
                                                          mtl::RenderCommandEncoder *cmdEncoder,
                                                          gl::ShaderType shaderType);
 
-    bool mProgramHasFlatAttributes;
+    // Preserve the binary layout. Legacy 0/1 mean none/unconditional, bits 1..30
+    // denote locations that only require conversion when sourced per vertex.
+    uint32_t mFlatAttributeSources = 0;
 
     gl::ShaderMap<DefaultUniformBlockMtl> mDefaultUniformBlocks;
     std::unordered_map<std::string, UBOConversionInfo> mUniformBlockConversions;

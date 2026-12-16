@@ -1,0 +1,130 @@
+// This file is part of the FidelityFX SDK.
+//
+// Copyright (C) 2024 Advanced Micro Devices, Inc.
+// 
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files(the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions :
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+
+// Adapted from FidelityFX SDK gpu/vrs/ffx_variable_shading.h (base rates).
+// One group per Vulkan texel. Shared reductions work with any subgroup size.
+// Regenerate with scripts/compile_nge_vrs.py.
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D inputs[5];
+layout(binding = 1, r8ui) uniform writeonly uimage2D rates;
+layout(push_constant) uniform Settings {
+    ivec2 extent;
+    int tile;
+    uint flags;
+} p;
+
+// At most 16x16 coarse pixels and a one-cell halo.
+shared vec3 variance[324];
+shared float lo[324];
+shared float hi[324];
+shared vec3 maxima[64];
+shared uint discontinuity;
+
+ivec2 bounded(ivec2 uv) { return clamp(uv, ivec2(0), p.extent - 1); }
+
+vec2 velocity(ivec2 uv) {
+    vec4 raw = texelFetch(inputs[1], bounded(uv), 0);
+    vec2 v = (p.flags & 1u) != 0u ? raw.zw : raw.xy;
+    if ((p.flags & 2u) != 0u) {
+        v = (v * 2.0 - 1.0) * 2.0;
+        v = mix(v, vec2(0), lessThan(abs(v), vec2(2.01 / 255.0)));
+    }
+    return v * vec2(p.extent);
+}
+
+float luminance(ivec2 uv, vec2 v) {
+    vec2 prev = vec2(bounded(uv)) - round(v);
+    if (any(isnan(prev)) || any(isinf(prev)) || any(lessThan(prev, vec2(0))) ||
+        any(greaterThanEqual(prev, vec2(p.extent)))) {
+        if (all(equal(uv, bounded(uv)))) atomicOr(discontinuity, 1u);
+        return 0.0;
+    }
+    return dot(texelFetch(inputs[0], ivec2(prev), 0).rgb, vec3(.30, .59, .11));
+}
+
+vec4 guide(ivec2 uv) {
+    ivec2 q = bounded(uv);
+    float id = (p.flags & 8u) != 0u ? texelFetch(inputs[4], q, 0).z : 0.0;
+    return vec4(texelFetch(inputs[3], q, 0).xy, texelFetch(inputs[2], q, 0).r, id);
+}
+
+bool crossesEdge(vec4 a, vec4 b) {
+    vec3 d = abs(a.xyz - b.xyz);
+    float z = min(min(a.z, b.z), 1.0 - max(a.z, b.z));
+    return a.w != b.w || max(d.x, d.y) > 0.085 || d.z > max(0.00002, z * .08);
+}
+
+void main() {
+    int lane = int(gl_LocalInvocationIndex);
+    ivec2 origin = ivec2(gl_WorkGroupID.xy) * p.tile;
+    int n = p.tile / 2;
+    int stride = n + 2;
+    if (lane == 0) discontinuity = 0u;
+    barrier();
+    for (int i = lane; i < stride * stride; i += 64) {
+        ivec2 uv = origin + 2 * (ivec2(i % stride, i / stride) - 1);
+        vec2 v = velocity(uv);
+        float a = luminance(uv, v);
+        float b = luminance(uv + ivec2(1,0), velocity(uv + ivec2(1,0)));
+        float c = luminance(uv + ivec2(0,1), velocity(uv + ivec2(0,1)));
+        float d = luminance(uv + 1, velocity(uv + 1));
+        float motion = min(length(v) * .01, .08);
+        lo[i] = min(min(a,b), min(c,d));
+        hi[i] = max(max(a,b), max(c,d)) - motion;
+        variance[i] = vec3(max(abs(a-b), abs(c-d)) - motion,
+                           max(abs(a-c), abs(b-d)) - motion, hi[i] - lo[i]);
+        if ((p.flags & 4u) != 0u) {
+            vec4 ref = guide(uv);
+            if (crossesEdge(ref, guide(uv + ivec2(1,0))) ||
+                crossesEdge(ref, guide(uv + ivec2(0,1))) ||
+                crossesEdge(ref, guide(uv + 1)) ||
+                crossesEdge(ref, guide(uv - ivec2(1,0))) ||
+                crossesEdge(ref, guide(uv - ivec2(0,1)))) atomicOr(discontinuity, 1u);
+        }
+    }
+    barrier();
+    vec3 delta = vec3(0);
+    for (int j = lane; j < n * n; j += 64) {
+        int i = (j / n + 1) * stride + j % n + 1;
+        float minNeighbour = min(min(lo[i-1], lo[i+1]), min(lo[i-stride], lo[i+stride]));
+        float maxNeighbour = max(max(hi[i-1], hi[i+1]), max(hi[i-stride], hi[i+stride]));
+        delta = max(delta, variance[i] + max(lo[i] - minNeighbour, 0.0)
+                                       + max(maxNeighbour - hi[i], 0.0));
+    }
+    maxima[lane] = delta;
+    for (int k = 32; k != 0; k >>= 1) {
+        barrier();
+        if (lane < k) maxima[lane] = max(maxima[lane], maxima[lane + k]);
+    }
+    if (lane == 0) {
+        delta = maxima[0];
+        const float cutoff = .015;
+        uint rate = 0u;
+        if (discontinuity == 0u) {
+            if (delta.z < cutoff) rate = 5u;
+            else if (delta.x > delta.y) rate = delta.y > cutoff ? 0u : 1u;
+            else rate = delta.x > cutoff ? 0u : 4u;
+        }
+        imageStore(rates, ivec2(gl_WorkGroupID.xy), uvec4(rate));
+    }
+}

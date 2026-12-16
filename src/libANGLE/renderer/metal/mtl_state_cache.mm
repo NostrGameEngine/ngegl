@@ -710,6 +710,8 @@ angle::ObjCPtr<id<MTLSamplerState>> StateCache::getSamplerState(const mtl::Conte
     if (ite == mSamplerStates.end())
     {
         auto objCDesc = ToObjC(desc);
+        if (desc.supportsArgumentBuffer())
+            objCDesc.get().supportArgumentBuffers = YES;
         if (!mFeatures.allowRuntimeSamplerCompareMode.enabled)
         {
             // Runtime sampler compare mode is not supported, fallback to never.

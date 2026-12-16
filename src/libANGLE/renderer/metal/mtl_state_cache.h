@@ -178,6 +178,8 @@ class SamplerDesc
     constexpr bool operator==(const SamplerDesc &rhs) const = default;
     size_t hash() const;
 
+    void enableArgumentBuffer() { mArgumentBuffer = 1; }
+    bool supportsArgumentBuffer() const { return mArgumentBuffer != 0; }
     void setRAddressMode(MTLSamplerAddressMode mode)
     {
         mRAddressMode = static_cast<uint32_t>(mode);
@@ -236,7 +238,8 @@ class SamplerDesc
     uint32_t mMagFilter : 1;         // MTLSamplerMinMagFilter
     uint32_t mMipFilter : 2;         // MTLSamplerMipFilter.
     uint32_t mMaxAnisotropy : 5;     // NSUInteger.
-    uint32_t mCompareFunction : 14;  // MTLCompareFunction 3 bits + 11 bits padding.
+    uint32_t mCompareFunction : 13;
+    uint32_t mArgumentBuffer : 1 = 0;
 };
 static_assert(alignof(SamplerDesc) <= 4);
 static_assert(sizeof(SamplerDesc) == 4);
@@ -244,9 +247,9 @@ ANGLE_DISABLE_STRUCT_PADDING_WARNINGS
 
 inline size_t SamplerDesc::hash() const
 {
-    return angle::HashMultiple<uint8_t, uint8_t, uint8_t, bool, bool, uint8_t, uint8_t, uint8_t>(
+    return angle::HashMultiple<uint8_t, uint8_t, uint8_t, bool, bool, uint8_t, uint8_t, uint8_t, bool>(
         mRAddressMode, mSAddressMode, mTAddressMode, mMinFilter, mMagFilter, mMipFilter,
-        mMaxAnisotropy, mCompareFunction);
+        mMaxAnisotropy, mCompareFunction, supportsArgumentBuffer());
 }
 
 ANGLE_ENABLE_STRUCT_PADDING_WARNINGS

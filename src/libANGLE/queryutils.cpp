@@ -3662,6 +3662,36 @@ bool GetQueryParameterInfo(const State &glState,
             *type      = GL_INT;
             *numParams = 1;
             return true;
+        case GL_MIN_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_WIDTH_EXT:
+        case GL_MIN_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_HEIGHT_EXT:
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_WIDTH_EXT:
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_HEIGHT_EXT:
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_ASPECT_RATIO_EXT:
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_LAYERS_EXT:
+            if (!extensions.fragmentShadingRateAttachmentEXT)
+            {
+                return false;
+            }
+            *type      = GL_INT;
+            *numParams = 1;
+            return true;
+        case GL_FRAGMENT_SHADING_RATE_WITH_SHADER_DEPTH_STENCIL_WRITES_SUPPORTED_EXT:
+        case GL_FRAGMENT_SHADING_RATE_WITH_SAMPLE_MASK_SUPPORTED_EXT:
+            if (!extensions.fragmentShadingRateEXT)
+            {
+                return false;
+            }
+            *type      = GL_BOOL;
+            *numParams = 1;
+            return true;
+        case GL_FRAGMENT_SHADING_RATE_ATTACHMENT_WITH_DEFAULT_FRAMEBUFFER_SUPPORTED_EXT:
+            if (!extensions.fragmentShadingRateAttachmentEXT)
+            {
+                return false;
+            }
+            *type      = GL_BOOL;
+            *numParams = 1;
+            return true;
         case GL_SHADING_RATE_EXT:
             if (!extensions.fragmentShadingRateEXT)
             {
@@ -4216,6 +4246,14 @@ bool GetQueryParameterInfo(const State &glState,
                 *numParams = 1;
                 return true;
         }
+    }
+
+    if (extensions.bindlessTextureNGE &&
+        (pname == GL_MAX_TEXTURE_2D_SLOTS_NGE || pname == GL_MAX_TEXTURE_CUBE_SLOTS_NGE))
+    {
+        *type = GL_INT;
+        *numParams = 1;
+        return true;
     }
 
     if (extensions.rayQueryNGE && pname == GL_MAX_ACCELERATION_STRUCTURE_BINDINGS)

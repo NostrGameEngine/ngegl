@@ -75,6 +75,7 @@ angle_requestable_extensions = [
     "GL_CHROMIUM_color_buffer_float_rgb",
     "GL_CHROMIUM_color_buffer_float_rgba",
     "GL_CHROMIUM_lose_context",
+    "GL_NGE_bindless_texture",
     "GL_NGE_ray_query",
 ]
 

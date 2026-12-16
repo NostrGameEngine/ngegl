@@ -276,6 +276,10 @@ const ProcEntry g_procTable[] = {
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBindTextureContextANGLE", P(GL_BindTextureContextANGLE)},
 #endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBindTextureSlotNGE", P(GL_BindTextureSlotNGE)},
+#if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
+    {"glBindTextureSlotNGEContextANGLE", P(GL_BindTextureSlotNGEContextANGLE)},
+#endif // defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBindTransformFeedback", P(GL_BindTransformFeedback)},
 #if defined(ANGLE_ENABLE_EXPLICIT_CONTEXT)
     {"glBindTransformFeedbackContextANGLE", P(GL_BindTransformFeedbackContextANGLE)},

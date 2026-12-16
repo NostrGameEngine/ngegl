@@ -32,6 +32,38 @@ namespace gl
 {
 using namespace err;
 
+bool ValidateBindTextureSlotNGE(const Context *context, angle::EntryPoint entryPoint,
+                                GLenum target, GLuint slot, TextureID texture)
+{
+    if (target != GL_TEXTURE_2D && target != GL_TEXTURE_CUBE_MAP)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, "Expected a 2D or cube texture target");
+        return false;
+    }
+    const bool cube = target == GL_TEXTURE_CUBE_MAP;
+    if (slot >= (cube ? angle::bindless::kCube : angle::bindless::k2D))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, "Texture slot out of range");
+        return false;
+    }
+    if (!texture.value)
+        return true;
+    Texture *object = context->getTexture(texture);
+    if (!object || object->getType() != (cube ? TextureType::CubeMap : TextureType::_2D) ||
+        !object->getImmutableFormat() || !object->isSamplerComplete(context, nullptr))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "Expected a complete immutable texture of the requested target");
+        return false;
+    }
+    const InternalFormat &format = *object->getState().getBaseLevelDesc().format.info;
+    if (format.isDepthOrStencil() || format.componentType == GL_INT ||
+        format.componentType == GL_UNSIGNED_INT)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, "Expected a floating-point or normalized color texture");
+        return false;
+    }
+    return true;
+}
 
 namespace {
 using uint = uint32_t;
@@ -3118,7 +3150,44 @@ bool ValidateFramebufferShadingRateEXT(const Context *context,
                                        GLsizei texelWidth,
                                        GLsizei texelHeight)
 {
-    return false;
+    if (!context->getExtensions().fragmentShadingRateAttachmentEXT)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kInvalidAttachment);
+        return false;
+    }
+    if (!ValidFramebufferTarget(context, target) || attachment != GL_SHADING_RATE_ATTACHMENT_EXT)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidAttachment);
+        return false;
+    }
+    if (context->getState().getTargetFramebuffer(target)->isDefault())
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_OPERATION, kDefaultFramebufferTarget);
+        return false;
+    }
+    if (!texture)
+    {
+        return true;
+    }
+    const auto &limits = context->getCaps().fragmentShadingRateProperties;
+    const Texture *map = context->getTexture(TextureID{texture});
+    if (!map || !map->getImmutableLevels() ||
+        (map->getType() != TextureType::_2D && map->getType() != TextureType::_2DArray) ||
+        baseLayer != 0 || numLayers != 1 ||
+        texelWidth != static_cast<GLsizei>(limits.maxFragmentShadingRateAttachmentTexelWidth) ||
+        texelHeight != static_cast<GLsizei>(limits.maxFragmentShadingRateAttachmentTexelHeight))
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidAttachment);
+        return false;
+    }
+    const TextureTarget imageTarget = map->getType() == TextureType::_2D
+                                          ? TextureTarget::_2D : TextureTarget::_2DArray;
+    if (map->getFormat(imageTarget, map->getBaseLevel()).info->sizedInternalFormat != GL_R8UI)
+    {
+        ANGLE_VALIDATION_ERROR(GL_INVALID_VALUE, kInvalidAttachment);
+        return false;
+    }
+    return true;
 }
 
 bool ValidateGetFragmentShadingRatesEXT(const Context *context,

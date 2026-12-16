@@ -143,6 +143,7 @@ void TranslatedShaderInfo::reset()
     metalShaderSource    = nullptr;
     metalLibrary         = nil;
     requiresComputeMemoryFences = false;
+    hasTextureTable = false;
     hasUBOArgumentBuffer = false;
     hasIsnanOrIsinf      = false;
     hasInvariant         = false;
@@ -715,6 +716,7 @@ angle::Result MTLGetMSL(const angle::FeaturesMtl &features,
                 }
             }
         }
+        (*mslShaderInfoOut)[type].hasTextureTable = reflection->hasTextureTable;
         if (reflection->hasUBOs)
         {
             (*mslShaderInfoOut)[type].hasUBOArgumentBuffer = true;

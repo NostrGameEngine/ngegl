@@ -5182,6 +5182,12 @@ void GL_APIENTRY glGetFramebufferParameterivMESA(GLenum target, GLenum pname, GL
     return GL_GetFramebufferParameterivMESA(target, pname, params);
 }
 
+// GL_NGE_bindless_texture
+void GL_APIENTRY glBindTextureSlotNGE(GLenum target, GLuint slot, GLuint texture)
+{
+    return GL_BindTextureSlotNGE(target, slot, texture);
+}
+
 // GL_NGE_ray_query
 void GL_APIENTRY glGenAccelerationStructures(GLsizei n, GLuint *structures)
 {

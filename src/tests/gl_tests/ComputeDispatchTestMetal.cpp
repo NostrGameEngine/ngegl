@@ -45,6 +45,180 @@ class ComputeDispatchTestMetal : public ANGLETest<>
     }
 };
 
+// Exercise both sides of the flat-copy fast path with the same linked program.
+// A disabled array and an instanced input are constant within a primitive.
+// An enabled per-vertex input must honor both conventions after a VAO switch.
+TEST_P(ComputeDispatchTestMetal, FlatCopyVertexArrayAndBinary)
+{
+    ASSERT_TRUE(EnsureGLExtensionEnabled("GL_ANGLE_provoking_vertex"));
+    constexpr char vertex[]   = R"(#version 310 es
+        layout(location=3) in float value;
+        flat out highp float copied;
+        void main() {
+            vec2 p = gl_VertexID == 0 ? vec2(-1,-1) :
+                     gl_VertexID == 1 ? vec2(3,-1) : vec2(-1,3);
+            gl_Position = vec4(p,0,1);
+            copied = value;
+        })";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        flat in highp float copied;
+        out vec4 color;
+        void main() { color = vec4(copied, 0, 0, 1); })";
+    ANGLE_GL_PROGRAM(program, vertex, fragment);
+    GLProgram binary;
+    reloadProgram(program, binary);
+    GLBuffer values;
+    GLVertexArray disabled, enabled;
+    glBindVertexArray(enabled);
+    const GLfloat inputs[] = {0, 0, 1};
+    glBindBuffer(GL_ARRAY_BUFFER, values);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(inputs), inputs, GL_STATIC_DRAW);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glEnableVertexAttribArray(3);
+    auto draw = [&](int expected) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
+        std::array<GLubyte, 4> pixel;
+        glReadPixels(4, 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+        EXPECT_EQ(pixel[0], expected);
+        EXPECT_EQ(pixel[3], 255);
+        ASSERT_GL_NO_ERROR();
+    };
+    for (GLuint active : {program.get(), binary.get()})
+    {
+        glUseProgram(active);
+        glProvokingVertexANGLE(GL_LAST_VERTEX_CONVENTION_ANGLE);
+        glBindVertexArray(disabled);
+        glVertexAttrib1f(3, 0.0f);
+        draw(0);
+        glVertexAttrib1f(3, 1.0f);
+        draw(255);
+        glBindVertexArray(enabled);
+        glVertexAttribDivisor(3, 0);
+        draw(255);
+        glVertexAttribDivisor(3, 1);
+        draw(0);
+        glVertexAttribDivisor(3, 0);
+        glProvokingVertexANGLE(GL_FIRST_VERTEX_CONVENTION_ANGLE);
+        draw(0);
+        glProvokingVertexANGLE(GL_LAST_VERTEX_CONVENTION_ANGLE);
+        draw(255);
+    }
+
+    // A second write invalidates the proof even if the input array is disabled.
+    constexpr char modified[] = R"(#version 310 es
+        layout(location=3) in float value;
+        flat out highp float copied;
+        void main() {
+            vec2 p = gl_VertexID == 0 ? vec2(-1,-1) :
+                     gl_VertexID == 1 ? vec2(3,-1) : vec2(-1,3);
+            gl_Position = vec4(p,0,1);
+            copied = value;
+            if (gl_VertexID == 2) copied = 1.0;
+        })";
+    ANGLE_GL_PROGRAM(overwritten, modified, fragment);
+    glUseProgram(overwritten);
+    glBindVertexArray(disabled);
+    glVertexAttrib1f(3, 0.0f);
+    glProvokingVertexANGLE(GL_FIRST_VERTEX_CONVENTION_ANGLE);
+    draw(0);
+    glProvokingVertexANGLE(GL_LAST_VERTEX_CONVENTION_ANGLE);
+    draw(255);
+}
+
+// Compare a single GPU-generated command against separate draws for each run.
+// Include runs crossing a scan block, two levels of the prefix tree, and runs
+// surrounded by empty segments. The EBO is larger than the requested range.
+TEST_P(ComputeDispatchTestMetal, ParallelRestartAcrossWorkgroups)
+{
+    ASSERT_TRUE(EnsureGLExtensionEnabled("GL_ANGLE_provoking_vertex"));
+    constexpr char vertex[]   = R"(#version 310 es
+        flat out highp int id;
+        void main() {
+            id = gl_VertexID;
+            vec2 p = vec2(id % 4, (id / 4) % 4);
+            gl_Position = vec4((p - vec2(1.5)) * 0.5 + 0.0625, 0, 1);
+            gl_PointSize = 1.0;
+        })";
+    constexpr char fragment[] = R"(#version 310 es
+        precision highp float;
+        flat in highp int id;
+        out vec4 color;
+        void main() { color = vec4(float(id+1)/16.0, 0.5, 0.25, 0.5); })";
+    constexpr char producer[] = R"(#version 310 es
+        layout(local_size_x=1) in;
+        layout(std430,binding=0) buffer Commands { uint data[]; };
+        uniform uint count;
+        void main() {
+            data[0]=count; data[1]=1u; data[2]=3u; data[3]=0u; data[4]=0u;
+        })";
+    ANGLE_GL_PROGRAM(program, vertex, fragment);
+    ANGLE_GL_COMPUTE_PROGRAM(compute, producer);
+    GLVertexArray vao;
+    GLBuffer indices, command;
+    glBindVertexArray(vao);
+    glBindBuffer(GL_DRAW_INDIRECT_BUFFER, command);
+    glBufferData(GL_DRAW_INDIRECT_BUFFER, 20, nullptr, GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, command);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const uint32_t first = 3;
+    std::vector<uint32_t> data(40003, UINT32_MAX);
+    for (uint32_t start : {0u, 126u, 255u, 1024u, 16381u, 32767u})
+    {
+        for (uint32_t i = 0; i < (start == 1024 ? 784u : 9u); ++i)
+        {
+            data[first + start + i] = (i * 7u + start) % 16;
+        }
+    }
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, data.size() * sizeof(uint32_t), data.data(),
+                 GL_STATIC_DRAW);
+    for (GLenum convention : {GL_FIRST_VERTEX_CONVENTION_ANGLE, GL_LAST_VERTEX_CONVENTION_ANGLE})
+    {
+        glProvokingVertexANGLE(convention);
+        for (GLenum mode : {GL_POINTS, GL_LINES, GL_LINE_STRIP, GL_LINE_LOOP, GL_TRIANGLES,
+                            GL_TRIANGLE_STRIP, GL_TRIANGLE_FAN})
+        {
+            for (uint32_t count : {0u, 128u, 129u, 16384u, 16388u, 32776u, 40000u})
+            {
+                SCOPED_TRACE(testing::Message() << mode << " " << count << " " << convention);
+                glUseProgram(program);
+                glDisable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                glClear(GL_COLOR_BUFFER_BIT);
+                uint32_t start = 0;
+                for (uint32_t i = 0; i <= count; ++i)
+                {
+                    if (i == count || data[first + i] == UINT32_MAX)
+                    {
+                        if (i > start)
+                        {
+                            glDrawElements(
+                                mode, i - start, GL_UNSIGNED_INT,
+                                reinterpret_cast<const void *>((first + start) * sizeof(uint32_t)));
+                        }
+                        start = i + 1;
+                    }
+                }
+                std::array<GLColor, 256> expected, actual;
+                glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, expected.data());
+                glUseProgram(compute);
+                glUniform1ui(glGetUniformLocation(compute, "count"), count);
+                glDispatchCompute(1, 1, 1);
+                glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
+                glUseProgram(program);
+                glEnable(GL_PRIMITIVE_RESTART_FIXED_INDEX);
+                glClear(GL_COLOR_BUFFER_BIT);
+                glDrawElementsIndirect(mode, GL_UNSIGNED_INT, nullptr);
+                glReadPixels(0, 0, 16, 16, GL_RGBA, GL_UNSIGNED_BYTE, actual.data());
+                ASSERT_GL_NO_ERROR();
+                ASSERT_EQ(actual, expected);
+            }
+        }
+    }
+}
+
 // Attribute locations and buffer bindings are independent. Converted views of
 // one GPU-written binding must all refresh, even when another bound attribute
 // is disabled. Storage replacement must fan out to the same attribute set.

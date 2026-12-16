@@ -19,6 +19,7 @@
 #include "compiler/translator/CallDAG.h"
 #include "compiler/translator/CollectVariables.h"
 #include "compiler/translator/Initialize.h"
+#include "compiler/translator/HierarchicalDepth.h"
 #include "compiler/translator/IsASTDepthBelowLimit.h"
 #include "compiler/translator/OutputTree.h"
 #include "compiler/translator/ParseContext.h"
@@ -700,6 +701,35 @@ TIntermBlock *TCompiler::compileTreeImpl(angle::Span<const char *const> shaderSt
 #endif
     ASSERT(root != nullptr || getInfoSink().obj.size() != 0);
 
+    mValidateASTOptions = {};
+    if (root && parseContext.usesHiZQuery())
+    {
+        // Only compile the library after the parser resolves an actual builtin.
+        // This also handles macros and names split between GL source strings.
+        TIntermBlock *hiZLibrary = nullptr;
+        {
+            TSymbolTable::ScopedGlobalLevelSuspension suspend(&mSymbolTable);
+            TScopedSymbolTableLevel helperLevel(&mSymbolTable);
+            ShCompileOptions options = compileOptions;
+            options.useIR = false;
+            options.initGLPosition = false;
+            TParseContext helper(mSymbolTable, mExtensionBehavior, mShaderType, mShaderSpec,
+                                 options, &mDiagnostics, mResources, getOutputType());
+            const std::array<const char *, 2> strings = {{
+                kHiZSource, mShaderType == GL_COMPUTE_SHADER ?
+                    "layout(local_size_x=1) in; void main() {}" : "void main() {}"}};
+            if (PaParseStrings(angle::Span<const char *const>(strings.data(), strings.size()),
+                               nullptr, &helper) != 0 ||
+                !(hiZLibrary = helper.getTreeRoot()) ||
+                !InternalizeSoftwareRayQueryLibrary(hiZLibrary))
+                return nullptr;
+        }
+        if (!LowerHiZ().run(this, root, hiZLibrary))
+        {
+            return nullptr;
+        }
+    }
+
     const bool hasAnyClipCullDistance =
         parseContext.isExtensionEnabled(TExtension::ANGLE_clip_cull_distance) ||
         parseContext.isExtensionEnabled(TExtension::EXT_clip_cull_distance) ||
@@ -711,7 +741,6 @@ TIntermBlock *TCompiler::compileTreeImpl(angle::Span<const char *const> shaderSt
         mMetadataFlags[MetadataFlags::HasClipDistance] = parseContext.isClipDistanceUsed();
     }
 
-    mValidateASTOptions = {};
     if (!compileOptions.useIR)
     {
         if (!checkAndSimplifyAST(root, parseContext, compileOptions))
@@ -1664,6 +1693,8 @@ void TCompiler::setResourceString()
         << ":MaxDualSourceDrawBuffers:" << mResources.MaxDualSourceDrawBuffers
         << ":MaxViewsOVR:" << mResources.MaxViewsOVR
         << ":NV_draw_buffers:" << mResources.NV_draw_buffers
+        << ":NGE_bindless_texture:" << mResources.NGE_bindless_texture
+        << ":NGE_hierarchical_depth:" << mResources.NGE_hierarchical_depth
         << ":NGE_ray_query:" << mResources.NGE_ray_query
         << ":ANGLE_multi_draw:" << mResources.ANGLE_multi_draw
         << ":ANGLE_base_vertex_base_instance_shader_builtin:" << mResources.ANGLE_base_vertex_base_instance_shader_builtin

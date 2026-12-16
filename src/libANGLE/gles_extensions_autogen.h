@@ -652,6 +652,9 @@ struct Extensions
     // GL_CHROMIUM_bind_generates_resource
     bool bindGeneratesResourceCHROMIUM = false;
 
+    // GL_NGE_bindless_texture
+    bool bindlessTextureNGE = false;
+
     // GL_CHROMIUM_bind_uniform_location
     bool bindUniformLocationCHROMIUM = false;
 
@@ -682,6 +685,12 @@ struct Extensions
     // GL_ANGLE_copy_texture_3d
     bool copyTexture3dANGLE = false;
 
+    // GL_NGE_adaptive_shading_rate
+    bool adaptiveShadingRateNGE = false;
+
+    // GL_NGE_denoiser
+    bool denoiserNGE = false;
+
     // GL_ANGLE_explicit_context
     bool explicitContextANGLE = false;
 
@@ -697,6 +706,9 @@ struct Extensions
     // GL_ANGLE_get_tex_level_parameter
     bool getTexLevelParameterANGLE = false;
 
+    // GL_NGE_hierarchical_depth
+    bool hierarchicalDepthNGE = false;
+
     // GL_ANGLE_logic_op
     bool logicOpANGLE = false;
 
@@ -711,6 +723,9 @@ struct Extensions
 
     // GL_ANGLE_memory_size
     bool memorySizeANGLE = false;
+
+    // GL_NGE_mesh_shader
+    bool meshShaderNGE = false;
 
     // GL_ANGLE_multi_draw
     bool multiDrawANGLE = false;

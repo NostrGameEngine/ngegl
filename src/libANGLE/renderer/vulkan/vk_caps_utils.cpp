@@ -1506,9 +1506,32 @@ void Renderer::ensureCapsInitialized() const
 
     if (mFeatures.supportsFragmentShadingRate.enabled)
     {
-        mNativeCaps.fragmentShadingRateProperties
-            .fragmentShadingRateWithShaderDepthStencilWritesSupport = static_cast<bool>(
-            mFragmentShadingRateProperties.fragmentShadingRateNonTrivialCombinerOps);
+        auto &caps = mNativeCaps.fragmentShadingRateProperties;
+        const auto &props = mFragmentShadingRateProperties;
+        caps.fragmentShadingRateWithShaderDepthStencilWritesSupport =
+            props.fragmentShadingRateWithShaderDepthStencilWrites;
+        caps.fragmentShadingRateWithSampleMaskSupport = props.fragmentShadingRateWithSampleMask;
+        caps.fragmentShadingRateNonTrivialCombinersSupport = props.fragmentShadingRateNonTrivialCombinerOps;
+
+        // Render pass and dynamic rendering use the same fixed device-selected texel size.
+        const VkExtent2D tile = props.maxFragmentShadingRateAttachmentTexelSize;
+        if (mNativeExtensions.fragmentShadingRateEXT &&
+            mFragmentShadingRateFeatures.attachmentFragmentShadingRate &&
+            mFeatures.supportsImagelessFramebuffer.enabled &&
+            mFeatures.supportsRenderPassLoadStoreOpNone.enabled &&
+            hasImageFormatFeatureBits(angle::FormatID::R8_UINT,
+                                      VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR) &&
+            tile.width == tile.height && (tile.width == 8 || tile.width == 16 || tile.width == 32))
+        {
+            mNativeExtensions.fragmentShadingRateAttachmentEXT = true;
+            caps.minFragmentShadingRateAttachmentTexelWidth = tile.width;
+            caps.maxFragmentShadingRateAttachmentTexelWidth = tile.width;
+            caps.minFragmentShadingRateAttachmentTexelHeight = tile.height;
+            caps.maxFragmentShadingRateAttachmentTexelHeight = tile.height;
+            caps.maxFragmentShadingRateAttachmentTexelAspectRatio = 1;
+            caps.maxFragmentShadingRateAttachmentLayers = 1;
+        }
+
     }
 
     // GL_OES_compressed_paletted_texture
@@ -1516,6 +1539,14 @@ void Renderer::ensureCapsInitialized() const
 
     // A compute implementation must fit the resource limits of every supported shader stage.
     const bool nativeRayQuery = supportsNativeRayQuery();
+    mNativeExtensions.hierarchicalDepthNGE = true;
+    mNativeExtensions.meshShaderNGE = true;
+    mNativeExtensions.denoiserNGE = true;
+    mNativeExtensions.adaptiveShadingRateNGE =
+        mPhysicalDeviceFeatures.shaderStorageImageExtendedFormats &&
+        hasImageFormatFeatureBits(angle::FormatID::R8_UINT, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) &&
+        limitsVk.maxComputeWorkGroupInvocations >= 64 && limitsVk.maxComputeSharedMemorySize >= 12000;
+    mNativeExtensions.bindlessTextureNGE = supportsTextureTable();
     mNativeExtensions.rayQueryNGE = nativeRayQuery;
     const std::string fallbackSetting =
         angle::GetEnvironmentVar("ANGLE_ENABLE_EXPERIMENTAL_NGE_RAY_QUERY_FALLBACK");

@@ -408,6 +408,13 @@
             ]
         },
         {
+            "name": "use_compute_mesh_shader",
+            "category": "Features",
+            "description": [
+                "Force the portable compute implementation of GL_NGE_mesh_shader."
+            ]
+        },
+        {
             "name": "use_compute_ray_query",
             "category": "Features",
             "description": [

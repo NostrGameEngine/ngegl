@@ -13,6 +13,8 @@
 #include "common/spirv/spirv_instruction_builder_autogen.h"
 
 #include "libANGLE/renderer/SoftwareBvhLayout.h"
+#include "libANGLE/Context.h"
+#include "libANGLE/renderer/vulkan/TextureVk.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
 #include "libANGLE/renderer/vulkan/RenderTargetVk.h"
@@ -1607,6 +1609,8 @@ void UtilsVk::destroy(ContextVk *contextVk)
     mPointSampler.destroy(device);
     mLinearSampler.destroy(device);
 
+    mAdaptiveShadingRate.program.destroy(renderer);
+    mAdaptiveShadingRate.pipelines.destroy(contextVk);
     mGenerateFragmentShadingRateAttachment.program.destroy(renderer);
     mGenerateFragmentShadingRateAttachment.pipelines.destroy(contextVk);
 }
@@ -5523,6 +5527,96 @@ angle::Result UtilsVk::unresolve(ContextVk *contextVk,
             RenderPassClosureReason::TemporaryForMSRTTUnresolve);
     }
 
+    return angle::Result::Continue;
+}
+
+angle::Result GenerateAdaptiveShadingRateVk(gl::Context *context,
+                                           const std::array<gl::Texture *, 5> &sources,
+                                           gl::Texture *destination,
+                                           GLuint tile,
+                                           GLbitfield flags)
+{
+    auto *contextVk = vk::GetImpl(context);
+    std::array<TextureVk *, 5> inputs;
+    for (size_t i = 0; i < inputs.size(); ++i)
+    {
+        inputs[i] = vk::GetImpl(sources[i]);
+        ANGLE_TRY(inputs[i]->ensureImageAndReadViewsInitialized(contextVk, ImageMipLevels::EnabledLevels));
+    }
+
+    auto *target = vk::GetImpl(destination);
+    if (!destination->getState().hasBeenBoundAsImage())
+    {
+        destination->onBindAsImageTexture();
+        ANGLE_TRY(target->syncState(context, {}, gl::Command::Other));
+    }
+    ANGLE_TRY(target->ensureImageAndReadViewsInitialized(contextVk, ImageMipLevels::EnabledLevels));
+    return contextVk->getUtils().generateAdaptiveShadingRate(contextVk, inputs, target, tile, flags);
+}
+
+angle::Result UtilsVk::generateAdaptiveShadingRate(ContextVk *contextVk,
+                                                  const std::array<TextureVk *, 5> &inputs,
+                                                  TextureVk *output,
+                                                  uint32_t tileSize,
+                                                  uint32_t flags)
+{
+    auto *renderer = contextVk->getRenderer();
+    const auto &extent = inputs[0]->getImage().getExtents();
+    const uint32_t params[] = {extent.width, extent.height, tileSize, flags};
+    constexpr Function function = Function::AdaptiveShadingRate;
+    vk::ShaderModulePtr shader;
+    if (!mAdaptiveShadingRate.program.valid(gl::ShaderType::Compute))
+    {
+        static constexpr uint32_t code[] = {
+#include "libANGLE/renderer/vulkan/FidelityFXVariableShading.inc"
+        };
+        VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 5},
+                                        {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1}};
+        ANGLE_TRY(ensureResourcesInitialized(contextVk, function, sizes, ArraySize(sizes), sizeof(params)));
+        ANGLE_TRY(ensureSamplersInitialized(contextVk));
+        ANGLE_TRY(vk::InitShaderModule(contextVk, &shader, code, sizeof(code)));
+    }
+    std::array<VkDescriptorImageInfo, 5> reads;
+    for (size_t i = 0; i < inputs.size(); ++i)
+    {
+        auto &src = inputs[i]->getImage();
+        vk::CommandResources resources;
+        resources.onImageComputeShaderRead(src.getAspectFlags(), &src);
+        vk::OutsideRenderPassCommandBuffer *commands;
+        ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer(resources, &commands));
+        reads[i] = {mPointSampler.getHandle(),
+                    inputs[i]->getReadImageView(GL_DECODE_EXT, true, false).getHandle(),
+                    src.getCurrentLayout(renderer)};
+    }
+    auto &dst = output->getImage();
+    vk::CommandResources write;
+    write.onImageComputeShaderWrite(gl::OwnerLevel(0), 1, gl::OwnerLayer(0), 1, dst.getAspectFlags(), &dst);
+    vk::OutsideRenderPassCommandBufferHelper *commands;
+    ANGLE_TRY(contextVk->getOutsideRenderPassCommandBufferHelper(write, &commands));
+    gl::ImageUnit binding;
+    binding.format = GL_R8UI;
+    binding.access = GL_WRITE_ONLY;
+    const vk::ImageView *view;
+    ANGLE_TRY(output->getStorageImageView(contextVk, binding, &view));
+    VkDescriptorImageInfo storage = {VK_NULL_HANDLE, view->getHandle(), dst.getCurrentLayout(renderer)};
+    VkDescriptorSet set;
+    ANGLE_TRY(allocateDescriptorSet(contextVk, commands, function, &set));
+    VkWriteDescriptorSet writes[2] = {};
+    writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[0].dstSet = set;
+    writes[0].descriptorCount = static_cast<uint32_t>(reads.size());
+    writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[0].pImageInfo = reads.data();
+    writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[1].dstSet = set;
+    writes[1].dstBinding = 1;
+    writes[1].descriptorCount = 1;
+    writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    writes[1].pImageInfo = &storage;
+    VK_CALL(vkUpdateDescriptorSets, contextVk->getDevice(), 2, writes, 0, nullptr);
+    ANGLE_TRY(setupComputeProgram(contextVk, function, shader, &mAdaptiveShadingRate, set,
+                                  params, sizeof(params), commands));
+    commands->getCommandBuffer().dispatch(dst.getExtents().width, dst.getExtents().height, 1);
     return angle::Result::Continue;
 }
 

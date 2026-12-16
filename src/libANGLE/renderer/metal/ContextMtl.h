@@ -65,6 +65,11 @@ class ContextMtl : public ContextImpl, public mtl::Context
     void unregisterBufferPool(mtl::BufferPool *pool);
 
     // Drawing methods.
+    bool canUseNativeMesh(const gl::NativeMeshSource &) const override;
+    bool prepareNativeMesh(const gl::Context *, const gl::NativeMeshSource &,
+                           const gl::MeshProgramNGE &) override;
+    bool acceptsMeshGrid(const gl::MeshProgramNGE &, gl::NativeMeshGrid) const override;
+
     angle::Result drawArrays(const gl::Context *context,
                              gl::PrimitiveMode mode,
                              GLint first,
@@ -410,6 +415,15 @@ class ContextMtl : public ContextImpl, public mtl::Context
 
     const mtl::ContextDevice &getMetalDevice() const { return mContextDevice; }
 
+    // The argument layout is identical for fragment, compute and all linked programs.
+    struct TextureTableCache
+    {
+        uint64_t revision = 0;
+        mtl::BufferRef arguments;
+        std::vector<mtl::TextureRef> resources;
+    };
+    TextureTableCache &getTextureTableCache() { return mTextureTableCache; }
+
     mtl::BufferManager &getBufferManager() { return mBufferManager; }
 
     ProvokingVertexHelper &getProvokingVertexHelper() { return mProvokingVertexHelper; }
@@ -673,6 +687,7 @@ class ContextMtl : public ContextImpl, public mtl::Context
     mtl::BufferPool mLineLoopLastSegmentIndexBuffer;
     angle::ObjCPtr<id<MTLFunction>> mIndirectIndexConversionFunction;
     angle::ObjCPtr<id<MTLFunction>> mProceduralArrayDrawFunction;
+    TextureTableCache mTextureTableCache;
     mtl::BufferRef mIndirectIndexConversionBuffer;
     mtl::BufferPool mTriFanIndexBuffer;
     // one buffer can be reused for any starting vertex in DrawArrays()

@@ -27,7 +27,7 @@ using TableBase = TSymbolTableBase;
 
 struct SymbolIdChecker
 {
-    static_assert(TSymbolTable::kFirstUserDefinedSymbolId > 2054);
+    static_assert(TSymbolTable::kFirstUserDefinedSymbolId > 2061);
 };
 
 namespace BuiltInName
@@ -277,6 +277,7 @@ constexpr const ImmutableString gl_out("gl_out");
 constexpr const ImmutableString greaterThan("greaterThan");
 constexpr const ImmutableString greaterThanEqual("greaterThanEqual");
 constexpr const ImmutableString groupMemoryBarrier("groupMemoryBarrier");
+constexpr const ImmutableString hiZQueryNGE("hiZQueryNGE");
 constexpr const ImmutableString imageAtomicAdd("imageAtomicAdd");
 constexpr const ImmutableString imageAtomicAddExt("imageAtomicAdd");
 constexpr const ImmutableString imageAtomicAnd("imageAtomicAnd");
@@ -428,9 +429,11 @@ constexpr const ImmutableString textureGatherOffsets("textureGatherOffsets");
 constexpr const ImmutableString textureGatherOffsetsExt("textureGatherOffsets");
 constexpr const ImmutableString textureGrad("textureGrad");
 constexpr const ImmutableString textureGradExt("textureGrad");
+constexpr const ImmutableString textureGradNGE("textureGradNGE");
 constexpr const ImmutableString textureGradOffset("textureGradOffset");
 constexpr const ImmutableString textureLod("textureLod");
 constexpr const ImmutableString textureLodExt("textureLod");
+constexpr const ImmutableString textureLodNGE("textureLodNGE");
 constexpr const ImmutableString textureLodOffset("textureLodOffset");
 constexpr const ImmutableString textureOffset("textureOffset");
 constexpr const ImmutableString textureProj("textureProj");
@@ -1893,6 +1896,10 @@ constexpr std::array<const TVariable *, 3> p00D00D00D = {
     {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt00D, &BuiltInVariable::kpt00D}};
 constexpr std::array<const TVariable *, 3> p00D00D00E = {
     {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt00D, &BuiltInVariable::kpt00E}};
+constexpr std::array<const TVariable *, 3> p00D10B00B = {
+    {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt10B, &BuiltInVariable::kpt00B}};
+constexpr std::array<const TVariable *, 3> p00D20B00B = {
+    {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt00B}};
 constexpr std::array<const TVariable *, 3> p00E00E00E = {
     {&BuiltInVariable::kpt00E, &BuiltInVariable::kpt00E, &BuiltInVariable::kpt00E}};
 constexpr std::array<const TVariable *, 3> p00H10B00C = {
@@ -2123,6 +2130,12 @@ constexpr std::array<const TVariable *, 4> p00D00D00C00C = {
 constexpr std::array<const TVariable *, 4> p00D00D_o_00D_o_00D = {
     {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt00D, &BuiltInVariable::kpt_o_00D,
      &BuiltInVariable::kpt_o_00D}};
+constexpr std::array<const TVariable *, 4> p00D10B10B10B = {
+    {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10B,
+     &BuiltInVariable::kpt10B}};
+constexpr std::array<const TVariable *, 4> p00D20B20B20B = {
+    {&BuiltInVariable::kpt00D, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt20B,
+     &BuiltInVariable::kpt20B}};
 constexpr std::array<const TVariable *, 4> p00H10B00B10C = {
     {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt10B, &BuiltInVariable::kpt00B,
      &BuiltInVariable::kpt10C}};
@@ -2150,6 +2163,9 @@ constexpr std::array<const TVariable *, 4> p00H30B00B10C = {
 constexpr std::array<const TVariable *, 4> p00H30B10C00B = {
     {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt30B, &BuiltInVariable::kpt10C,
      &BuiltInVariable::kpt00B}};
+constexpr std::array<const TVariable *, 4> p00H30BF0B00E = {
+    {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt30B, &BuiltInVariable::kptF0B,
+     &BuiltInVariable::kpt00E}};
 constexpr std::array<const TVariable *, 4> p00I20B00B20C = {
     {&BuiltInVariable::kpt00I, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt00B,
      &BuiltInVariable::kpt20C}};
@@ -2486,12 +2502,18 @@ constexpr std::array<const TVariable *, 4> p30D30D00C00C = {
 constexpr std::array<const TVariable *, 4> p30D30D_o_30D_o_30D = {
     {&BuiltInVariable::kpt30D, &BuiltInVariable::kpt30D, &BuiltInVariable::kpt_o_30D,
      &BuiltInVariable::kpt_o_30D}};
+constexpr std::array<const TVariable *, 5> p00H10B10B00B00E = {
+    {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10B,
+     &BuiltInVariable::kpt00B, &BuiltInVariable::kpt00E}};
 constexpr std::array<const TVariable *, 5> p00H10B10B10B10C = {
     {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10B,
      &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10C}};
 constexpr std::array<const TVariable *, 5> p00H20B10B10B10C = {
     {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt10B,
      &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10C}};
+constexpr std::array<const TVariable *, 5> p00H20B20BF0B00E = {
+    {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt20B, &BuiltInVariable::kpt20B,
+     &BuiltInVariable::kptF0B, &BuiltInVariable::kpt00E}};
 constexpr std::array<const TVariable *, 5> p00H30B10B10B10C = {
     {&BuiltInVariable::kpt00H, &BuiltInVariable::kpt30B, &BuiltInVariable::kpt10B,
      &BuiltInVariable::kpt10B, &BuiltInVariable::kpt10C}};
@@ -17600,6 +17622,69 @@ constexpr const TFunction saturate_30B(BuiltInId::saturate_Float4,
                                        StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
                                        EOpSaturate,
                                        true);
+constexpr const TFunction hiZQueryNGE_00H10B10B00B00E(
+    BuiltInId::hiZQueryNGE_Sampler2D1_Float2_Float2_Float1_Bool1,
+    BuiltInName::hiZQueryNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_hierarchical_depth}},
+    BuiltInParameters::p00H10B10B00B00E.data(),
+    5,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpHiZQueryNGE,
+    true);
+constexpr const TFunction hiZQueryNGE_00H20B20BF0B00E(
+    BuiltInId::hiZQueryNGE_Sampler2D1_Float3_Float3_Float4x4_Bool1,
+    BuiltInName::hiZQueryNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_hierarchical_depth}},
+    BuiltInParameters::p00H20B20BF0B00E.data(),
+    5,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpHiZQueryNGE,
+    true);
+constexpr const TFunction hiZQueryNGE_00H30BF0B00E(
+    BuiltInId::hiZQueryNGE_Sampler2D1_Float4_Float4x4_Bool1,
+    BuiltInName::hiZQueryNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_hierarchical_depth}},
+    BuiltInParameters::p00H30BF0B00E.data(),
+    4,
+    StaticType::Get<EbtBool, EbpUndefined, EvqGlobal, 1, 1>(),
+    EOpHiZQueryNGE,
+    true);
+constexpr const TFunction textureLodNGE_00D10B00B(
+    BuiltInId::textureLodNGE_UInt1_Float2_Float1,
+    BuiltInName::textureLodNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_bindless_texture}},
+    BuiltInParameters::p00D10B00B.data(),
+    3,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
+    EOpTextureLodNGE,
+    true);
+constexpr const TFunction textureLodNGE_00D20B00B(
+    BuiltInId::textureLodNGE_UInt1_Float3_Float1,
+    BuiltInName::textureLodNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_bindless_texture}},
+    BuiltInParameters::p00D20B00B.data(),
+    3,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
+    EOpTextureLodNGE,
+    true);
+constexpr const TFunction textureGradNGE_00D10B10B10B(
+    BuiltInId::textureGradNGE_UInt1_Float2_Float2_Float2,
+    BuiltInName::textureGradNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_bindless_texture}},
+    BuiltInParameters::p00D10B10B10B.data(),
+    4,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
+    EOpTextureGradNGE,
+    true);
+constexpr const TFunction textureGradNGE_00D20B20B20B(
+    BuiltInId::textureGradNGE_UInt1_Float3_Float3_Float3,
+    BuiltInName::textureGradNGE,
+    std::array<TExtension, 1u>{{TExtension::NGE_bindless_texture}},
+    BuiltInParameters::p00D20B20B20B.data(),
+    4,
+    StaticType::Get<EbtFloat, EbpUndefined, EvqGlobal, 4, 1>(),
+    EOpTextureGradNGE,
+    true);
 constexpr const TFunction rayQueryInitializeEXT_01N01M00D00D20B00B20B00B(
     BuiltInId::
         rayQueryInitializeEXT_RayQueryNGE1_AccelerationStructureNGE1_UInt1_UInt1_Float3_Float1_Float3_Float1,
@@ -17817,7 +17902,7 @@ using namespace Func;
 using Rule = SymbolRule;
 
 // Rules used to initialize the mangled name array.
-constexpr std::array<SymbolRule, 2087> kRules = {
+constexpr std::array<SymbolRule, 2094> kRules = {
     {Rule::Get<0, Shader::ALL, 0>(&radians_00B),
      Rule::Get<0, Shader::ALL, 0>(&radians_10B),
      Rule::Get<0, Shader::ALL, 0>(&radians_20B),
@@ -19757,6 +19842,13 @@ constexpr std::array<SymbolRule, 2087> kRules = {
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_10B),
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_20B),
      Rule::Get<kESSLInternalBackendBuiltIns, Shader::ALL, 0>(&saturate_30B),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_hierarchical_depth)>(&hiZQueryNGE_00H10B10B00B00E),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_hierarchical_depth)>(&hiZQueryNGE_00H20B20BF0B00E),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_hierarchical_depth)>(&hiZQueryNGE_00H30BF0B00E),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_bindless_texture)>(&textureLodNGE_00D10B00B),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_bindless_texture)>(&textureLodNGE_00D20B00B),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_bindless_texture)>(&textureGradNGE_00D10B10B10B),
+     Rule::Get<310, Shader::ALL, EXT_INDEX(NGE_bindless_texture)>(&textureGradNGE_00D20B20B20B),
      Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(
          &rayQueryInitializeEXT_01N01M00D00D20B00B20B00B),
      Rule::Get<300, Shader::ALL, EXT_INDEX(NGE_ray_query)>(&rayQueryProceedEXT_01N),
@@ -20220,7 +20312,7 @@ constexpr std::array<SymbolRule, 2087> kRules = {
          &TableBase::m_gl_RayQueryCandidateIntersectionAABBEXT)}};
 
 // Flat array of all mangled names.
-constexpr std::array<const char *, 1463> kMangledNames = {
+constexpr std::array<const char *, 1470> kMangledNames = {
     {"radians(00B",
      "radians(10B",
      "radians(20B",
@@ -21522,6 +21614,13 @@ constexpr std::array<const char *, 1463> kMangledNames = {
      "saturate(10B",
      "saturate(20B",
      "saturate(30B",
+     "hiZQueryNGE(00H10B10B00B00E",
+     "hiZQueryNGE(00H20B20BF0B00E",
+     "hiZQueryNGE(00H30BF0B00E",
+     "textureLodNGE(00D10B00B",
+     "textureLodNGE(00D20B00B",
+     "textureGradNGE(00D10B10B10B",
+     "textureGradNGE(00D20B20B20B",
      "rayQueryInitializeEXT(01N01M00D00D20B00B20B00B",
      "rayQueryProceedEXT(01N",
      "rayQueryConfirmIntersectionEXT(01N",
@@ -21686,7 +21785,7 @@ constexpr std::array<const char *, 1463> kMangledNames = {
      "gl_RayQueryCandidateIntersectionAABBEXT"}};
 
 // Flat array of offsets from a symbol into the rules table.
-constexpr std::array<uint16_t, 1463> kMangledOffsets = {{
+constexpr std::array<uint16_t, 1470> kMangledOffsets = {{
     0,     // radians_00B
     1,     // radians_10B
     2,     // radians_20B
@@ -22988,174 +23087,181 @@ constexpr std::array<uint16_t, 1463> kMangledOffsets = {{
     1782,  // saturate_10B
     1783,  // saturate_20B
     1784,  // saturate_30B
-    1785,  // rayQueryInitializeEXT_01N01M00D00D20B00B20B00B
-    1786,  // rayQueryProceedEXT_01N
-    1787,  // rayQueryConfirmIntersectionEXT_01N
-    1788,  // rayQueryTerminateEXT_01N
-    1789,  // rayQueryGenerateIntersectionEXT_01N00B
-    1790,  // rayQueryGetRayTMinEXT_01N
-    1791,  // rayQueryGetRayFlagsEXT_01N
-    1792,  // rayQueryGetWorldRayOriginEXT_01N
-    1793,  // rayQueryGetWorldRayDirectionEXT_01N
-    1794,  // rayQueryGetIntersectionTypeEXT_01N00E
-    1795,  // rayQueryGetIntersectionTEXT_01N00E
-    1796,  // rayQueryGetIntersectionInstanceCustomIndexEXT_01N00E
-    1797,  // rayQueryGetIntersectionInstanceIdEXT_01N00E
-    1798,  // rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_01N00E
-    1799,  // rayQueryGetIntersectionGeometryIndexEXT_01N00E
-    1800,  // rayQueryGetIntersectionPrimitiveIndexEXT_01N00E
-    1801,  // rayQueryGetIntersectionBarycentricsEXT_01N00E
-    1802,  // rayQueryGetIntersectionFrontFaceEXT_01N00E
-    1803,  // rayQueryGetIntersectionObjectRayOriginEXT_01N00E
-    1804,  // rayQueryGetIntersectionObjectRayDirectionEXT_01N00E
-    1805,  // rayQueryGetIntersectionObjectToWorldEXT_01N00E
-    1806,  // rayQueryGetIntersectionWorldToObjectEXT_01N00E
-    1807,  // rayQueryGetIntersectionCandidateAABBOpaqueEXT_01N
-    1808,  // gl_DepthRangeParameters
-    1809,  // gl_DepthRange
-    1810,  // gl_NumSamples
-    1812,  // gl_MaxVertexAttribs
-    1813,  // gl_MaxVertexUniformVectors
-    1814,  // gl_MaxVertexTextureImageUnits
-    1815,  // gl_MaxCombinedTextureImageUnits
-    1816,  // gl_MaxTextureImageUnits
-    1817,  // gl_MaxFragmentUniformVectors
-    1818,  // gl_MaxVaryingVectors
-    1819,  // gl_MaxDrawBuffers
-    1820,  // gl_MaxDualSourceDrawBuffersEXT
-    1821,  // gl_MaxVertexOutputVectors
-    1822,  // gl_MaxFragmentInputVectors
-    1823,  // gl_MinProgramTexelOffset
-    1824,  // gl_MaxProgramTexelOffset
-    1825,  // gl_MaxImageUnits
-    1826,  // gl_MaxVertexImageUniforms
-    1827,  // gl_MaxFragmentImageUniforms
-    1828,  // gl_MaxComputeImageUniforms
-    1829,  // gl_MaxCombinedImageUniforms
-    1830,  // gl_MaxCombinedShaderOutputResources
-    1831,  // gl_MaxComputeWorkGroupCount
-    1832,  // gl_MaxComputeWorkGroupSize
-    1833,  // gl_MaxComputeUniformComponents
-    1834,  // gl_MaxComputeTextureImageUnits
-    1835,  // gl_MaxComputeAtomicCounters
-    1836,  // gl_MaxComputeAtomicCounterBuffers
-    1837,  // gl_MaxVertexAtomicCounters
-    1838,  // gl_MaxFragmentAtomicCounters
-    1839,  // gl_MaxCombinedAtomicCounters
-    1840,  // gl_MaxAtomicCounterBindings
-    1841,  // gl_MaxVertexAtomicCounterBuffers
-    1842,  // gl_MaxFragmentAtomicCounterBuffers
-    1843,  // gl_MaxCombinedAtomicCounterBuffers
-    1844,  // gl_MaxAtomicCounterBufferSize
-    1845,  // gl_ShadingRateFlag2VerticalPixelsEXT
-    1846,  // gl_ShadingRateFlag4VerticalPixelsEXT
-    1847,  // gl_ShadingRateFlag2HorizontalPixelsEXT
-    1848,  // gl_ShadingRateFlag4HorizontalPixelsEXT
-    1849,  // gl_MaxGeometryInputComponents
-    1852,  // gl_MaxGeometryOutputComponents
-    1855,  // gl_MaxGeometryImageUniforms
-    1858,  // gl_MaxGeometryTextureImageUnits
-    1861,  // gl_MaxGeometryOutputVertices
-    1864,  // gl_MaxGeometryTotalOutputComponents
-    1867,  // gl_MaxGeometryUniformComponents
-    1870,  // gl_MaxGeometryAtomicCounters
-    1873,  // gl_MaxGeometryAtomicCounterBuffers
-    1876,  // gl_MaxTessControlInputComponents
-    1879,  // gl_MaxTessControlOutputComponents
-    1882,  // gl_MaxTessControlTextureImageUnits
-    1885,  // gl_MaxTessControlUniformComponents
-    1888,  // gl_MaxTessControlTotalOutputComponents
-    1891,  // gl_MaxTessControlImageUniforms
-    1894,  // gl_MaxTessControlAtomicCounters
-    1897,  // gl_MaxTessControlAtomicCounterBuffers
-    1900,  // gl_MaxTessPatchComponents
-    1903,  // gl_MaxPatchVertices
-    1906,  // gl_MaxTessGenLevel
-    1909,  // gl_MaxTessEvaluationInputComponents
-    1912,  // gl_MaxTessEvaluationOutputComponents
-    1915,  // gl_MaxTessEvaluationTextureImageUnits
-    1918,  // gl_MaxTessEvaluationUniformComponents
-    1921,  // gl_MaxTessEvaluationImageUniforms
-    1924,  // gl_MaxTessEvaluationAtomicCounters
-    1927,  // gl_MaxTessEvaluationAtomicCounterBuffers
-    1930,  // gl_MaxSamples
-    1932,  // gl_MaxClipDistances
-    1935,  // gl_MaxCullDistances
-    1937,  // gl_MaxCombinedClipAndCullDistances
-    1939,  // gl_FragCoord
-    1941,  // gl_FrontFacing
-    1942,  // gl_PointCoord
-    1943,  // gl_FragColor
-    1944,  // gl_FragData
-    1945,  // gl_FragDepth
-    1946,  // gl_HelperInvocation
-    1947,  // gl_SecondaryFragColorEXT
-    1948,  // gl_SecondaryFragDataEXT
-    1949,  // gl_FragDepthEXT
-    1950,  // gl_LastFragData
-    1952,  // gl_LastFragColorARM
-    1953,  // gl_LastFragDepthARM
-    1954,  // gl_LastFragStencilARM
-    1955,  // gl_PrimitiveID
-    1967,  // gl_Layer
-    1974,  // gl_ShadingRateEXT
-    1975,  // gl_SampleID
-    1977,  // gl_SamplePosition
-    1979,  // gl_SampleMaskIn
-    1981,  // gl_SampleMask
-    1983,  // gl_Position
-    1990,  // gl_PointSize
-    1992,  // gl_InstanceID
-    1993,  // gl_InstanceIndex
-    1994,  // gl_VertexID
-    1995,  // gl_VertexIndex
-    1996,  // gl_DrawID
-    1997,  // gl_BaseVertex
-    1998,  // gl_BaseInstance
-    1999,  // gl_ClipDistance
-    2002,  // gl_PrimitiveShadingRateEXT
-    2004,  // gl_NumWorkGroups
-    2005,  // gl_WorkGroupSize
-    2006,  // gl_WorkGroupID
-    2007,  // gl_LocalInvocationID
-    2008,  // gl_GlobalInvocationID
-    2009,  // gl_LocalInvocationIndex
-    2010,  // gl_PrimitiveIDIn
-    2013,  // gl_InvocationID
-    2019,  // gl_PerVertex
-    2028,  // gl_in
-    2037,  // gl_PatchVerticesIn
-    2043,  // gl_TessLevelOuter
-    2049,  // gl_TessLevelInner
-    2055,  // gl_out
-    2058,  // gl_BoundingBox
-    2061,  // gl_BoundingBoxEXT
-    2064,  // gl_BoundingBoxOES
-    2067,  // gl_TessCoord
-    2068,  // gl_ViewID_OVR
-    2069,  // gl_CullDistance
-    2071,  // gl_RayFlagsNoneEXT
-    2072,  // gl_RayFlagsOpaqueEXT
-    2073,  // gl_RayFlagsNoOpaqueEXT
-    2074,  // gl_RayFlagsTerminateOnFirstHitEXT
-    2075,  // gl_RayFlagsSkipClosestHitShaderEXT
-    2076,  // gl_RayFlagsCullBackFacingTrianglesEXT
-    2077,  // gl_RayFlagsCullFrontFacingTrianglesEXT
-    2078,  // gl_RayFlagsCullOpaqueEXT
-    2079,  // gl_RayFlagsCullNoOpaqueEXT
-    2080,  // gl_RayFlagsSkipTrianglesEXT
-    2081,  // gl_RayFlagsSkipAABBEXT
-    2082,  // gl_RayQueryCommittedIntersectionNoneEXT
-    2083,  // gl_RayQueryCommittedIntersectionTriangleEXT
-    2084,  // gl_RayQueryCommittedIntersectionGeneratedEXT
-    2085,  // gl_RayQueryCandidateIntersectionTriangleEXT
-    2086,  // gl_RayQueryCandidateIntersectionAABBEXT
+    1785,  // hiZQueryNGE_00H10B10B00B00E
+    1786,  // hiZQueryNGE_00H20B20BF0B00E
+    1787,  // hiZQueryNGE_00H30BF0B00E
+    1788,  // textureLodNGE_00D10B00B
+    1789,  // textureLodNGE_00D20B00B
+    1790,  // textureGradNGE_00D10B10B10B
+    1791,  // textureGradNGE_00D20B20B20B
+    1792,  // rayQueryInitializeEXT_01N01M00D00D20B00B20B00B
+    1793,  // rayQueryProceedEXT_01N
+    1794,  // rayQueryConfirmIntersectionEXT_01N
+    1795,  // rayQueryTerminateEXT_01N
+    1796,  // rayQueryGenerateIntersectionEXT_01N00B
+    1797,  // rayQueryGetRayTMinEXT_01N
+    1798,  // rayQueryGetRayFlagsEXT_01N
+    1799,  // rayQueryGetWorldRayOriginEXT_01N
+    1800,  // rayQueryGetWorldRayDirectionEXT_01N
+    1801,  // rayQueryGetIntersectionTypeEXT_01N00E
+    1802,  // rayQueryGetIntersectionTEXT_01N00E
+    1803,  // rayQueryGetIntersectionInstanceCustomIndexEXT_01N00E
+    1804,  // rayQueryGetIntersectionInstanceIdEXT_01N00E
+    1805,  // rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT_01N00E
+    1806,  // rayQueryGetIntersectionGeometryIndexEXT_01N00E
+    1807,  // rayQueryGetIntersectionPrimitiveIndexEXT_01N00E
+    1808,  // rayQueryGetIntersectionBarycentricsEXT_01N00E
+    1809,  // rayQueryGetIntersectionFrontFaceEXT_01N00E
+    1810,  // rayQueryGetIntersectionObjectRayOriginEXT_01N00E
+    1811,  // rayQueryGetIntersectionObjectRayDirectionEXT_01N00E
+    1812,  // rayQueryGetIntersectionObjectToWorldEXT_01N00E
+    1813,  // rayQueryGetIntersectionWorldToObjectEXT_01N00E
+    1814,  // rayQueryGetIntersectionCandidateAABBOpaqueEXT_01N
+    1815,  // gl_DepthRangeParameters
+    1816,  // gl_DepthRange
+    1817,  // gl_NumSamples
+    1819,  // gl_MaxVertexAttribs
+    1820,  // gl_MaxVertexUniformVectors
+    1821,  // gl_MaxVertexTextureImageUnits
+    1822,  // gl_MaxCombinedTextureImageUnits
+    1823,  // gl_MaxTextureImageUnits
+    1824,  // gl_MaxFragmentUniformVectors
+    1825,  // gl_MaxVaryingVectors
+    1826,  // gl_MaxDrawBuffers
+    1827,  // gl_MaxDualSourceDrawBuffersEXT
+    1828,  // gl_MaxVertexOutputVectors
+    1829,  // gl_MaxFragmentInputVectors
+    1830,  // gl_MinProgramTexelOffset
+    1831,  // gl_MaxProgramTexelOffset
+    1832,  // gl_MaxImageUnits
+    1833,  // gl_MaxVertexImageUniforms
+    1834,  // gl_MaxFragmentImageUniforms
+    1835,  // gl_MaxComputeImageUniforms
+    1836,  // gl_MaxCombinedImageUniforms
+    1837,  // gl_MaxCombinedShaderOutputResources
+    1838,  // gl_MaxComputeWorkGroupCount
+    1839,  // gl_MaxComputeWorkGroupSize
+    1840,  // gl_MaxComputeUniformComponents
+    1841,  // gl_MaxComputeTextureImageUnits
+    1842,  // gl_MaxComputeAtomicCounters
+    1843,  // gl_MaxComputeAtomicCounterBuffers
+    1844,  // gl_MaxVertexAtomicCounters
+    1845,  // gl_MaxFragmentAtomicCounters
+    1846,  // gl_MaxCombinedAtomicCounters
+    1847,  // gl_MaxAtomicCounterBindings
+    1848,  // gl_MaxVertexAtomicCounterBuffers
+    1849,  // gl_MaxFragmentAtomicCounterBuffers
+    1850,  // gl_MaxCombinedAtomicCounterBuffers
+    1851,  // gl_MaxAtomicCounterBufferSize
+    1852,  // gl_ShadingRateFlag2VerticalPixelsEXT
+    1853,  // gl_ShadingRateFlag4VerticalPixelsEXT
+    1854,  // gl_ShadingRateFlag2HorizontalPixelsEXT
+    1855,  // gl_ShadingRateFlag4HorizontalPixelsEXT
+    1856,  // gl_MaxGeometryInputComponents
+    1859,  // gl_MaxGeometryOutputComponents
+    1862,  // gl_MaxGeometryImageUniforms
+    1865,  // gl_MaxGeometryTextureImageUnits
+    1868,  // gl_MaxGeometryOutputVertices
+    1871,  // gl_MaxGeometryTotalOutputComponents
+    1874,  // gl_MaxGeometryUniformComponents
+    1877,  // gl_MaxGeometryAtomicCounters
+    1880,  // gl_MaxGeometryAtomicCounterBuffers
+    1883,  // gl_MaxTessControlInputComponents
+    1886,  // gl_MaxTessControlOutputComponents
+    1889,  // gl_MaxTessControlTextureImageUnits
+    1892,  // gl_MaxTessControlUniformComponents
+    1895,  // gl_MaxTessControlTotalOutputComponents
+    1898,  // gl_MaxTessControlImageUniforms
+    1901,  // gl_MaxTessControlAtomicCounters
+    1904,  // gl_MaxTessControlAtomicCounterBuffers
+    1907,  // gl_MaxTessPatchComponents
+    1910,  // gl_MaxPatchVertices
+    1913,  // gl_MaxTessGenLevel
+    1916,  // gl_MaxTessEvaluationInputComponents
+    1919,  // gl_MaxTessEvaluationOutputComponents
+    1922,  // gl_MaxTessEvaluationTextureImageUnits
+    1925,  // gl_MaxTessEvaluationUniformComponents
+    1928,  // gl_MaxTessEvaluationImageUniforms
+    1931,  // gl_MaxTessEvaluationAtomicCounters
+    1934,  // gl_MaxTessEvaluationAtomicCounterBuffers
+    1937,  // gl_MaxSamples
+    1939,  // gl_MaxClipDistances
+    1942,  // gl_MaxCullDistances
+    1944,  // gl_MaxCombinedClipAndCullDistances
+    1946,  // gl_FragCoord
+    1948,  // gl_FrontFacing
+    1949,  // gl_PointCoord
+    1950,  // gl_FragColor
+    1951,  // gl_FragData
+    1952,  // gl_FragDepth
+    1953,  // gl_HelperInvocation
+    1954,  // gl_SecondaryFragColorEXT
+    1955,  // gl_SecondaryFragDataEXT
+    1956,  // gl_FragDepthEXT
+    1957,  // gl_LastFragData
+    1959,  // gl_LastFragColorARM
+    1960,  // gl_LastFragDepthARM
+    1961,  // gl_LastFragStencilARM
+    1962,  // gl_PrimitiveID
+    1974,  // gl_Layer
+    1981,  // gl_ShadingRateEXT
+    1982,  // gl_SampleID
+    1984,  // gl_SamplePosition
+    1986,  // gl_SampleMaskIn
+    1988,  // gl_SampleMask
+    1990,  // gl_Position
+    1997,  // gl_PointSize
+    1999,  // gl_InstanceID
+    2000,  // gl_InstanceIndex
+    2001,  // gl_VertexID
+    2002,  // gl_VertexIndex
+    2003,  // gl_DrawID
+    2004,  // gl_BaseVertex
+    2005,  // gl_BaseInstance
+    2006,  // gl_ClipDistance
+    2009,  // gl_PrimitiveShadingRateEXT
+    2011,  // gl_NumWorkGroups
+    2012,  // gl_WorkGroupSize
+    2013,  // gl_WorkGroupID
+    2014,  // gl_LocalInvocationID
+    2015,  // gl_GlobalInvocationID
+    2016,  // gl_LocalInvocationIndex
+    2017,  // gl_PrimitiveIDIn
+    2020,  // gl_InvocationID
+    2026,  // gl_PerVertex
+    2035,  // gl_in
+    2044,  // gl_PatchVerticesIn
+    2050,  // gl_TessLevelOuter
+    2056,  // gl_TessLevelInner
+    2062,  // gl_out
+    2065,  // gl_BoundingBox
+    2068,  // gl_BoundingBoxEXT
+    2071,  // gl_BoundingBoxOES
+    2074,  // gl_TessCoord
+    2075,  // gl_ViewID_OVR
+    2076,  // gl_CullDistance
+    2078,  // gl_RayFlagsNoneEXT
+    2079,  // gl_RayFlagsOpaqueEXT
+    2080,  // gl_RayFlagsNoOpaqueEXT
+    2081,  // gl_RayFlagsTerminateOnFirstHitEXT
+    2082,  // gl_RayFlagsSkipClosestHitShaderEXT
+    2083,  // gl_RayFlagsCullBackFacingTrianglesEXT
+    2084,  // gl_RayFlagsCullFrontFacingTrianglesEXT
+    2085,  // gl_RayFlagsCullOpaqueEXT
+    2086,  // gl_RayFlagsCullNoOpaqueEXT
+    2087,  // gl_RayFlagsSkipTrianglesEXT
+    2088,  // gl_RayFlagsSkipAABBEXT
+    2089,  // gl_RayQueryCommittedIntersectionNoneEXT
+    2090,  // gl_RayQueryCommittedIntersectionTriangleEXT
+    2091,  // gl_RayQueryCommittedIntersectionGeneratedEXT
+    2092,  // gl_RayQueryCandidateIntersectionTriangleEXT
+    2093,  // gl_RayQueryCandidateIntersectionAABBEXT
 }};
 
 using Ext = TExtension;
 
 // Flat array of all unmangled name identifiers.
-constexpr std::array<UnmangledEntry, 202> unmangled = {
+constexpr std::array<UnmangledEntry, 205> unmangled = {
     {{"radians", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
      {"degrees", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
      {"sin", std::array<TExtension, 1>{{Ext::UNDEFINED}}, 0, Shader::ALL},
@@ -23379,6 +23485,9 @@ constexpr std::array<UnmangledEntry, 202> unmangled = {
       kESSLInternalBackendBuiltIns, Shader::ALL},
      {"saturate", std::array<TExtension, 1>{{Ext::UNDEFINED}}, kESSLInternalBackendBuiltIns,
       Shader::ALL},
+     {"hiZQueryNGE", std::array<TExtension, 1>{{Ext::NGE_hierarchical_depth}}, 310, Shader::ALL},
+     {"textureLodNGE", std::array<TExtension, 1>{{Ext::NGE_bindless_texture}}, 310, Shader::ALL},
+     {"textureGradNGE", std::array<TExtension, 1>{{Ext::NGE_bindless_texture}}, 310, Shader::ALL},
      {"rayQueryInitializeEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
      {"rayQueryProceedEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300, Shader::ALL},
      {"rayQueryConfirmIntersectionEXT", std::array<TExtension, 1>{{Ext::NGE_ray_query}}, 300,
@@ -24905,7 +25014,7 @@ namespace
 {
 uint16_t GetNextRuleIndex(uint32_t nameHash)
 {
-    if (nameHash == 1463 - 1)
+    if (nameHash == 1470 - 1)
     {
         return ArraySize(BuiltInArray::kRules);
     }
@@ -24921,7 +25030,7 @@ const TSymbol *TSymbolTable::findBuiltIn(const ImmutableString &name, int shader
     }
 
     uint32_t nameHash = name.mangledNameHash();
-    if (nameHash >= 1463)
+    if (nameHash >= 1470)
     {
         return nullptr;
     }
@@ -24949,7 +25058,7 @@ bool TSymbolTable::isUnmangledBuiltInName(const ImmutableString &name,
     }
 
     uint32_t nameHash = name.unmangledNameHash();
-    if (nameHash >= 202)
+    if (nameHash >= 205)
     {
         return false;
     }

@@ -279,6 +279,7 @@ libangle_headers = [
   "src/libANGLE/Compiler.h",
   "src/libANGLE/Config.h",
   "src/libANGLE/Constants.h",
+  "src/libANGLE/MeshShaderState.h",
   "src/libANGLE/Context.h",
   "src/libANGLE/Context.inl.h",
   "src/libANGLE/Context_gles_1_0_autogen.h",
@@ -653,6 +654,12 @@ if (angle_enable_cl) {
 }
 
 libglesv2_entry_point_sources = [
+  "src/libGLESv2/mesh/MeshShader.cpp",
+  "src/libGLESv2/mesh/MeshShader.h",
+  "src/libGLESv2/mesh/MeshShaderTranslator.cpp",
+  "src/libGLESv2/mesh/MeshShaderTranslator.h",
+  "src/libGLESv2/effects/ImageEffects.cpp",
+  "src/libGLESv2/effects/ImageEffects.h",
   "src/libGLESv2/composer/Composer.cpp",
   "src/libGLESv2/composer/Composer.h",
   "src/libGLESv2/composer/SGSR1.h",

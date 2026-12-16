@@ -548,6 +548,8 @@ const char *GetEntryPointName(EntryPoint ep)
             return "glBindSampler";
         case EntryPoint::GLBindTexture:
             return "glBindTexture";
+        case EntryPoint::GLBindTextureSlotNGE:
+            return "glBindTextureSlotNGE";
         case EntryPoint::GLBindTransformFeedback:
             return "glBindTransformFeedback";
         case EntryPoint::GLBindUniformLocationCHROMIUM:

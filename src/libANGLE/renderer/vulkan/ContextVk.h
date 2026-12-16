@@ -103,6 +103,11 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     angle::Result finish(const gl::Context *context) override;
 
     // Drawing methods.
+    bool canUseNativeMesh(const gl::NativeMeshSource &) const override;
+    bool prepareNativeMesh(const gl::Context *, const gl::NativeMeshSource &,
+                           const gl::MeshProgramNGE &) override;
+    bool acceptsMeshGrid(const gl::MeshProgramNGE &, gl::NativeMeshGrid) const override;
+
     angle::Result drawArrays(const gl::Context *context,
                              gl::PrimitiveMode mode,
                              GLint first,
@@ -1581,6 +1586,7 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
 
     // Dirty bits.
     DirtyBits mGraphicsDirtyBits;
+    bool mPreviousDrawWasMesh = false;
     DirtyBits mComputeDirtyBits;
     DirtyBits mNonIndexedDirtyBitsMask;
     DirtyBits mIndexedDirtyBitsMask;
@@ -1637,6 +1643,15 @@ class ContextVk : public ContextImpl, public vk::Context, public MultisampleText
     bool mIsAnyHostVisibleBufferWritten;
 
     // This info is used in the descriptor update step.
+    // One immutable descriptor snapshot per table revision, shared by all programs.
+    struct TextureTable : vk::Resource
+    {
+        vk::DescriptorPool pool;
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        uint64_t revision = 0;
+        std::vector<TextureVk *> textures;
+    } mTextureTable;
+    angle::Result prepareTextureTable(const gl::Context *context);
     gl::ActiveTextureArray<TextureVk *> mActiveTextures;
 
     gl::ActiveTextureArray<TextureVk *> mActiveImages;

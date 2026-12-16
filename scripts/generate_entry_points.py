@@ -4562,6 +4562,19 @@ def main():
     write_export_files("\n".join([item for item in libcl_ep_defs]), LIBCL_EXPORT_INCLUDES,
                        "cl.xml", "libOpenCL", "CL")
 
+    libgles_ep_exports.append("\n    ; GL_NGE_mesh_shader")
+    libgles_ep_exports += get_exports([
+        'glCreateMeshProgramNGE', 'glDeleteMeshProgramNGE', 'glGetMeshProgramStageNGE',
+        'glGetMeshProgramivNGE', 'glDrawMeshTasksNGE', 'glDrawMeshTasksIndirectNGE'
+    ])
+    # These compound entry points live in libGLESv2/effects/ImageEffects.cpp.
+    libgles_ep_exports.append("\n    ; GL_NGE_hierarchical_depth")
+    libgles_ep_exports += get_exports(['glGenerateHiZNGE'])
+    libgles_ep_exports += get_exports(['glGenerateAdaptiveShadingRateNGE',
+                                        'glGenerateAdaptiveShadingRateGuidedNGE'])
+    libgles_ep_exports.append("\n    ; GL_NGE_denoiser")
+    libgles_ep_exports += get_exports(
+        ['glCreateDenoiserNGE', 'glDeleteDenoiserNGE', 'glDenoiseReflectionsNGE'])
     libgles_ep_exports += get_egl_exports()
 
     everything = "Khronos and ANGLE XML files"

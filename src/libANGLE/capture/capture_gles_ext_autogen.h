@@ -2117,6 +2117,13 @@ angle::CallCapture CaptureGetFramebufferParameterivMESA(const State &glState,
                                                         FramebufferParameter pnamePacked,
                                                         GLint *params);
 
+// GL_NGE_bindless_texture
+angle::CallCapture CaptureBindTextureSlotNGE(const State &glState,
+                                             bool isCallValid,
+                                             GLenum target,
+                                             GLuint slot,
+                                             TextureID texturePacked);
+
 // GL_NGE_ray_query
 angle::CallCapture CaptureGenAccelerationStructures(const State &glState,
                                                     bool isCallValid,

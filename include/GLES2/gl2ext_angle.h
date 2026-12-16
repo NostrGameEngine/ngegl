@@ -615,6 +615,81 @@ GL_APICALL void GL_APIENTRY glGetFramebufferPixelLocalStorageParameteruivANGLE (
 #endif /* GL_ANGLE_shader_pixel_local_storage */
 
 
+#ifndef GL_NGE_adaptive_shading_rate
+#define GL_NGE_adaptive_shading_rate 1
+#define GL_SHADING_RATE_MOTION_ZW_BIT_NGE 0x00000001
+#define GL_SHADING_RATE_MOTION_PACKED_BIT_NGE 0x00000002
+typedef void (GL_APIENTRYP PFNGLGENERATEADAPTIVESHADINGRATENGEPROC)(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight);
+typedef void (GL_APIENTRYP PFNGLGENERATEADAPTIVESHADINGRATEGUIDEDNGEPROC)(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight, GLuint depth, GLuint normals, GLuint materials, GLbitfield flags);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight);
+GL_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateGuidedNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight, GLuint depth, GLuint normals, GLuint materials, GLbitfield flags);
+#endif
+#endif
+
+#ifndef GL_NGE_mesh_shader
+#define GL_NGE_mesh_shader 1
+#define GL_MESH_SHADER_NGE 0x9559
+#define GL_TASK_SHADER_NGE 0x955A
+#define GL_MESH_BATCH_SIZE_NGE 0x6010
+#define GL_MESH_FIRST_RESERVED_BINDING_NGE 0x6011
+#define GL_MESH_SCRATCH_BYTES_NGE 0x6012
+#define GL_MESH_SCRATCH_ALLOCATIONS_NGE 0x6013
+#define GL_MESH_BACKEND_NGE 0x6014
+#define GL_MESH_LAST_DRAW_BACKEND_NGE 0x6015
+#define GL_MESH_BACKEND_NATIVE_NGE 0x6016
+#define GL_MESH_BACKEND_COMPUTE_NGE 0x6017
+typedef GLuint (GL_APIENTRYP PFNGLCREATEMESHPROGRAMNGEPROC)(const GLchar *taskSource, const GLchar *meshSource, const GLchar *fragmentSource, GLuint maxMeshGroupsPerTask, GLsizei logSize, GLchar *log);
+typedef void (GL_APIENTRYP PFNGLDELETEMESHPROGRAMNGEPROC)(GLuint pipeline);
+typedef GLuint (GL_APIENTRYP PFNGLGETMESHPROGRAMSTAGENGEPROC)(GLuint pipeline, GLenum stage);
+typedef void (GL_APIENTRYP PFNGLGETMESHPROGRAMIVNGEPROC)(GLuint pipeline, GLenum pname, GLint *value);
+typedef void (GL_APIENTRYP PFNGLDRAWMESHTASKSNGEPROC)(GLuint pipeline, GLuint x, GLuint y, GLuint z);
+typedef void (GL_APIENTRYP PFNGLDRAWMESHTASKSINDIRECTNGEPROC)(GLuint pipeline, GLintptr offset, GLuint maxGroups);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL GLuint GL_APIENTRY glCreateMeshProgramNGE(const GLchar *taskSource, const GLchar *meshSource, const GLchar *fragmentSource, GLuint maxMeshGroupsPerTask, GLsizei logSize, GLchar *log);
+GL_APICALL void GL_APIENTRY glDeleteMeshProgramNGE(GLuint pipeline);
+GL_APICALL GLuint GL_APIENTRY glGetMeshProgramStageNGE(GLuint pipeline, GLenum stage);
+GL_APICALL void GL_APIENTRY glGetMeshProgramivNGE(GLuint pipeline, GLenum pname, GLint *value);
+GL_APICALL void GL_APIENTRY glDrawMeshTasksNGE(GLuint pipeline, GLuint x, GLuint y, GLuint z);
+GL_APICALL void GL_APIENTRY glDrawMeshTasksIndirectNGE(GLuint pipeline, GLintptr offset, GLuint maxGroups);
+#endif
+#endif
+
+#ifndef GL_NGE_hierarchical_depth
+#define GL_NGE_hierarchical_depth 1
+typedef void (GL_APIENTRYP PFNGLGENERATEHIZNGEPROC)(GLuint source, GLuint destination, GLenum reduction);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL void GL_APIENTRY glGenerateHiZNGE(GLuint source, GLuint destination, GLenum reduction);
+#endif
+#endif
+
+#ifndef GL_NGE_denoiser
+#define GL_NGE_denoiser 1
+typedef struct GLReflectionInputsNGE {
+    GLuint radiance, depthHierarchy, normalRoughness, motion, hitDistance, outputTexture;
+    GLuint reset;
+    GLfloat inverseProjection[16], inverseView[16], previousViewProjection[16];
+} GLReflectionInputsNGE;
+typedef GLuint (GL_APIENTRYP PFNGLCREATEDENOISERNGEPROC)(void);
+typedef void (GL_APIENTRYP PFNGLDELETEDENOISERNGEPROC)(GLuint handle);
+typedef GLboolean (GL_APIENTRYP PFNGLDENOISEREFLECTIONSNGEPROC)(GLuint handle, const GLReflectionInputsNGE *inputs);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL GLuint GL_APIENTRY glCreateDenoiserNGE(void);
+GL_APICALL void GL_APIENTRY glDeleteDenoiserNGE(GLuint handle);
+GL_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionInputsNGE *inputs);
+#endif
+#endif
+
+#ifndef GL_NGE_bindless_texture
+#define GL_NGE_bindless_texture 1
+#define GL_MAX_TEXTURE_2D_SLOTS_NGE 0x6002
+#define GL_MAX_TEXTURE_CUBE_SLOTS_NGE 0x6003
+typedef void (GL_APIENTRYP PFNGLBINDTEXTURESLOTNGEPROC)(GLenum target, GLuint slot, GLuint texture);
+#ifdef GL_GLEXT_PROTOTYPES
+GL_APICALL void GL_APIENTRY glBindTextureSlotNGE(GLenum target, GLuint slot, GLuint texture);
+#endif
+#endif /* GL_NGE_bindless_texture */
+
 #ifndef GL_NGE_ray_query
 #define GL_NGE_ray_query 1
 #define GL_MAX_ACCELERATION_STRUCTURE_BINDINGS 0x6000

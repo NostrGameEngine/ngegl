@@ -327,7 +327,10 @@ angle::Result ProgramMtl::linkJobImpl(mtl::Context *context,
     linkResources(resources);
 
     ANGLE_TRY(executableMtl->initDefaultUniformBlocks(context, mState.getAttachedShaders()));
-    executableMtl->linkUpdateHasFlatAttributes(mState.getAttachedShader(gl::ShaderType::Vertex));
+    const auto &vertex = mAttachedShaders[gl::ShaderType::Vertex];
+    executableMtl->linkUpdateHasFlatAttributes(
+        mState.getAttachedShader(gl::ShaderType::Vertex),
+        vertex ? &vertex->translatorMetalReflection.flatInputCopies : nullptr);
 
     gl::ShaderMap<std::string> shaderSources;
     mtl::MSLGetShaderSource(mState, resources, &shaderSources);

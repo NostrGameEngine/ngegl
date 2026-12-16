@@ -2277,42 +2277,8 @@ angle::Result TextureMtl::syncState(const gl::Context *context,
     return angle::Result::Continue;
 }
 
-angle::Result TextureMtl::bindToShader(const gl::Context *context,
-                                       mtl::RenderCommandEncoder *cmdEncoder,
-                                       gl::ShaderType shaderType,
-                                       gl::Sampler *sampler,
-                                       int textureSlotIndex,
-                                       int samplerSlotIndex)
+void TextureMtl::prepareSamplingView(const gl::Context *context)
 {
-    return bindToShaderImpl(context, cmdEncoder, shaderType, sampler, textureSlotIndex,
-                            samplerSlotIndex);
-}
-
-angle::Result TextureMtl::bindToComputeShader(const gl::Context *context,
-                                              mtl::ComputeCommandEncoder *encoder,
-                                              gl::Sampler *sampler,
-                                              int textureSlotIndex,
-                                              int samplerSlotIndex)
-{
-    return bindToShaderImpl(context, encoder, gl::ShaderType::Compute, sampler, textureSlotIndex,
-                            samplerSlotIndex);
-}
-
-template <typename Encoder>
-angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
-                                           Encoder *cmdEncoder,
-                                           gl::ShaderType shaderType,
-                                           gl::Sampler *sampler,
-                                           int textureSlotIndex,
-                                           int samplerSlotIndex)
-{
-    ASSERT(mNativeTextureStorage);
-    ASSERT(mViewFromBaseToMaxLevel);
-
-    float minLodClamp;
-    float maxLodClamp;
-    id<MTLSamplerState> samplerState;
-
     if (!mSwizzleStencilSamplingView)
     {
         ContextMtl *contextMtl             = mtl::GetImpl(context);
@@ -2373,6 +2339,67 @@ angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
                                               : mViewFromBaseToMaxLevel->getNativeTexture();
         }
     }
+}
+
+angle::Result TextureMtl::getTableEntry(const gl::Context *context, mtl::TextureRef *texture,
+                                         id<MTLSamplerState> *sampler)
+{
+    ANGLE_TRY(ensureNativeStorageCreated(context, true, ImageMipLevels::EnabledLevels));
+    ANGLE_TRY(ensureSamplerStateCreated(context));
+    prepareSamplingView(context);
+    *texture = mSwizzleStencilSamplingView;
+    // Only table samplers count against maxArgumentBufferSamplerCount.
+    mtl::SamplerDesc desc(mState.getSamplerState());
+    desc.enableArgumentBuffer();
+    if (mState.getType() == gl::TextureType::CubeMap)
+    {
+        desc.setRAddressMode(MTLSamplerAddressModeClampToEdge);
+        desc.setSAddressMode(MTLSamplerAddressModeClampToEdge);
+        desc.setTAddressMode(MTLSamplerAddressModeClampToEdge);
+    }
+    auto *contextMtl = mtl::GetImpl(context);
+    *sampler = contextMtl->getDisplay()->getStateCache().getSamplerState(
+        contextMtl->getMetalDevice(), desc);
+    return angle::Result::Continue;
+}
+
+angle::Result TextureMtl::bindToShader(const gl::Context *context,
+                                       mtl::RenderCommandEncoder *cmdEncoder,
+                                       gl::ShaderType shaderType,
+                                       gl::Sampler *sampler,
+                                       int textureSlotIndex,
+                                       int samplerSlotIndex)
+{
+    return bindToShaderImpl(context, cmdEncoder, shaderType, sampler, textureSlotIndex,
+                            samplerSlotIndex);
+}
+
+angle::Result TextureMtl::bindToComputeShader(const gl::Context *context,
+                                              mtl::ComputeCommandEncoder *encoder,
+                                              gl::Sampler *sampler,
+                                              int textureSlotIndex,
+                                              int samplerSlotIndex)
+{
+    return bindToShaderImpl(context, encoder, gl::ShaderType::Compute, sampler, textureSlotIndex,
+                            samplerSlotIndex);
+}
+
+template <typename Encoder>
+angle::Result TextureMtl::bindToShaderImpl(const gl::Context *context,
+                                           Encoder *cmdEncoder,
+                                           gl::ShaderType shaderType,
+                                           gl::Sampler *sampler,
+                                           int textureSlotIndex,
+                                           int samplerSlotIndex)
+{
+    ASSERT(mNativeTextureStorage);
+    ASSERT(mViewFromBaseToMaxLevel);
+
+    float minLodClamp;
+    float maxLodClamp;
+    id<MTLSamplerState> samplerState;
+
+    prepareSamplingView(context);
 
     if (!sampler)
     {

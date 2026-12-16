@@ -149,6 +149,14 @@ void InitExtensionBehavior(const ShBuiltInResources &resources, TExtensionBehavi
     {
         extBehavior[TExtension::ANGLE_texture_multisample] = EBhUndefined;
     }
+    if (resources.NGE_hierarchical_depth)
+    {
+        extBehavior[TExtension::NGE_hierarchical_depth] = EBhUndefined;
+    }
+    if (resources.NGE_bindless_texture)
+    {
+        extBehavior[TExtension::NGE_bindless_texture] = EBhUndefined;
+    }
     if (resources.NGE_ray_query)
     {
         extBehavior[TExtension::NGE_ray_query] = EBhUndefined;

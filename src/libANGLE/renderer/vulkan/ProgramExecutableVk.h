@@ -43,6 +43,8 @@ class ShaderInfo final : angle::NonCopyable
 
     ANGLE_INLINE bool valid() const { return mIsInitialized; }
 
+    std::vector<uint32_t> nativeMesh, nativeTask;
+    uint64_t primitiveLocations = 0;
     const gl::ShaderMap<angle::spirv::Blob> &getSpirvBlobs() const { return mSpirvBlobs; }
 
     // Save and load implementation for GLES Program Binary support.
@@ -95,6 +97,7 @@ class ProgramInfo final : angle::NonCopyable
 
   private:
     vk::ShaderProgramHelper mProgramHelper;
+    vk::ShaderModulePtr mTask;
     vk::ShaderModuleMap mShaders;
 };
 
@@ -204,6 +207,8 @@ class ProgramExecutableVk : public ProgramExecutableImpl
                                              vk::PipelineHelper **pipelineOut);
 
     const vk::PipelineLayout &getPipelineLayout() const { return *mPipelineLayout; }
+    bool isNativeMesh() const { return !mOriginalShaderInfo.nativeMesh.empty(); }
+    angle::Result installMesh(ContextVk *context, std::vector<uint32_t> mesh, std::vector<uint32_t> task, uint64_t primitiveLocations);
     void resetLayout(ContextVk *contextVk);
     angle::Result createPipelineLayout(vk::ErrorContext *context,
                                        PipelineLayoutCache *pipelineLayoutCache,
@@ -263,6 +268,7 @@ class ProgramExecutableVk : public ProgramExecutableImpl
         return mDefaultUniformBlocks[shaderType];
     }
 
+    bool hasTextureTable() const { return mHasTextureTable; }
     bool hasAccelerationStructures() const { return !mAccelerationStructureUniformIndices.empty(); }
     uint64_t getSoftwareRayQueryFragmentResources() const
     {
@@ -565,6 +571,7 @@ class ProgramExecutableVk : public ProgramExecutableImpl
     // deleted while this program is in use.
     uint32_t mImmutableSamplersMaxDescriptorCount;
     ImmutableSamplerIndexMap mImmutableSamplerIndexMap;
+    bool mHasTextureTable = false;
     vk::PipelineLayoutPtr mPipelineLayout;
     vk::DescriptorSetLayoutPointerArray mDescriptorSetLayouts;
 

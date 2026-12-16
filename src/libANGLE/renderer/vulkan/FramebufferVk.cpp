@@ -23,6 +23,7 @@
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
 #include "libANGLE/renderer/vulkan/RenderTargetVk.h"
 #include "libANGLE/renderer/vulkan/SurfaceVk.h"
+#include "libANGLE/renderer/vulkan/TextureVk.h"
 #include "libANGLE/renderer/vulkan/vk_format_utils.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 #include "libANGLE/renderer/vulkan/vk_resource.h"
@@ -2714,9 +2715,6 @@ angle::Result FramebufferVk::syncState(const gl::Context *context,
                 shouldUpdateLayerCount = true;
                 break;
             case gl::Framebuffer::DIRTY_BIT_FOVEATION:
-                // This dirty bit is set iff the framebuffer itself is foveated
-                ASSERT(mState.isFoveationEnabled());
-
                 newFoveationState      = &mState.getFoveationState();
                 foveatedAttachmentSize = mState.getExtents();
                 break;
@@ -2792,7 +2790,19 @@ angle::Result FramebufferVk::syncState(const gl::Context *context,
         updateLayerCount();
     }
 
-    if (newFoveationState && mFoveationState != *newFoveationState)
+    const auto &rateAttachment = mState.getShadingRateAttachment();
+    if (rateAttachment.isAttached())
+    {
+        const auto size = rateAttachment.getSize();
+        ANGLE_TRY(ensureFragmentShadingRateImageAndViewInitialized(contextVk, size.width,
+                                                                   size.height));
+        mFoveationState = {};
+        mCurrentFramebufferDesc.updateFragmentShadingRate(
+            mFragmentShadingRateImageView.getSubresourceSerial(
+                gl::OwnerLevel(0), 1, gl::OwnerLayer(0), vk::LayerMode::All));
+    }
+    else if (newFoveationState && (mFoveationState != *newFoveationState ||
+                                    dirtyBits.test(gl::Framebuffer::DIRTY_BIT_FOVEATION)))
     {
         ANGLE_TRY(updateFoveationState(contextVk, *newFoveationState, foveatedAttachmentSize));
     }
@@ -3786,6 +3796,33 @@ angle::Result FramebufferVk::startNewRenderPass(ContextVk *contextVk,
                                                 bool *renderPassDescChangedOut)
 {
     ANGLE_TRY(contextVk->flushCommandsAndEndRenderPass(RenderPassClosureReason::NewRenderPass));
+
+    // Immutable R8UI textures need not have been created with the Vulkan rate
+    // usage bit. Copy the selected subresource on the GPU before this render pass,
+    // including writes made while the same attachment was still bound.
+    const auto &rateAttachment = mState.getShadingRateAttachment();
+    if (rateAttachment.isAttached())
+    {
+        auto *texture = vk::GetImpl(rateAttachment.getTexture());
+        ANGLE_TRY(texture->ensureImageAndReadViewsInitialized(contextVk, ImageMipLevels::EnabledLevels));
+        auto &src = texture->getImage();
+        vk::CommandResources resources;
+        resources.onImageTransferRead(VK_IMAGE_ASPECT_COLOR_BIT, &src);
+        resources.onImageTransferWrite(gl::OwnerLevel(0), 1, gl::OwnerLayer(0), 1,
+                                       VK_IMAGE_ASPECT_COLOR_BIT, &mFragmentShadingRateImage);
+        vk::OutsideRenderPassCommandBuffer *copy;
+        ANGLE_TRY(contextVk->getOutsideRenderPassCommandBuffer(resources, &copy));
+        const auto &state = rateAttachment.getTexture()->getState();
+        const auto level = state.toOwnerLevel(gl::LevelIndex(rateAttachment.mipLevel()));
+        const auto layer = state.toOwnerLayer(gl::LayerIndex(rateAttachment.layer()));
+        const VkImageSubresourceLayers from = {VK_IMAGE_ASPECT_COLOR_BIT, src.toVkLevel(level).get(),
+                                                layer.get(), 1};
+        const VkImageSubresourceLayers to = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        const gl::Extents size = rateAttachment.getSize();
+        vk::ImageHelper::Copy(contextVk->getRenderer(), &src, &mFragmentShadingRateImage,
+                              gl::kOffsetZero, gl::kOffsetZero, gl::Extents(size.width, size.height, 1),
+                              from, to, copy);
+    }
 
     // Initialize RenderPass info.
     vk::AttachmentOpsArray renderPassAttachmentOps;

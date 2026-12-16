@@ -359,6 +359,12 @@ def format_md_gpu_info(gpu_data):
 
 
 def format_md_link(ext_info, link_template):
+    if ext_info['full_name'] in ('GL_NGE_adaptive_shading_rate', 'GL_NGE_denoiser', 'GL_NGE_hierarchical_depth'):
+        return '[%s](GL_NGE_image_effects.md)' % ext_info['full_name']
+    if ext_info['full_name'] == 'GL_NGE_mesh_shader':
+        return '[GL_NGE_mesh_shader](GL_NGE_mesh_shader.md)'
+    if ext_info['full_name'] == 'GL_NGE_bindless_texture':
+        return '[GL_NGE_bindless_texture](GL_NGE_bindless_texture.md)'
     return link_template.format(**ext_info)
 
 
@@ -403,6 +409,8 @@ def main():
 
     angle_ext_infos = (
         break_down_exts(registry_xml.angle_requestable_extensions, expr, REQUESTABLE) +
+        # These compound entry points are implemented outside the generated GL dispatcher.
+        break_down_exts(['GL_NGE_adaptive_shading_rate', 'GL_NGE_denoiser', 'GL_NGE_hierarchical_depth', 'GL_NGE_mesh_shader'], expr, REQUESTABLE) +
         break_down_exts(registry_xml.angle_es_only_extensions, expr, ESONLY))
 
     angle_ext_infos = sort_by_ext_name(angle_ext_infos)

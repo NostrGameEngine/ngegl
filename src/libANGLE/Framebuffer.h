@@ -137,6 +137,8 @@ class FramebufferState final : angle::NonCopyable
 
     bool isFoveationEnabled() const { return mFoveationState.isFoveated(); }
 
+    const FramebufferAttachment &getShadingRateAttachment() const { return mShadingRateAttachment; }
+
     const FoveationState &getFoveationState() const { return mFoveationState; }
 
   private:
@@ -191,6 +193,7 @@ class FramebufferState final : angle::NonCopyable
 
     // GL_QCOM_framebuffer_foveated
     FoveationState mFoveationState;
+    FramebufferAttachment mShadingRateAttachment;
 };
 
 class Framebuffer final : public angle::ObserverInterface,
@@ -244,6 +247,7 @@ class Framebuffer final : public angle::ObserverInterface,
                                            GLint baseViewIndex);
     void resetAttachment(const Context *context, GLenum binding);
 
+    void setShadingRateAttachment(const Context *context, Texture *texture, GLint baseLayer);
     bool detachTexture(Context *context, TextureID texture);
     bool detachRenderbuffer(Context *context, RenderbufferID renderbuffer);
 

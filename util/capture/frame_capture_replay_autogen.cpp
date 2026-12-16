@@ -129,6 +129,10 @@ void ReplayTraceFunctionCall(const CallCapture &call, const TraceFunctionMap &cu
         case angle::EntryPoint::GLBindTexture:
             glBindTexture(captures[0].value.GLenumVal, gTextureMap[captures[1].value.GLuintVal]);
             break;
+        case angle::EntryPoint::GLBindTextureSlotNGE:
+            glBindTextureSlotNGE(captures[0].value.GLenumVal, captures[1].value.GLuintVal,
+                                 gTextureMap[captures[2].value.GLuintVal]);
+            break;
         case angle::EntryPoint::GLBindTransformFeedback:
             glBindTransformFeedback(captures[0].value.GLenumVal,
                                     gTransformFeedbackMap[captures[1].value.GLuintVal]);

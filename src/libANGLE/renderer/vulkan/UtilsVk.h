@@ -36,6 +36,7 @@
 
 namespace rx
 {
+class TextureVk;
 class UtilsVk : angle::NonCopyable
 {
   public:
@@ -409,6 +410,11 @@ class UtilsVk : angle::NonCopyable
                             const UnresolveParameters &params);
 
     // Fragment shading rate utility
+    angle::Result generateAdaptiveShadingRate(ContextVk *contextVk,
+                                              const std::array<TextureVk *, 5> &inputs,
+                                              TextureVk *output,
+                                              uint32_t tileSize,
+                                              uint32_t flags);
     angle::Result generateFragmentShadingRate(
         ContextVk *contextVk,
         vk::ImageHelper *shadingRateAttachmentImageHelper,
@@ -651,6 +657,7 @@ class UtilsVk : angle::NonCopyable
         GenerateMipmap,
         TransCodeEtcToBc,
         CopyImageToBuffer,
+        AdaptiveShadingRate,
         GenerateFragmentShadingRate,
 
         InvalidEnum,
@@ -845,6 +852,7 @@ class UtilsVk : angle::NonCopyable
     std::unordered_map<uint32_t, vk::ShaderModulePtr> mUnresolveFragShaders;
     std::unordered_map<uint32_t, GraphicsShaderProgramAndPipelines> mUnresolve;
 
+    ComputeShaderProgramAndPipelines mAdaptiveShadingRate;
     ComputeShaderProgramAndPipelines mGenerateFragmentShadingRateAttachment;
 
     vk::Sampler mPointSampler;

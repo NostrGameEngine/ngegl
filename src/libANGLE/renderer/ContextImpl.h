@@ -10,6 +10,8 @@
 #ifndef LIBANGLE_RENDERER_CONTEXTIMPL_H_
 #define LIBANGLE_RENDERER_CONTEXTIMPL_H_
 
+#include "libANGLE/MeshShaderState.h"
+
 #include <vector>
 
 #include "common/angleutils.h"
@@ -38,6 +40,15 @@ class ContextImpl : public GLImplFactory
   public:
     ContextImpl(const gl::State &state, gl::ErrorSet *errorSet);
     ~ContextImpl() override;
+
+    virtual bool canUseNativeMesh(const gl::NativeMeshSource &) const { return false; }
+    virtual bool prepareNativeMesh(const gl::Context *, const gl::NativeMeshSource &,
+                                   const gl::MeshProgramNGE &) { return false; }
+    virtual bool acceptsMeshGrid(const gl::MeshProgramNGE &, gl::NativeMeshGrid) const
+    {
+        return false;
+    }
+    const gl::NativeMeshGrid *nativeMeshGrid = nullptr;
 
     virtual void onDestroy(const gl::Context *context) {}
 

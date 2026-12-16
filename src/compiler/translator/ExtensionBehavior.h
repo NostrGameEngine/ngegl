@@ -57,6 +57,8 @@ enum class TExtension : uint8_t
     EXT_texture_shadow_lod,
     INTEL_fragment_shader_ordering,
     KHR_blend_equation_advanced,
+    NGE_bindless_texture,
+    NGE_hierarchical_depth,
     NGE_ray_query,
     NV_EGL_stream_consumer_external,
     NV_fragment_shader_interlock,

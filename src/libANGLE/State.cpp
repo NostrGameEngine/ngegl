@@ -1916,6 +1916,15 @@ void PrivateState::getBooleanv(GLenum pname, GLboolean *params) const
             *params = mCaps.fragmentShaderFramebufferFetchMRT;
             break;
         // EXT_fragment_shading_rate
+        case GL_FRAGMENT_SHADING_RATE_WITH_SHADER_DEPTH_STENCIL_WRITES_SUPPORTED_EXT:
+            *params = mCaps.fragmentShadingRateProperties.fragmentShadingRateWithShaderDepthStencilWritesSupport;
+            break;
+        case GL_FRAGMENT_SHADING_RATE_WITH_SAMPLE_MASK_SUPPORTED_EXT:
+            *params = mCaps.fragmentShadingRateProperties.fragmentShadingRateWithSampleMaskSupport;
+            break;
+        case GL_FRAGMENT_SHADING_RATE_ATTACHMENT_WITH_DEFAULT_FRAMEBUFFER_SUPPORTED_EXT:
+            *params = GL_FALSE;
+            break;
         case GL_FRAGMENT_SHADING_RATE_NON_TRIVIAL_COMBINERS_SUPPORTED_EXT:
             *params =
                 mCaps.fragmentShadingRateProperties.fragmentShadingRateNonTrivialCombinersSupport;
@@ -2258,6 +2267,24 @@ void PrivateState::getIntegerv(GLenum pname, GLint *params) const
             break;
 
         // GL_EXT_fragment_shading_rate
+        case GL_MIN_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_WIDTH_EXT:
+            *params = mCaps.fragmentShadingRateProperties.minFragmentShadingRateAttachmentTexelWidth;
+            break;
+        case GL_MIN_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_HEIGHT_EXT:
+            *params = mCaps.fragmentShadingRateProperties.minFragmentShadingRateAttachmentTexelHeight;
+            break;
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_WIDTH_EXT:
+            *params = mCaps.fragmentShadingRateProperties.maxFragmentShadingRateAttachmentTexelWidth;
+            break;
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_HEIGHT_EXT:
+            *params = mCaps.fragmentShadingRateProperties.maxFragmentShadingRateAttachmentTexelHeight;
+            break;
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_TEXEL_ASPECT_RATIO_EXT:
+            *params = mCaps.fragmentShadingRateProperties.maxFragmentShadingRateAttachmentTexelAspectRatio;
+            break;
+        case GL_MAX_FRAGMENT_SHADING_RATE_ATTACHMENT_LAYERS_EXT:
+            *params = mCaps.fragmentShadingRateProperties.maxFragmentShadingRateAttachmentLayers;
+            break;
         case GL_SHADING_RATE_EXT:
             *params = ToGLenum(mShadingRateEXT);
             break;

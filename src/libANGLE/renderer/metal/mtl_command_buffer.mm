@@ -57,6 +57,9 @@ namespace
     PROC(SetViewport)                                \
     PROC(SetScissorRect)                             \
     PROC(SetBlendColor)                              \
+    PROC(SetMeshSampler)                             \
+    PROC(SetMeshTexture)                             \
+    PROC(SetMeshBuffer)                              \
     PROC(SetVertexBuffer)                            \
     PROC(SetVertexBufferOffset)                      \
     PROC(SetVertexBytes)                             \
@@ -67,6 +70,7 @@ namespace
     PROC(SetFragmentBytes)                           \
     PROC(SetFragmentSamplerState)                    \
     PROC(SetFragmentTexture)                         \
+    PROC(DrawMesh)                                   \
     PROC(Draw)                                       \
     PROC(DrawInstanced)                              \
     PROC(DrawInstancedBaseInstance)                  \
@@ -179,6 +183,68 @@ inline void SetBlendColorCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCo
     [encoder setBlendColorRed:r green:g blue:b alpha:a];
 }
 
+inline void SetMeshSamplerCmd(id<MTLRenderCommandEncoder> encoder,
+                              IntermediateCommandStream *stream)
+{
+    const auto target         = stream->fetch<RenderCommandEncoder::MeshBinding>();
+    id<MTLSamplerState> state = stream->fetch<id<MTLSamplerState>>();
+    const float low           = stream->fetch<float>();
+    const float high          = stream->fetch<float>();
+    const auto index          = stream->fetch<uint32_t>();
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        if (target == RenderCommandEncoder::MeshBinding::Mesh)
+        {
+            [encoder setMeshSamplerState:state lodMinClamp:low lodMaxClamp:high atIndex:index];
+        }
+        else
+        {
+            [encoder setObjectSamplerState:state lodMinClamp:low lodMaxClamp:high atIndex:index];
+        }
+    }
+    [state ANGLE_MTL_RELEASE];
+}
+
+inline void SetMeshTextureCmd(id<MTLRenderCommandEncoder> encoder,
+                              IntermediateCommandStream *stream)
+{
+    const auto target      = stream->fetch<RenderCommandEncoder::MeshBinding>();
+    id<MTLTexture> texture = stream->fetch<id<MTLTexture>>();
+    const auto index       = stream->fetch<uint32_t>();
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        if (target == RenderCommandEncoder::MeshBinding::Mesh)
+        {
+            [encoder setMeshTexture:texture atIndex:index];
+        }
+        else
+        {
+            [encoder setObjectTexture:texture atIndex:index];
+        }
+    }
+    [texture ANGLE_MTL_RELEASE];
+}
+
+inline void SetMeshBufferCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCommandStream *stream)
+{
+    const bool object    = stream->fetch<bool>();
+    id<MTLBuffer> buffer = stream->fetch<id<MTLBuffer>>();
+    size_t offset        = stream->fetch<size_t>();
+    uint32_t index       = stream->fetch<uint32_t>();
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        if (object)
+        {
+            [encoder setObjectBuffer:buffer offset:offset atIndex:index];
+        }
+        else
+        {
+            [encoder setMeshBuffer:buffer offset:offset atIndex:index];
+        }
+    }
+    [buffer ANGLE_MTL_RELEASE];
+}
+
 inline void SetVertexBufferCmd(id<MTLRenderCommandEncoder> encoder,
                                IntermediateCommandStream *stream)
 {
@@ -278,6 +344,47 @@ inline void SetFragmentTextureCmd(id<MTLRenderCommandEncoder> encoder,
     uint32_t index         = stream->fetch<uint32_t>();
     [encoder setFragmentTexture:texture atIndex:index];
     [texture ANGLE_MTL_RELEASE];
+}
+
+inline void DrawMeshCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCommandStream *stream)
+{
+    MTLSize groups              = stream->fetch<MTLSize>();
+    MTLSize threads             = stream->fetch<MTLSize>();
+    MTLSize objectThreads       = stream->fetch<MTLSize>();
+    float flip                  = stream->fetch<float>();
+    id<MTLBuffer> args          = stream->fetch<id<MTLBuffer>>();
+    const size_t meshSize       = stream->fetch<size_t>();
+    const uint8_t *meshValues   = meshSize ? stream->fetch(meshSize) : nullptr;
+    const size_t objectSize     = stream->fetch<size_t>();
+    const uint8_t *objectValues = objectSize ? stream->fetch(objectSize) : nullptr;
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        [encoder setMeshBytes:&flip length:sizeof(flip) atIndex:30];
+        if (meshSize)
+        {
+            [encoder setMeshBytes:meshValues length:meshSize atIndex:kDefaultUniformsBindingIndex];
+        }
+        if (objectSize)
+        {
+            [encoder setObjectBytes:objectValues
+                             length:objectSize
+                            atIndex:kDefaultUniformsBindingIndex];
+        }
+        if (args)
+        {
+            [encoder drawMeshThreadgroupsWithIndirectBuffer:args
+                                       indirectBufferOffset:0
+                                threadsPerObjectThreadgroup:objectThreads
+                                  threadsPerMeshThreadgroup:threads];
+        }
+        else
+        {
+            [encoder drawMeshThreadgroups:groups
+                threadsPerObjectThreadgroup:objectThreads
+                  threadsPerMeshThreadgroup:threads];
+        }
+    }
+    [args ANGLE_MTL_RELEASE];
 }
 
 inline void DrawCmd(id<MTLRenderCommandEncoder> encoder, IntermediateCommandStream *stream)
@@ -2067,6 +2174,16 @@ RenderCommandEncoder &RenderCommandEncoder::setSamplerState(gl::ShaderType shade
         return *this;
     }
 
+    if (mMeshBinding != MeshBinding::None && shaderType == gl::ShaderType::Vertex)
+    {
+        mCommands.push(CmdType::SetMeshSampler)
+            .push(mMeshBinding)
+            .push([state ANGLE_MTL_RETAIN])
+            .push(lodMinClamp)
+            .push(lodMaxClamp)
+            .push(index);
+        return *this;
+    }
     RenderCommandEncoderShaderStates &shaderStates = mStateCache.perShaderStates[shaderType];
     if (shaderStates.samplers[index] == state && shaderStates.samplerLodClamps[index].valid())
     {
@@ -2103,6 +2220,13 @@ RenderCommandEncoder &RenderCommandEncoder::setTexture(gl::ShaderType shaderType
 
     id<MTLTexture> mtlTexture = (texture ? texture->get() : nil);
 
+    if (mMeshBinding != MeshBinding::None && shaderType == gl::ShaderType::Vertex)
+    {
+        mCommands.push(CmdType::SetMeshTexture).push(mMeshBinding)
+            .push([mtlTexture ANGLE_MTL_RETAIN]).push(index);
+        return *this;
+    }
+
     // Sampled textures use slots 0..15. Additional image/volume slots do not
     // have entries in the legacy cache and are always rebound explicitly.
     if (index < kMaxShaderSamplers)
@@ -2133,6 +2257,47 @@ RenderCommandEncoder &RenderCommandEncoder::setRWTexture(gl::ShaderType shaderTy
 
     cmdBuffer().setWriteDependency(texture, /*isRenderCommand=*/true);
     return setTexture(shaderType, texture, index);
+}
+
+void RenderCommandEncoder::setMeshBuffer(const BufferRef &buffer, size_t offset, uint32_t index, bool object)
+{
+    cmdBuffer().setReadDependency(buffer, true);
+    mCommands.push(CmdType::SetMeshBuffer)
+        .push(object)
+        .push([buffer->get() ANGLE_MTL_RETAIN])
+        .push(offset)
+        .push(index);
+}
+
+void RenderCommandEncoder::drawMesh(MTLSize groups,
+                                    MTLSize threads,
+                                    MTLSize objectThreads,
+                                    bool flipY,
+                                    const BufferRef &indirect,
+                                    const angle::MemoryBuffer *meshValues,
+                                    const angle::MemoryBuffer *objectValues)
+{
+    ASSERT(mPipelineStateSet);
+    mHasDrawCalls = true;
+    if (indirect)
+    {
+        cmdBuffer().setReadDependency(indirect, true);
+    }
+    mCommands.push(CmdType::DrawMesh)
+        .push(groups)
+        .push(threads)
+        .push(objectThreads)
+        .push(flipY ? -1.0f : 1.0f)
+        .push(indirect ? [indirect->get() ANGLE_MTL_RETAIN] : nil);
+    for (const auto *values : {meshValues, objectValues})
+    {
+        const size_t size = values ? values->size() : 0;
+        mCommands.push(size);
+        if (size)
+        {
+            mCommands.push(values->data(), size);
+        }
+    }
 }
 
 RenderCommandEncoder &RenderCommandEncoder::draw(MTLPrimitiveType primitiveType,

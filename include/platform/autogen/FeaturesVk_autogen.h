@@ -1826,6 +1826,12 @@ struct FeaturesVk : FeatureSetBase
         &members,
     };
 
+    FeatureInfo useComputeMeshShader = {
+        "useComputeMeshShader",
+        FeatureCategory::VulkanFeatures,
+        &members,
+    };
+
     FeatureInfo useComputeRayQuery = {
         "useComputeRayQuery",
         FeatureCategory::VulkanFeatures,

@@ -15018,6 +15018,50 @@ void GL_APIENTRY GL_GetFramebufferParameterivMESA(GLenum target, GLenum pname, G
     ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
 }
 
+// GL_NGE_bindless_texture
+void GL_APIENTRY GL_BindTextureSlotNGE(GLenum target, GLuint slot, GLuint texture)
+{
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+    Context *context = GetValidGlobalContext();
+    EVENT(context, GLBindTextureSlotNGE, "context = %d, target = %s, slot = %u, texture = %u",
+          CID(context), GLenumToString(GLESEnum::AllEnums, target), slot, texture);
+
+    if (ANGLE_LIKELY(context != nullptr))
+    {
+        TextureID texturePacked = PackParam<TextureID>(texture);
+        SCOPED_SHARE_CONTEXT_LOCK(context);
+        bool isCallValid = context->skipValidation();
+        if (!isCallValid)
+        {
+            if (ANGLE_LIKELY(context->getExtensions().bindlessTextureNGE))
+            {
+#if defined(ANGLE_ENABLE_ASSERTS)
+                const uint32_t errorCount = context->getPushedErrorCount();
+#endif
+                isCallValid = ValidateBindTextureSlotNGE(
+                    context, angle::EntryPoint::GLBindTextureSlotNGE, target, slot, texturePacked);
+#if defined(ANGLE_ENABLE_ASSERTS)
+                ASSERT(context->getPushedErrorCount() - errorCount == (isCallValid ? 0 : 1));
+#endif
+            }
+            else
+            {
+                RecordVersionErrorESEXT(context, angle::EntryPoint::GLBindTextureSlotNGE);
+            }
+        }
+        if (ANGLE_LIKELY(isCallValid))
+        {
+            context->bindTextureSlot(target, slot, texturePacked);
+        }
+        ANGLE_CAPTURE_GL(BindTextureSlotNGE, isCallValid, context, target, slot, texturePacked);
+    }
+    else
+    {
+        GenerateContextLostErrorOnCurrentGlobalContext(angle::EntryPoint::GLBindTextureSlotNGE);
+    }
+    ASSERT(!egl::Display::GetCurrentThreadUnlockedTailCall()->any());
+}
+
 // GL_NGE_ray_query
 void GL_APIENTRY GL_GenAccelerationStructures(GLsizei n, GLuint *structures)
 {

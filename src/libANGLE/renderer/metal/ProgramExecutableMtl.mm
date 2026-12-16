@@ -15,6 +15,7 @@
 #include "common/metal_shader_bindings.h"
 #include "common/span_util.h"
 #include "common/unsafe_buffers.h"
+#include "libANGLE/VertexArray.h"
 #include "libANGLE/renderer/metal/AccelerationStructureMtl.h"
 #include "libANGLE/renderer/metal/BufferMtl.h"
 #include "libANGLE/renderer/metal/ContextMtl.h"
@@ -570,7 +571,6 @@ DefaultUniformBlockMtl::~DefaultUniformBlockMtl() = default;
 
 ProgramExecutableMtl::ProgramExecutableMtl(const gl::ProgramExecutable *executable)
     : ProgramExecutableImpl(executable),
-      mProgramHasFlatAttributes(false),
       mProgramSerialId(GenerateProgramSerialId())
 {
     mCurrentShaderVariants.fill(nullptr);
@@ -593,7 +593,7 @@ void ProgramExecutableMtl::destroy(const gl::Context *context)
 
 void ProgramExecutableMtl::reset(ContextMtl *context)
 {
-    mProgramHasFlatAttributes = false;
+    mFlatAttributeSources      = 0;
     mUniformConversionFunction = nil;
     mLegalizedOffsetedUniformBuffers.clear();
 
@@ -735,7 +735,9 @@ void ProgramExecutableMtl::saveShaderInternalInfo(gl::BinaryOutputStream *stream
 {
     for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
-        stream->writeInt<int>(mMslShaderTranslateInfo[shaderType].hasUBOArgumentBuffer);
+        // Preserve the old bit 0 and the binary record size for ordinary shaders.
+        const auto &info = mMslShaderTranslateInfo[shaderType];
+        stream->writeInt<int>((info.hasUBOArgumentBuffer ? 1 : 0) | (info.hasTextureTable ? 2 : 0));
         for (const mtl::SamplerBinding &binding :
              mMslShaderTranslateInfo[shaderType].actualSamplerBindings)
         {
@@ -785,14 +787,16 @@ void ProgramExecutableMtl::saveShaderInternalInfo(gl::BinaryOutputStream *stream
         }
     }
 
-    stream->writeBool(mProgramHasFlatAttributes);
+    stream->writeInt(mFlatAttributeSources);
 }
 
 void ProgramExecutableMtl::loadShaderInternalInfo(gl::BinaryInputStream *stream)
 {
     for (gl::ShaderType shaderType : gl::AllShaderTypes())
     {
-        mMslShaderTranslateInfo[shaderType].hasUBOArgumentBuffer = stream->readInt<int>() != 0;
+        const int arguments = stream->readInt<int>();
+        mMslShaderTranslateInfo[shaderType].hasUBOArgumentBuffer = (arguments & 1) != 0;
+        mMslShaderTranslateInfo[shaderType].hasTextureTable = (arguments & 2) != 0;
         for (mtl::SamplerBinding &binding :
              mMslShaderTranslateInfo[shaderType].actualSamplerBindings)
         {
@@ -845,7 +849,7 @@ void ProgramExecutableMtl::loadShaderInternalInfo(gl::BinaryInputStream *stream)
             mMslShaderTranslateInfo[gl::ShaderType::Vertex].actualComputeImageBindings;
     }
 
-    mProgramHasFlatAttributes = stream->readBool();
+    mFlatAttributeSources = stream->readInt<uint32_t>();
 }
 
 void ProgramExecutableMtl::saveTranslatedShaders(gl::BinaryOutputStream *stream)
@@ -889,32 +893,43 @@ void ProgramExecutableMtl::loadTranslatedShaders(gl::BinaryInputStream *stream)
 }
 
 void ProgramExecutableMtl::linkUpdateHasFlatAttributes(
-    const gl::SharedCompiledShaderState &vertexShader)
+    const gl::SharedCompiledShaderState &vertexShader,
+    const std::unordered_map<std::string, std::string> *copies)
 {
-    mProgramHasFlatAttributes = false;
+    mFlatAttributeSources = 0;
     if (!vertexShader)
     {
         return;
     }
-
-    const auto &programInputs = mExecutable->getProgramInputs();
-    for (auto &attribute : programInputs)
+    for (const auto &attribute : mExecutable->getProgramInputs())
     {
         if (attribute.getInterpolation() == sh::INTERPOLATION_FLAT)
         {
-            mProgramHasFlatAttributes = true;
+            mFlatAttributeSources = 1;
             return;
         }
     }
-
-    const auto &flatVaryings = vertexShader->outputVaryings;
-    for (auto &attribute : flatVaryings)
+    for (const auto &output : vertexShader->outputVaryings)
     {
-        if (attribute.interpolation == sh::INTERPOLATION_FLAT)
+        if (output.interpolation != sh::INTERPOLATION_FLAT)
         {
-            mProgramHasFlatAttributes = true;
-            return;
+            continue;
         }
+        if (copies)
+        {
+            auto copy = copies->find(output.name);
+            if (copy != copies->end())
+            {
+                const GLuint location = mExecutable->getAttributeLocation(copy->second);
+                if (location < 30)
+                {
+                    mFlatAttributeSources |= 2u << location;
+                    continue;
+                }
+            }
+        }
+        mFlatAttributeSources = 1;
+        return;
     }
 }
 
@@ -1418,6 +1433,7 @@ angle::Result ProgramExecutableMtl::setupDispatch(const gl::Context *glContext,
                                                     image.unit->level, image.unit->layered,
                                                     image.unit->layer, image.unit->format));
     }
+    ANGLE_TRY(encodeTextureTable(glContext, gl::ShaderType::Compute, nullptr, encoder));
     ANGLE_TRY(encodeAccelerationStructures(context, gl::ShaderType::Compute, nullptr, encoder));
     *encoderOut = encoder;
     return angle::Result::Continue;
@@ -1433,10 +1449,27 @@ ProgramExecutableMtl *ProgramExecutableMtl::getGraphicsStageOwner(gl::ShaderType
     return component ? mtl::GetImpl(component.get()) : nullptr;
 }
 
-bool ProgramExecutableMtl::hasFlatAttribute() const
+bool ProgramExecutableMtl::needsProvokingVertex(const gl::State &state) const
 {
     const auto *vertex = getGraphicsStageOwner(gl::ShaderType::Vertex);
-    return vertex && vertex->mProgramHasFlatAttributes;
+    const uint32_t sources = vertex ? vertex->mFlatAttributeSources : 0;
+    if (sources <= 1)
+    {
+        return sources != 0;
+    }
+
+    // Disabled arrays use the current attribute. Instanced inputs are constant
+    // across each primitive too. Re-evaluate on every draw, including VAO changes.
+    const auto *vao = state.getVertexArray();
+    for (size_t location : vao->getEnabledAttributesMask())
+    {
+        if (location < 30 && (sources & (2u << location)) != 0 &&
+            vao->getBindingFromAttribIndex(location).getDivisor() == 0)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 angle::Result ProgramExecutableMtl::setupPipelineDraw(const gl::Context *glContext,
@@ -1488,6 +1521,7 @@ angle::Result ProgramExecutableMtl::setupPipelineDraw(const gl::Context *glConte
         if (auto *owner = getGraphicsStageOwner(stage))
         {
             ANGLE_TRY(owner->encodeGraphicsStorageBuffers(glContext, stage, encoder));
+            ANGLE_TRY(owner->encodeTextureTable(glContext, stage, encoder, nullptr));
             ANGLE_TRY(owner->encodeAccelerationStructures(context, stage, encoder, nullptr));
             ANGLE_TRY(owner->commitUniforms(context, encoder, stage));
             ANGLE_TRY(owner->updateTextures(glContext, encoder, forceTexturesSetting, stage));
@@ -1544,8 +1578,46 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
             getSpecializedShader(context, gl::ShaderType::Fragment, pipelineDesc, &fragmentShader));
 
         angle::ObjCPtr<id<MTLRenderPipelineState>> pipelineState;
-        ANGLE_TRY(context->getPipelineCache().getRenderPipeline(
-            context, vertexShader, fragmentShader, pipelineDesc, &pipelineState));
+        if (meshFunction)
+        {
+            if (@available(macOS 13.0, iOS 16.0, *))
+            {
+                if (!meshPipeline || !(meshDesc == pipelineDesc))
+                {
+                    auto desc = pipelineDesc.createMetalDesc(vertexShader, fragmentShader);
+                    auto mesh = angle::adoptObjCPtr([[MTLMeshRenderPipelineDescriptor alloc] init]);
+                    mesh.get().objectFunction             = objectFunction.get();
+                    mesh.get().meshFunction               = meshFunction.get();
+                    mesh.get().fragmentFunction           = fragmentShader;
+                    mesh.get().rasterSampleCount          = desc.get().rasterSampleCount;
+                    mesh.get().alphaToCoverageEnabled     = desc.get().alphaToCoverageEnabled;
+                    mesh.get().alphaToOneEnabled          = desc.get().alphaToOneEnabled;
+                    mesh.get().depthAttachmentPixelFormat = desc.get().depthAttachmentPixelFormat;
+                    mesh.get().stencilAttachmentPixelFormat =
+                        desc.get().stencilAttachmentPixelFormat;
+                    for (NSUInteger i = 0; i < 8; ++i)
+                    {
+                        mesh.get().colorAttachments[i] = desc.get().colorAttachments[i];
+                    }
+                    NSError *error       = nil;
+                    id<MTLDevice> device = context->getDisplay()->getMetalDevice();
+                    auto state           = angle::adoptObjCPtr([device
+                        newRenderPipelineStateWithMeshDescriptor:mesh.get()
+                                                         options:MTLPipelineOptionNone
+                                                      reflection:nil
+                                                           error:&error]);
+                    ANGLE_MTL_CHECK(context, state, error);
+                    meshPipeline = std::move(state);
+                    meshDesc     = pipelineDesc;
+                }
+                pipelineState = meshPipeline;
+            }
+        }
+        else
+        {
+            ANGLE_TRY(context->getPipelineCache().getRenderPipeline(
+                context, vertexShader, fragmentShader, pipelineDesc, &pipelineState));
+        }
 
         cmdEncoder->setRenderPipelineState(pipelineState);
 
@@ -1570,7 +1642,9 @@ angle::Result ProgramExecutableMtl::setupDraw(const gl::Context *glContext,
 
     for (gl::ShaderType stage : {gl::ShaderType::Vertex, gl::ShaderType::Fragment})
     {
-        ANGLE_TRY(encodeGraphicsStorageBuffers(glContext, stage, cmdEncoder));
+        if (!meshFunction || stage != gl::ShaderType::Vertex)
+            ANGLE_TRY(encodeGraphicsStorageBuffers(glContext, stage, cmdEncoder));
+        ANGLE_TRY(encodeTextureTable(glContext, stage, cmdEncoder, nullptr));
         ANGLE_TRY(encodeAccelerationStructures(context, stage, cmdEncoder, nullptr));
         // Image layer metadata and SSBO range sizes share the driver record.
         // Upload both while the record still contains this stage's sizes.
@@ -1841,10 +1915,30 @@ angle::Result ProgramExecutableMtl::updateTextures(const gl::Context *glContext,
                                                                    samplerBinding.format, &texture));
                     }
                     TextureMtl *textureMtl = mtl::GetImpl(texture);
-                    ANGLE_TRY(textureMtl->bindToShader(glContext, cmdEncoder, shaderType, sampler,
-                                                       textureSlot, samplerSlot));
+                    if (meshFunction && shaderType == gl::ShaderType::Vertex)
+                    {
+                        const auto index =
+                            mExecutable->getUniformIndexFromSamplerIndex(textureIndex);
+                        const auto &name   = mExecutable->getUniformNameByIndex(index);
+                        const auto binding = meshSamplers.find(name);
+                        ANGLE_CHECK(contextMtl, binding != meshSamplers.end(),
+                                    "Missing mesh texture binding", GL_INVALID_OPERATION);
+                        using Target = mtl::RenderCommandEncoder::MeshBinding;
+                        cmdEncoder->setMeshBinding(
+                            name.compare(0, 9, "ngeMeshT_") == 0 ? Target::Object : Target::Mesh);
+                        const auto result = textureMtl->bindToShader(
+                            glContext, cmdEncoder, shaderType, sampler,
+                            binding->second.textureBinding, binding->second.samplerBinding);
+                        cmdEncoder->setMeshBinding(Target::None);
+                        ANGLE_TRY(result);
+                    }
+                    else
+                    {
+                        ANGLE_TRY(textureMtl->bindToShader(glContext, cmdEncoder, shaderType,
+                                                           sampler, textureSlot, samplerSlot));
+                    }
                 }  // for array elements
-            }      // for sampler bindings
+            }  // for sampler bindings
         }
 
         std::array<uint32_t, 4> imageLayers = {};
@@ -2289,6 +2383,70 @@ angle::Result ProgramExecutableMtl::encodeGraphicsStorageBuffers(
                                    static_cast<size_t>(binding.getOffset()),
                                    angle::metal::kGraphicsStorageEndBinding);
     }
+    return angle::Result::Continue;
+}
+
+angle::Result ProgramExecutableMtl::encodeTextureTable(
+    const gl::Context *glContext, gl::ShaderType stage, mtl::RenderCommandEncoder *render,
+    mtl::ComputeCommandEncoder *compute)
+{
+    if (stage == gl::ShaderType::Vertex || (!compute && !mCurrentShaderVariants[stage]))
+        return angle::Result::Continue;
+    if (!mMslShaderTranslateInfo[stage].hasTextureTable)
+        return angle::Result::Continue;
+
+    ContextMtl *context = mtl::GetImpl(glContext);
+    ANGLE_CHECK(context, glContext->getExtensions().bindlessTextureNGE,
+                "Bindless textures unavailable", GL_INVALID_OPERATION);
+    const auto &table = glContext->getTextureTable();
+    auto &cache = context->getTextureTableCache();
+    const uint32_t slot = compute ? angle::bindless::kComputeBuffer : angle::bindless::kFragmentBuffer;
+    if (cache.revision != table.revision)
+    {
+        ANGLE_TRY(glContext->syncTextureTable());
+        id<MTLFunction> function = compute ? mComputeFunction.get()
+                                          : mCurrentShaderVariants[stage]->metalShader.get();
+        auto encoder = angle::adoptObjCPtr([function newArgumentEncoderWithBufferIndex:slot]);
+        ANGLE_CHECK(context, encoder, "Missing texture table encoder", GL_INVALID_OPERATION);
+        // Never patch a buffer visible to an earlier draw or command buffer.
+        mtl::BufferRef arguments;
+        const size_t bytes = encoder.get().encodedLength;
+        ANGLE_TRY(mtl::Buffer::MakeBuffer(context, bytes, &arguments));
+        auto mapped = arguments->mapNoSync(context);
+        std::fill(mapped.begin(), mapped.end(), 0);
+        [encoder setArgumentBuffer:arguments->get() offset:0];
+        std::vector<mtl::TextureRef> resources;
+        resources.reserve(table.entries.size());
+        for (const auto &item : table.entries)
+        {
+            gl::Texture *object = item.second.texture.get();
+            if (!object->isSamplerComplete(glContext, nullptr))
+                continue;
+            mtl::TextureRef texture;
+            id<MTLSamplerState> sampler = nil;
+            ANGLE_TRY(mtl::GetImpl(object)->getTableEntry(glContext, &texture, &sampler));
+            ANGLE_CHECK(context, texture && sampler, "Missing texture table resource",
+                        GL_INVALID_OPERATION);
+            [encoder setTexture:texture->get() atIndex:item.first];
+            [encoder setSamplerState:sampler atIndex:angle::bindless::kCount + item.first];
+            resources.push_back(std::move(texture));
+        }
+        arguments->unmapAndFlushSubset(context, 0, bytes);
+        cache.arguments = std::move(arguments);
+        cache.resources = std::move(resources);
+        cache.revision = table.revision;
+    }
+    for (const auto &texture : cache.resources)
+    {
+        if (compute)
+            compute->useResource(texture, MTLResourceUsageRead);
+        else
+            render->useResource(texture, MTLResourceUsageRead, MTLRenderStageFragment);
+    }
+    if (compute)
+        compute->setBuffer(cache.arguments, 0, slot);
+    else
+        render->setBuffer(stage, cache.arguments, 0, slot);
     return angle::Result::Continue;
 }
 

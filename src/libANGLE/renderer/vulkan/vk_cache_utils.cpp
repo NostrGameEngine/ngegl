@@ -3513,7 +3513,9 @@ VkResult GraphicsPipelineDesc::initializePipeline(ErrorContext *context,
     createInfo.renderPass                   = compatibleRenderPass.getHandle();
     createInfo.subpass                      = mSharedNonVertexInput.multisample.bits.subpass;
 
-    const bool hasVertexInput             = GraphicsPipelineHasVertexInput(subset);
+    const bool mesh           = shaders.mShaders && (*shaders.mShaders)[gl::ShaderType::Vertex] &&
+                                (*shaders.mShaders)[gl::ShaderType::Vertex]->meshStage;
+    const bool hasVertexInput = GraphicsPipelineHasVertexInput(subset) && !mesh;
     const bool hasShaders                 = GraphicsPipelineHasShaders(subset);
     const bool hasShadersOrFragmentOutput = GraphicsPipelineHasShadersOrFragmentOutput(subset);
     const bool hasFragmentOutput          = GraphicsPipelineHasFragmentOutput(subset);
@@ -3918,9 +3920,18 @@ void GraphicsPipelineDesc::initializePipelineShadersState(
     // Vertex shader is always expected to be present.
     const ShaderModule &vertexModule = *shaders[gl::ShaderType::Vertex];
     ASSERT(vertexModule.valid());
+    if (vertexModule.taskStage != VK_NULL_HANDLE)
+    {
+        VkPipelineShaderStageCreateInfo task = {};
+        SetPipelineShaderStageInfo(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                   VK_SHADER_STAGE_TASK_BIT_EXT, vertexModule.taskStage, &task);
+        stateOut->shaderStages.push_back(task);
+    }
     VkPipelineShaderStageCreateInfo vertexStage = {};
-    SetPipelineShaderStageInfo(VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                               VK_SHADER_STAGE_VERTEX_BIT, vertexModule.getHandle(), &vertexStage);
+    SetPipelineShaderStageInfo(
+        VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+        vertexModule.meshStage ? VK_SHADER_STAGE_MESH_BIT_EXT : VK_SHADER_STAGE_VERTEX_BIT,
+        vertexModule.getHandle(), &vertexStage);
     stateOut->shaderStages.push_back(vertexStage);
 
     const ShaderModulePtr &tessControlPointer = shaders[gl::ShaderType::TessControl];
@@ -4138,7 +4149,7 @@ void GraphicsPipelineDesc::initializePipelineShadersState(
     {
         dynamicStateListOut->push_back(VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR);
     }
-    if (context->getFeatures().supportsPatchControlPointsDynamicState.enabled)
+    if (!vertexModule.meshStage && context->getFeatures().supportsPatchControlPointsDynamicState.enabled)
     {
         dynamicStateListOut->push_back(VK_DYNAMIC_STATE_PATCH_CONTROL_POINTS_EXT);
     }
@@ -8539,26 +8550,31 @@ PipelineLayoutCache::PipelineLayoutCache() = default;
 PipelineLayoutCache::~PipelineLayoutCache()
 {
     ASSERT(mPayload.empty());
+    ASSERT(mTextureTablePayload.empty());
 }
 
 void PipelineLayoutCache::destroy(vk::Renderer *renderer)
 {
     accumulateCacheStats(renderer);
     ASSERT(AllCacheEntriesHaveUniqueReference(mPayload));
+    ASSERT(AllCacheEntriesHaveUniqueReference(mTextureTablePayload));
     mPayload.clear();
+    mTextureTablePayload.clear();
 }
 
 angle::Result PipelineLayoutCache::getPipelineLayout(
     vk::ErrorContext *context,
     const vk::PipelineLayoutDesc &desc,
     const vk::DescriptorSetLayoutPointerArray &descriptorSetLayouts,
-    vk::PipelineLayoutPtr *pipelineLayoutOut)
+    vk::PipelineLayoutPtr *pipelineLayoutOut,
+    VkDescriptorSetLayout textureTable)
 {
     // Note: this function may be called without holding the share group lock.
     std::unique_lock<angle::SimpleMutex> lock(mMutex);
 
-    auto iter = mPayload.find(desc);
-    if (iter != mPayload.end())
+    auto &payload = textureTable ? mTextureTablePayload : mPayload;
+    auto iter = payload.find(desc);
+    if (iter != payload.end())
     {
         *pipelineLayoutOut = iter->second;
         mCacheStats.hit();
@@ -8567,7 +8583,7 @@ angle::Result PipelineLayoutCache::getPipelineLayout(
 
     mCacheStats.missAndIncrementSize();
     // Note this does not handle gaps in descriptor set layouts gracefully.
-    angle::FixedVector<VkDescriptorSetLayout, vk::kMaxDescriptorSetLayouts> setLayoutHandles;
+    angle::FixedVector<VkDescriptorSetLayout, vk::kMaxDescriptorSetLayouts + 1> setLayoutHandles;
     for (const vk::DescriptorSetLayoutPtr &layoutPtr : descriptorSetLayouts)
     {
         if (layoutPtr)
@@ -8576,6 +8592,13 @@ angle::Result PipelineLayoutCache::getPipelineLayout(
             ASSERT(setLayout != VK_NULL_HANDLE);
             setLayoutHandles.push_back(setLayout);
         }
+    }
+
+    if (textureTable)
+    {
+        ANGLE_VK_CHECK(context, setLayoutHandles.size() == vk::kMaxDescriptorSetLayouts,
+                       VK_ERROR_INITIALIZATION_FAILED);
+        setLayoutHandles.push_back(textureTable);
     }
 
     const vk::PackedPushConstantRange &descPushConstantRange = desc.getPushConstantRange();
@@ -8600,7 +8623,7 @@ angle::Result PipelineLayoutCache::getPipelineLayout(
     ANGLE_VK_TRY(context, newLayout->init(context->getDevice(), createInfo));
 
     *pipelineLayoutOut = newLayout;
-    mPayload.emplace(desc, std::move(newLayout));
+    payload.emplace(desc, std::move(newLayout));
 
     return angle::Result::Continue;
 }

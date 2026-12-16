@@ -889,6 +889,12 @@
             <param group="MemoryTrimLevel"><ptype>GLenum</ptype> <name>trimLevel</name></param>
         </command>
         <command>
+            <proto>void <name>glBindTextureSlotNGE</name></proto>
+            <param><ptype>GLenum</ptype> <name>target</name></param>
+            <param><ptype>GLuint</ptype> <name>slot</name></param>
+            <param><ptype>GLuint</ptype> <name>texture</name></param>
+        </command>
+        <command>
             <proto>void <name>glGenAccelerationStructures</name></proto>
             <param><ptype>GLsizei</ptype> <name>n</name></param>
             <param><ptype>GLuint</ptype> * <name>structures</name></param>
@@ -1336,6 +1342,13 @@
                 <enum name="GL_MEMORY_TRIM_HIGH_ANGLE"/>
             </require>
         </extension>
+        <extension name="GL_NGE_bindless_texture" supported="gles2">
+            <require>
+                <enum name="GL_MAX_TEXTURE_2D_SLOTS_NGE"/>
+                <enum name="GL_MAX_TEXTURE_CUBE_SLOTS_NGE"/>
+                <command name="glBindTextureSlotNGE"/>
+            </require>
+        </extension>
         <extension name="GL_NGE_ray_query" supported="gles2">
             <require>
                 <enum name="GL_MAX_ACCELERATION_STRUCTURE_BINDINGS"/>
@@ -1553,6 +1566,8 @@
         <enum value="0x0962" name="GL_MEMORY_TRIM_HIGH_ANGLE" group="MemoryTrimLevel"/>
     </enums>
     <enums namespace="GL" vendor="NGE">
+        <enum value="0x6002" name="GL_MAX_TEXTURE_2D_SLOTS_NGE"/>
+        <enum value="0x6003" name="GL_MAX_TEXTURE_CUBE_SLOTS_NGE"/>
         <enum value="0x6000" name="GL_MAX_ACCELERATION_STRUCTURE_BINDINGS"/>
         <enum value="0x6001" name="GL_ACCELERATION_STRUCTURE"/>
     </enums>

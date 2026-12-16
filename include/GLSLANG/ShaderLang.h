@@ -540,6 +540,8 @@ struct ShBuiltInResources
     int OES_texture_3D;
     int ANGLE_shader_pixel_local_storage;
     int ANGLE_texture_multisample;
+    int NGE_bindless_texture;
+    int NGE_hierarchical_depth;
     int NGE_ray_query;
     int MaxAccelerationStructureBindingsNGE;
     int ANGLE_multi_draw;

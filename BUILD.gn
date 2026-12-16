@@ -1498,7 +1498,10 @@ template("angle_libGLESv2") {
   angle_shared_library(target_name) {
     sources =
         invoker.sources + libglesv2_entry_point_sources + libglesv2_sources
-    deps = invoker.deps + [ ":includes" ]
+    deps = invoker.deps + [
+             ":includes",
+             ":preprocessor",
+           ]
     defines = [ "LIBGLESV2_IMPLEMENTATION" ]
 
     if (angle_enable_explicit_context) {
@@ -1568,7 +1571,10 @@ angle_static_library("libGLESv2_thin_static") {
   configs += [ ":debug_annotations_config" ]
 
   public_configs += [ ":angle_static_config" ]
-  deps = [ ":includes" ]
+  deps = [
+    ":includes",
+    ":preprocessor",
+  ]
   public_deps = [ ":libANGLE" ]
 }
 

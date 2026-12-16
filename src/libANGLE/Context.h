@@ -11,11 +11,15 @@
 #ifndef LIBANGLE_CONTEXT_H_
 #define LIBANGLE_CONTEXT_H_
 
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
 
 #include "angle_gl.h"
+#include "libANGLE/ImageEffectsState.h"
+#include "libANGLE/MeshShaderState.h"
+#include "common/BindlessTexture.h"
 #include "common/MemoryBuffer.h"
 #include "common/PackedEnums.h"
 #include "common/SimpleMutex.h"
@@ -665,6 +669,21 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     TransformFeedback *getTransformFeedback(TransformFeedbackID handle) const;
     ProgramPipeline *getProgramPipeline(ProgramPipelineID handle) const;
     MemoryObject *getMemoryObject(MemoryObjectID handle) const;
+    struct TextureTable final : angle::ObserverInterface
+    {
+        struct Entry
+        {
+            BindingPointer<Texture> texture;
+            angle::ObserverBinding observer;
+        };
+        std::map<GLuint, Entry> entries;
+        uint64_t revision = 1;
+        void onSubjectStateChange(angle::SubjectIndex, angle::SubjectMessage) override { ++revision; }
+        void remove(const Context *context, Texture *texture);
+    };
+    const TextureTable &getTextureTable() const { return mTextureTable; }
+    angle::Result syncTextureTable() const;
+
     AccelerationStructure *getAccelerationStructure(AccelerationStructureID id) const;
     AccelerationStructure *getAccelerationStructureBinding(GLuint binding) const;
     Semaphore *getSemaphore(SemaphoreID handle) const;
@@ -1073,6 +1092,7 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     void invalidateTransformFeedbackCapacities(const Buffer *buffer) const;
 
     State mState;
+    TextureTable mTextureTable;
     bool mShared;
     std::atomic<bool> mSharedContext;
     bool mDisplayTextureShareGroup;
@@ -1183,6 +1203,22 @@ class Context final : public egl::LabeledObject, angle::NonCopyable, public angl
     bool mDestroyedManagers;
 
     std::unique_ptr<Framebuffer> mDefaultFramebuffer;
+    std::unique_ptr<ImageEffectsState> mImageEffects;
+    std::unique_ptr<MeshShaderState> mMeshShaders;
+
+  public:
+    MeshShaderState &getMeshShaders()
+    {
+        if (!mMeshShaders)
+            mMeshShaders = std::make_unique<MeshShaderState>();
+        return *mMeshShaders;
+    }
+
+    ImageEffectsState &getImageEffects()
+    {
+        if (!mImageEffects) mImageEffects = std::make_unique<ImageEffectsState>();
+        return *mImageEffects;
+    }
 };
 
 class [[nodiscard]] ScopedContextRef

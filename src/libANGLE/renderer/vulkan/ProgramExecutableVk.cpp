@@ -9,6 +9,7 @@
 
 #include "libANGLE/renderer/vulkan/ProgramExecutableVk.h"
 #include "common/unsafe_buffers.h"
+#include <spirv/unified1/spirv.hpp>
 
 #include "common/string_utils.h"
 #include "libANGLE/renderer/vulkan/BufferVk.h"
@@ -627,6 +628,60 @@ void ShaderInfo::save(gl::BinaryOutputStream *stream)
 }
 
 // ProgramInfo implementation.
+// The GL fragment interface uses flat inputs for both paths. After ANGLE
+// has assigned final locations, mark only the inputs exported per primitive
+// by this mesh module. Never change cached SPIR-V or fragment outputs.
+static void MarkMeshPrimitiveInputs(angle::spirv::Blob &code, uint64_t locations)
+{
+    constexpr size_t header = 5;
+    size_t extensions       = header;
+    std::vector<uint32_t> inputs;
+    std::vector<std::pair<size_t, uint32_t>> candidates;
+    for (size_t i = header; i < code.size(); i += code[i] >> 16)
+    {
+        const auto op = static_cast<spv::Op>(code[i] & 0xffffu);
+        if (op == spv::OpCapability)
+        {
+            extensions = i + (code[i] >> 16);
+        }
+        else if (op == spv::OpDecorate && code[i + 2] == spv::DecorationLocation &&
+                 code[i + 3] < 64 && (locations & (uint64_t{1} << code[i + 3])))
+        {
+            candidates.emplace_back(i, code[i + 1]);
+        }
+        else if (op == spv::OpVariable && code[i + 3] == spv::StorageClassInput)
+        {
+            inputs.push_back(code[i + 2]);
+        }
+        else if (op == spv::OpFunction)
+        {
+            break;
+        }
+    }
+    bool changed = false;
+    for (auto it = candidates.rbegin(); it != candidates.rend(); ++it)
+    {
+        if (std::find(inputs.begin(), inputs.end(), it->second) == inputs.end())
+        {
+            continue;
+        }
+        code.insert(code.begin() + it->first,
+                    {(3u << 16) | spv::OpDecorate, it->second, spv::DecorationPerPrimitiveEXT});
+        changed = true;
+    }
+    if (!changed)
+    {
+        return;
+    }
+    constexpr char name[]   = "SPV_EXT_mesh_shader";
+    constexpr size_t words  = (sizeof(name) + 3) / 4;
+    uint32_t ext[1 + words] = {((1u + words) << 16) | spv::OpExtension};
+    std::memcpy(&ext[1], name, sizeof(name));
+    code.insert(code.begin() + extensions, std::begin(ext), std::end(ext));
+    code.insert(code.begin() + header,
+                {(2u << 16) | spv::OpCapability, spv::CapabilityMeshShadingEXT});
+}
+
 ProgramInfo::ProgramInfo() {}
 
 ProgramInfo::~ProgramInfo() = default;
@@ -639,6 +694,20 @@ angle::Result ProgramInfo::initProgram(vk::ErrorContext *context,
                                        ProgramTransformOptions optionBits,
                                        const ShaderInterfaceVariableInfoMap &variableInfoMap)
 {
+    if (shaderType == gl::ShaderType::Vertex && !shaderInfo.nativeMesh.empty())
+    {
+        ANGLE_TRY(vk::InitShaderModule(context, &mShaders[shaderType], shaderInfo.nativeMesh.data(),
+                                       shaderInfo.nativeMesh.size() * sizeof(uint32_t)));
+        mShaders[shaderType]->meshStage = true;
+        if (!shaderInfo.nativeTask.empty())
+        {
+            ANGLE_TRY(vk::InitShaderModule(context, &mTask, shaderInfo.nativeTask.data(),
+                                           shaderInfo.nativeTask.size() * sizeof(uint32_t)));
+            mShaders[shaderType]->taskStage = mTask->getHandle();
+        }
+        mProgramHelper.setShader(shaderType, mShaders[shaderType]);
+        return angle::Result::Continue;
+    }
     const gl::ShaderMap<angle::spirv::Blob> &originalSpirvBlobs = shaderInfo.getSpirvBlobs();
     const angle::spirv::Blob &originalSpirvBlob                 = originalSpirvBlobs[shaderType];
     gl::ShaderMap<angle::spirv::Blob> transformedSpirvBlobs;
@@ -666,6 +735,11 @@ angle::Result ProgramInfo::initProgram(vk::ErrorContext *context,
 
     ANGLE_TRY(
         SpvTransformSpirvCode(options, variableInfoMap, originalSpirvBlob, &transformedSpirvBlob));
+    if (shaderType == gl::ShaderType::Fragment && !shaderInfo.nativeMesh.empty() &&
+        shaderInfo.primitiveLocations)
+    {
+        MarkMeshPrimitiveInputs(transformedSpirvBlob, shaderInfo.primitiveLocations);
+    }
     ANGLE_TRY(vk::InitShaderModule(context, &mShaders[shaderType], transformedSpirvBlob.data(),
                                    transformedSpirvBlob.size() * sizeof(uint32_t)));
 
@@ -676,6 +750,7 @@ angle::Result ProgramInfo::initProgram(vk::ErrorContext *context,
 
 void ProgramInfo::release(ContextVk *contextVk)
 {
+    mTask.reset();
     mProgramHelper.release(contextVk);
 
     for (vk::ShaderModulePtr &shader : mShaders)
@@ -705,6 +780,23 @@ ProgramExecutableVk::~ProgramExecutableVk()
 void ProgramExecutableVk::destroy(const gl::Context *context)
 {
     reset(vk::GetImpl(context));
+}
+
+angle::Result ProgramExecutableVk::installMesh(ContextVk *context,
+                                               std::vector<uint32_t> mesh,
+                                               std::vector<uint32_t> task,
+                                               uint64_t primitiveLocations)
+{
+    // Drop any pipelines warmed up with the link-only vertex module. Recreate
+    // the resource layout so these blocks are visible to the mesh stage.
+    resetLayout(context);
+    mOriginalShaderInfo.nativeMesh         = std::move(mesh);
+    mOriginalShaderInfo.nativeTask         = std::move(task);
+    mOriginalShaderInfo.primitiveLocations = primitiveLocations;
+    ANGLE_TRY(createPipelineLayout(context, &context->getPipelineLayoutCache(),
+                                   &context->getDescriptorSetLayoutCache(), nullptr));
+    return initializeDescriptorPools(context, &context->getDescriptorSetLayoutCache(),
+                                     &context->getMetaDescriptorPools());
 }
 
 void ProgramExecutableVk::resetLayout(ContextVk *contextVk)
@@ -1243,7 +1335,16 @@ void ProgramExecutableVk::addInterfaceBlockDescriptorSetDesc(
 
         const VkShaderStageFlags activeStages = gl_vk::GetShaderStageFlags(info.activeStages);
 
-        descOut->addBinding(info.binding, descType, arraySize, activeStages, nullptr);
+        VkShaderStageFlags stages = activeStages;
+        if (isNativeMesh() && info.activeStages[gl::ShaderType::Vertex])
+        {
+            stages = (stages & ~VK_SHADER_STAGE_VERTEX_BIT) | VK_SHADER_STAGE_MESH_BIT_EXT;
+            if (!mOriginalShaderInfo.nativeTask.empty())
+            {
+                stages |= VK_SHADER_STAGE_TASK_BIT_EXT;
+            }
+        }
+        descOut->addBinding(info.binding, descType, arraySize, stages, nullptr);
     }
 }
 
@@ -1395,7 +1496,14 @@ angle::Result ProgramExecutableVk::addTextureDescriptorSetDesc(
         const ShaderInterfaceVariableInfo &info = mVariableInfoMap.getVariableById(
             firstShaderType, samplerUniform.getId(firstShaderType));
 
-        const VkShaderStageFlags activeStages = gl_vk::GetShaderStageFlags(info.activeStages);
+        VkShaderStageFlags activeStages = gl_vk::GetShaderStageFlags(info.activeStages);
+        if (isNativeMesh() && info.activeStages[gl::ShaderType::Vertex])
+        {
+            const auto &name = mExecutable->getUniformNameByIndex(uniformIndex);
+            activeStages = (activeStages & ~VK_SHADER_STAGE_VERTEX_BIT) |
+                           (name.compare(0, 9, "ngeMeshT_") == 0 ? VK_SHADER_STAGE_TASK_BIT_EXT
+                                                                 : VK_SHADER_STAGE_MESH_BIT_EXT);
+        }
 
         // TODO: https://issuetracker.google.com/issues/158215272: how do we handle array of
         // immutable samplers?
@@ -1786,9 +1894,17 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
         // Note that currently the default uniform block is added unconditionally.
         ASSERT(info.activeStages[shaderType]);
 
-        mDefaultUniformAndXfbSetDesc.addBinding(info.binding,
-                                                VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1,
-                                                gl_vk::kShaderStageMap[shaderType], nullptr);
+        VkShaderStageFlags stages = gl_vk::kShaderStageMap[shaderType];
+        if (isNativeMesh() && shaderType == gl::ShaderType::Vertex)
+        {
+            stages = VK_SHADER_STAGE_MESH_BIT_EXT;
+            if (!mOriginalShaderInfo.nativeTask.empty())
+            {
+                stages |= VK_SHADER_STAGE_TASK_BIT_EXT;
+            }
+        }
+        mDefaultUniformAndXfbSetDesc.addBinding(
+            info.binding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, stages, nullptr);
         numDefaultUniformDescriptors++;
     }
 
@@ -1954,8 +2070,23 @@ angle::Result ProgramExecutableVk::createPipelineLayout(
 
     pipelineLayoutDesc.updatePushConstantRange(pushConstantShaderStageFlags, 0, pushConstantSize);
 
-    ANGLE_TRY(pipelineLayoutCache->getPipelineLayout(context, pipelineLayoutDesc,
-                                                     mDescriptorSetLayouts, &mPipelineLayout));
+    // Capabilities are the first instructions after the five-word SPIR-V header.
+    // Read the original blobs so binary loads and separable stages follow the same path.
+    mHasTextureTable = false;
+    for (gl::ShaderType stage : linkedShaderStages)
+    {
+        const auto &blob = mOriginalShaderInfo.getSpirvBlobs()[stage];
+        for (size_t i = 5; i + 1 < blob.size() && blob[i] == ((2u << 16) | spv::OpCapability); i += 2)
+        {
+            if (blob[i + 1] == spv::CapabilitySampledImageArrayNonUniformIndexingEXT)
+                mHasTextureTable = true;
+        }
+    }
+    ANGLE_VK_CHECK(context, !mHasTextureTable || renderer->supportsTextureTable(),
+                   VK_ERROR_FEATURE_NOT_PRESENT);
+    ANGLE_TRY(pipelineLayoutCache->getPipelineLayout(
+        context, pipelineLayoutDesc, mDescriptorSetLayouts, &mPipelineLayout,
+        mHasTextureTable ? renderer->getTextureTableLayout() : VK_NULL_HANDLE));
 
     mDefaultUniformDynamicDescriptorOffsets.clear();
     mDefaultUniformDynamicDescriptorOffsets.resize(mExecutable->getLinkedShaderStageCount(), 0);

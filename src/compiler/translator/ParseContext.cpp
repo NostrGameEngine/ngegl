@@ -10621,9 +10621,19 @@ TIntermTyped *TParseContext::addNonConstructorFunctionCallImpl(TFunctionLookup *
                 TIntermAggregate::CreateBuiltInFunctionCall(*fnCandidate, &fnCall->arguments());
             callNode->setLine(loc);
 
+            if (fnCandidate->getBuiltInOp() == EOpHiZQueryNGE)
+            {
+                mUsesHiZQuery = true;
+            }
             if (UsesDerivatives(callNode))
             {
                 mUsesDerivatives = true;
+            }
+
+            if (BuiltInGroup::IsBindlessTexture(op))
+            {
+                if (mShaderType != GL_FRAGMENT_SHADER && mShaderType != GL_COMPUTE_SHADER)
+                    error(loc, "requires a fragment or compute shader", fnCandidate->name());
             }
 
             if (BuiltInGroup::IsRayQuery(op) && fnCandidate->getParamCount() == 2 &&

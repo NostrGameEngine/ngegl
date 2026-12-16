@@ -19,6 +19,7 @@
 #include "libANGLE/Display.h"
 #include "libANGLE/Program.h"
 #include "libANGLE/Semaphore.h"
+#include "libANGLE/Shader.h"
 #include "libANGLE/ShareGroup.h"
 #include "libANGLE/Surface.h"
 #include "libANGLE/angletypes.h"
@@ -48,8 +49,293 @@
 #include <iostream>
 #include <sstream>
 
+#include "glslang/Public/ResourceLimits.h"
+#include "glslang/Public/ShaderLang.h"
+#include "SPIRV/GlslangToSpv.h"
+
 namespace rx
 {
+namespace
+{
+bool CompileMeshStage(EShLanguage stage,
+                      const std::string &text,
+                      std::vector<uint32_t> *out,
+                      bool addDepthCorrection = false)
+{
+    struct CompilerLifetime
+    {
+        const bool ready = glslang::InitializeProcess();
+        ~CompilerLifetime()
+        {
+            if (ready)
+            {
+                glslang::FinalizeProcess();
+            }
+        }
+    };
+    const CompilerLifetime compiler;
+    if (!compiler.ready)
+    {
+        return false;
+    }
+    glslang::TShader shader(stage);
+    if (addDepthCorrection)
+    {
+        shader.setPreamble("#define NGE_VULKAN_DEPTH_CORRECTION 1\n");
+    }
+    const char *input = text.c_str();
+    shader.setStrings(&input, 1);
+    shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, 460);
+    shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_2);
+    shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_5);
+    constexpr EShMessages messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
+    if (!shader.parse(GetDefaultResources(), 460, false, messages))
+    {
+        WARN() << shader.getInfoLog();
+        return false;
+    }
+    glslang::TProgram program;
+    program.addShader(&shader);
+    if (!program.link(messages))
+    {
+        WARN() << program.getInfoLog();
+        return false;
+    }
+    glslang::GlslangToSpv(*program.getIntermediate(stage), *out);
+    return !out->empty();
+}
+}  // namespace
+
+bool ContextVk::canUseNativeMesh(const gl::NativeMeshSource &source) const
+{
+    const auto &limits = mRenderer->getMeshProperties();
+    if (!mRenderer->supportsNativeMesh() ||
+        (!source.task.empty() && !mRenderer->supportsTaskStage()) ||
+        source.vertices > limits.maxMeshOutputVertices ||
+        source.primitives > limits.maxMeshOutputPrimitives ||
+        (source.cull && source.degree != 3 &&
+         mRenderer->getPhysicalDeviceProperties().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU))
+    {
+        return false;
+    }
+    for (const auto &field : source.fields)
+    {
+        if (field.primitive && field.location >= 64)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ContextVk::prepareNativeMesh(const gl::Context *context,
+                                  const gl::NativeMeshSource &source,
+                                  const gl::MeshProgramNGE &p)
+{
+    const auto &limits = mRenderer->getMeshProperties();
+    auto fitsStage     = [&](GLuint id, const uint32_t *maxSize, uint32_t maxInvocations) {
+        const auto &stage =
+            context->getProgramNoResolveLink(gl::ShaderProgramID{id})->getExecutable();
+        const auto &size = stage.getComputeShaderLocalSize();
+        return uint32_t(size[0]) <= maxSize[0] && uint32_t(size[1]) <= maxSize[1] &&
+               uint32_t(size[2]) <= maxSize[2] &&
+               uint64_t(size[0]) * size[1] * size[2] <= maxInvocations;
+    };
+    // Round up the export budget to device granularity, including the position.
+    const auto roundUp = [](uint32_t count, uint32_t multiple) {
+        return ((count + multiple - 1) / multiple) * multiple;
+    };
+    const size_t channels = 4 * (source.fields.size() + 1);
+    const size_t outputBytes =
+        channels * 4 * roundUp(source.vertices, limits.meshOutputPerVertexGranularity) +
+        16 * roundUp(source.primitives, limits.meshOutputPerPrimitiveGranularity);
+    const size_t sharedBytes = (channels + 4) * 4 * source.vertices + 20 * source.primitives + 16;
+    if (!fitsStage(p.mesh, limits.maxMeshWorkGroupSize, limits.maxMeshWorkGroupInvocations) ||
+        channels > limits.maxMeshOutputComponents || outputBytes > limits.maxMeshOutputMemorySize ||
+        outputBytes + p.payloadBytes > limits.maxMeshPayloadAndOutputMemorySize ||
+        sharedBytes > limits.maxMeshSharedMemorySize ||
+        sharedBytes + p.payloadBytes > limits.maxMeshPayloadAndSharedMemorySize)
+    {
+        return false;
+    }
+    if (p.task &&
+        (!fitsStage(p.task, limits.maxTaskWorkGroupSize, limits.maxTaskWorkGroupInvocations) ||
+         p.payloadBytes > limits.maxTaskPayloadSize ||
+         p.payloadBytes + 16 > limits.maxTaskPayloadAndSharedMemorySize ||
+         p.maxChildren > limits.maxMeshWorkGroupTotalCount ||
+         p.maxChildren > limits.maxMeshWorkGroupCount[0] ||
+         p.maxChildren > limits.maxMeshWorkGroupCount[1] ||
+         p.maxChildren > limits.maxMeshWorkGroupCount[2]))
+    {
+        return false;
+    }
+    auto *program = context->getProgramNoResolveLink(gl::ShaderProgramID{p.nativeGraphics});
+    auto &linked  = program->getExecutable();
+    auto *exec    = vk::GetImpl(&linked);
+    std::string meshSource = source.mesh;
+    std::string taskSource = source.task;
+    if (source.slots)
+    {
+        const auto &info = exec->getVariableInfoMap().getDefaultUniformInfo(gl::ShaderType::Vertex);
+        for (auto *stage : {&meshSource, &taskSource})
+        {
+            const size_t tag = stage->find("NGE_UNIFORM_LAYOUT");
+            if (tag != std::string::npos)
+            {
+                stage->replace(tag, sizeof("NGE_UNIFORM_LAYOUT") - 1,
+                               "layout(std140,set=" + std::to_string(info.descriptorSet) +
+                                   ",binding=" + std::to_string(info.binding) + ")");
+            }
+        }
+    }
+    for (uint32_t slot = 0; slot < linked.getSamplerBindings().size(); ++slot)
+    {
+        const auto index    = linked.getUniformIndexFromSamplerIndex(slot);
+        const auto &sampler = linked.getUniforms()[index];
+        if (!sampler.isActive(gl::ShaderType::Vertex))
+        {
+            continue;
+        }
+        const auto &name = linked.getUniformNameByIndex(index);
+        const auto &info = exec->getVariableInfoMap().getVariableById(
+            gl::ShaderType::Vertex, sampler.getId(gl::ShaderType::Vertex));
+        auto &stage = name.compare(0, 9, "ngeMeshT_") == 0 ? taskSource : meshSource;
+        if (name.size() <= 9)
+        {
+            return false;
+        }
+        const auto at = stage.find("uniform highp sampler2D " + name.substr(9) + ";");
+        if (at == std::string::npos)
+        {
+            return false;
+        }
+        stage.insert(at, "layout(set=" + std::to_string(info.descriptorSet) +
+                             ",binding=" + std::to_string(info.binding) + ") ");
+    }
+    // Use the descriptor numbering assigned by ANGLE when linking the interface.
+    // The ESSL binding is the GL binding point, not the Vulkan descriptor index.
+    for (const auto &block : linked.getShaderStorageBlocks())
+    {
+        if (!block.isActive(gl::ShaderType::Vertex))
+        {
+            continue;
+        }
+        const auto &info = exec->getVariableInfoMap().getVariableById(
+            gl::ShaderType::Vertex, block.getId(gl::ShaderType::Vertex));
+        for (auto *stage : {&meshSource, &taskSource})
+        {
+            const auto name = stage->find("readonly buffer " + block.name + " {");
+            if (name == std::string::npos)
+            {
+                continue;
+            }
+            const auto start = stage->rfind("layout ( std430 , binding", name);
+            if (start == std::string::npos)
+            {
+                return false;
+            }
+            stage->replace(start, name - start,
+                           "layout(std430,set=" + std::to_string(info.descriptorSet) +
+                               ",binding=" + std::to_string(info.binding) + ") ");
+        }
+    }
+    if (meshSource.find("layout ( std430 , binding") != std::string::npos ||
+        taskSource.find("layout ( std430 , binding") != std::string::npos)
+    {
+        return false;
+    }
+    // The GL linker packs varyings by type and may eliminate unused outputs.
+    // The external mesh module must use the final Vulkan locations of the
+    // surrogate vertex shader, including component packing.
+    const auto *vertex = program->getAttachedShader(gl::ShaderType::Vertex);
+    if (!vertex)
+    {
+        return false;
+    }
+    const auto &outputs   = vertex->getCompiledState()->outputVaryings;
+    const auto &variables = exec->getVariableInfoMap();
+    auto linkedOutput = [&](uint32_t id) {
+        return id >= sh::vk::spirv::kIdShaderVariablesBegin &&
+               variables.hasVariable(gl::ShaderType::Vertex, id);
+    };
+    uint32_t nextLocation = 0;
+    for (const auto &output : outputs)
+    {
+        if (linkedOutput(output.id))
+        {
+            const auto &info = variables.getVariableById(gl::ShaderType::Vertex, output.id);
+            if (info.location != ShaderInterfaceVariableInfo::kInvalid)
+            {
+                nextLocation = std::max(nextLocation, info.location + 1);
+            }
+        }
+    }
+    uint64_t primitiveLocations = 0;
+    for (const auto &field : source.fields)
+    {
+        uint32_t location  = ShaderInterfaceVariableInfo::kInvalid;
+        uint32_t component = ShaderInterfaceVariableInfo::kInvalid;
+        for (const auto &output : outputs)
+        {
+            if (output.name == field.name && linkedOutput(output.id))
+            {
+                const auto &info = variables.getVariableById(gl::ShaderType::Vertex, output.id);
+                location = info.location;
+                component = info.component;
+                break;
+            }
+        }
+        if (location == ShaderInterfaceVariableInfo::kInvalid)
+        {
+            location = nextLocation++;
+        }
+        if (location >= 64 || 4 * (location + 1) > limits.maxMeshOutputComponents)
+        {
+            return false;
+        }
+        const auto name = meshSource.find(" ngeOut" + field.name + "[];");
+        const auto decl = meshSource.rfind("layout(location=", name);
+        const auto end = meshSource.find(')', decl);
+        if (name == std::string::npos || decl == std::string::npos || end >= name)
+        {
+            return false;
+        }
+        std::string layout = "layout(location=" + std::to_string(location);
+        if (component != ShaderInterfaceVariableInfo::kInvalid && component != 0)
+        {
+            layout += ",component=" + std::to_string(component);
+        }
+        meshSource.replace(decl, end - decl, layout);
+        if (field.primitive)
+        {
+            primitiveLocations |= uint64_t{1} << location;
+        }
+    }
+    std::vector<uint32_t> mesh, task;
+    // Match ShaderVk's vertex path. With VK_EXT_depth_clip_control the viewport
+    // already accepts GL clip coordinates and performs the depth conversion.
+    const bool addDepthCorrection = !getFeatures().supportsDepthClipControl.enabled;
+    if (!CompileMeshStage(EShLangMesh, meshSource, &mesh, addDepthCorrection) ||
+        (p.task && !CompileMeshStage(EShLangTask, taskSource, &task)))
+    {
+        return false;
+    }
+    return exec->installMesh(this, std::move(mesh), std::move(task), primitiveLocations) ==
+           angle::Result::Continue;
+}
+
+bool ContextVk::acceptsMeshGrid(const gl::MeshProgramNGE &p, gl::NativeMeshGrid grid) const
+{
+    const auto &limits = mRenderer->getMeshProperties();
+    const auto *dim    = p.task ? limits.maxTaskWorkGroupCount : limits.maxMeshWorkGroupCount;
+    const auto count =
+        p.task ? limits.maxTaskWorkGroupTotalCount : limits.maxMeshWorkGroupTotalCount;
+    return mCurrentRotationDrawFramebuffer == SurfaceRotation::Identity &&
+           mState.getClipDepthMode() == gl::ClipDepthMode::NegativeOneToOne &&
+           !mState.isRasterizerDiscardEnabled() && grid.x <= dim[0] && grid.y <= dim[1] &&
+           grid.z <= dim[2] && uint64_t(grid.x) * grid.y * grid.z <= count;
+}
+
 namespace
 {
 // If the total size of copyBufferToImage commands in the outside command buffer reaches the
@@ -1372,6 +1658,7 @@ void ContextVk::onDestroy(const gl::Context *context)
     mShareGroupVk->cleanupRefCountedEventGarbage();
 
     mDefaultUniformStorage.release(this);
+    mRenderer->collectGarbage(mTextureTable.getResourceUse(), &mTextureTable.pool);
     mEmptyBuffer.release(this);
 
     for (auto &entry : mNullStorageImages)
@@ -1746,7 +2033,29 @@ angle::Result ContextVk::setupDraw(const gl::Context *context,
                                    DirtyBits dirtyBitMask)
 {
     ANGLE_TRY(syncActiveTextureMipTails());
+    // Mesa software Vulkan can drop the first vertex draw after a mesh
+    // pipeline in the same submission. Split only this transition, without
+    // a host wait or a flush between consecutive mesh draws.
+    if (!nativeMeshGrid && mPreviousDrawWasMesh &&
+        mRenderer->getPhysicalDeviceProperties().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
+    {
+        ANGLE_TRY(flushAndSubmitCommands(nullptr, nullptr, QueueSubmitReason::GLFlush));
+    }
+    mPreviousDrawWasMesh = nativeMeshGrid != nullptr;
+    // A mesh pipeline has no input assembly. Leave these dirty for the next vertex draw.
+    if (nativeMeshGrid)
+    {
+        dirtyBitMask.reset(DIRTY_BIT_VERTEX_BUFFERS);
+        dirtyBitMask.reset(DIRTY_BIT_DYNAMIC_PRIMITIVE_TOPOLOGY);
+        dirtyBitMask.reset(DIRTY_BIT_DYNAMIC_PRIMITIVE_RESTART_ENABLE);
+        dirtyBitMask.reset(DIRTY_BIT_DYNAMIC_PATCH_CONTROL_POINTS);
+    }
     ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
+    if (executableVk->hasTextureTable())
+    {
+        ANGLE_TRY(prepareTextureTable(context));
+        mGraphicsDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+    }
     if (executableVk->hasAccelerationStructures())
     {
         if (!mRenderer->supportsNativeRayQuery() &&
@@ -2154,6 +2463,11 @@ angle::Result ContextVk::setupDispatch(const gl::Context *context)
         mComputeDirtyBits.set(DIRTY_BIT_UNIFORMS);
     }
 
+    if (executableVk->hasTextureTable())
+    {
+        ANGLE_TRY(prepareTextureTable(context));
+        mComputeDirtyBits.set(DIRTY_BIT_DESCRIPTOR_SETS);
+    }
     if (executableVk->hasAccelerationStructures())
     {
         mComputeDirtyBits.set(DIRTY_BIT_SHADER_RESOURCES);
@@ -2439,7 +2753,7 @@ angle::Result ContextVk::createGraphicsPipeline()
     {
         // Not found in cache
         ASSERT(descPtr == nullptr);
-        if (!getFeatures().supportsGraphicsPipelineLibrary.enabled)
+        if (!getFeatures().supportsGraphicsPipelineLibrary.enabled || executableVk->isNativeMesh())
         {
             ANGLE_TRY(executableVk->createGraphicsPipeline(
                 this, vk::GraphicsPipelineSubset::Complete, &pipelineCache, PipelineSource::Draw,
@@ -2836,6 +3150,89 @@ angle::Result ContextVk::handleDirtyComputePipelineBinding(DirtyBits::Iterator *
         mCurrentComputePipeline->getPipeline());
     mOutsideRenderPassCommands->retainResource(mCurrentComputePipeline);
 
+    return angle::Result::Continue;
+}
+
+angle::Result ContextVk::prepareTextureTable(const gl::Context *context)
+{
+    ANGLE_CHECK(mErrors, context->getExtensions().bindlessTextureNGE,
+                "Bindless textures unavailable", GL_INVALID_OPERATION);
+    const auto &table = context->getTextureTable();
+    if (mTextureTable.revision == table.revision)
+        return angle::Result::Continue;
+
+    ANGLE_TRY(context->syncTextureTable());
+    std::vector<TextureVk *> textures;
+    textures.reserve(table.entries.size() + 2);
+    auto describe = [&](gl::Texture *object, VkDescriptorImageInfo *out) -> angle::Result {
+        TextureVk *texture = vk::GetImpl(object);
+        ANGLE_TRY(texture->ensureImageAndReadViewsInitialized(this, ImageMipLevels::EnabledLevels));
+        out->sampler = texture->getSampler(false).get().getHandle();
+        out->imageView = texture->getReadImageView(
+            object->getSamplerState().getSRGBDecode(), false, false).getHandle();
+        out->imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        textures.push_back(texture);
+        return angle::Result::Continue;
+    };
+
+    // Populate every element, including holes. No partially-bound descriptors,
+    // null-descriptor feature or host-side pixel copies are needed.
+    std::vector<VkDescriptorImageInfo> images(angle::bindless::kCount);
+    for (bool cube : {false, true})
+    {
+        gl::Texture *fallback = nullptr;
+        ANGLE_TRY(getIncompleteTexture(context, cube ? gl::TextureType::CubeMap : gl::TextureType::_2D,
+                                       gl::SamplerFormat::Float, &fallback));
+        VkDescriptorImageInfo info = {};
+        ANGLE_TRY(describe(fallback, &info));
+        std::fill_n(images.begin() + (cube ? angle::bindless::k2D : 0),
+                    cube ? angle::bindless::kCube : angle::bindless::k2D, info);
+    }
+    for (const auto &item : table.entries)
+    {
+        gl::Texture *texture = item.second.texture.get();
+        if (texture->isSamplerComplete(context, nullptr))
+            ANGLE_TRY(describe(texture, &images[item.first]));
+    }
+
+    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, angle::bindless::kCount};
+    VkDescriptorPoolCreateInfo poolInfo = {};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &size;
+    vk::DescriptorPool pool;
+    ANGLE_VK_TRY(this, pool.init(getDevice(), poolInfo));
+    const VkDescriptorSetLayout layout = mRenderer->getTextureTableLayout();
+    VkDescriptorSetAllocateInfo alloc = {};
+    alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    alloc.descriptorPool = pool.getHandle();
+    alloc.descriptorSetCount = 1;
+    alloc.pSetLayouts = &layout;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    const VkResult status = pool.allocateDescriptorSets(getDevice(), alloc, &set);
+    if (status != VK_SUCCESS)
+    {
+        pool.destroy(getDevice());
+        ANGLE_VK_TRY(this, status);
+    }
+    std::array<VkWriteDescriptorSet, 2> writes = {};
+    for (uint32_t i = 0; i < writes.size(); ++i)
+    {
+        writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[i].dstSet = set;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = i == 0 ? angle::bindless::k2D : angle::bindless::kCube;
+        writes[i].descriptorType = size.type;
+        writes[i].pImageInfo = &images[i == 0 ? 0 : angle::bindless::k2D];
+    }
+    vkUpdateDescriptorSets(getDevice(), 2, writes.data(), 0, nullptr);
+    mRenderer->collectGarbage(mTextureTable.getResourceUse(), &mTextureTable.pool);
+    mTextureTable.pool = std::move(pool);
+    mTextureTable.set = set;
+    mTextureTable.textures = std::move(textures);
+    mTextureTable.revision = table.revision;
     return angle::Result::Continue;
 }
 
@@ -3837,32 +4234,26 @@ angle::Result ContextVk::handleDirtyGraphicsDynamicFragmentShadingRate(
     // Note: Combiner ops are KEEP by default, and don't exist with the QCOM extension.
     const std::array<gl::CombinerOp, 2> &combinerOps = getState().getShadingRateCombinerOps();
 
-    VkFragmentShadingRateCombinerOpKHR vkCombinerOp0 =
-        VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
-    switch (combinerOps[0])
-    {
-        case gl::CombinerOp::Keep:
-            vkCombinerOp0 = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
-            break;
-        case gl::CombinerOp::Replace:
-            vkCombinerOp0 = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR;
-            break;
-        case gl::CombinerOp::Min:
-            vkCombinerOp0 = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MIN_KHR;
-            break;
-        case gl::CombinerOp::Max:
-            vkCombinerOp0 = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR;
-            break;
-        case gl::CombinerOp::Mul:
-            vkCombinerOp0 = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR;
-            break;
-        default:
-            UNREACHABLE();
-            return angle::Result::Stop;
-    }
-
+    const auto convert = [](gl::CombinerOp op) {
+        switch (op)
+        {
+            case gl::CombinerOp::Keep:
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
+            case gl::CombinerOp::Replace:
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR;
+            case gl::CombinerOp::Min:
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MIN_KHR;
+            case gl::CombinerOp::Max:
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR;
+            case gl::CombinerOp::Mul:
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR;
+            default:
+                UNREACHABLE();
+                return VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
+        }
+    };
     VkFragmentShadingRateCombinerOpKHR shadingRateCombinerOp[2] = {
-        vkCombinerOp0, VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};
+        convert(combinerOps[0]), convert(combinerOps[1])};
 
     // If foveated rendering is enabled with the QCOM extension, combiner op [1] should be REPLACE.
     if (isFoveationEnabled)
@@ -3910,6 +4301,25 @@ angle::Result ContextVk::handleDirtyDescriptorSetsImpl(CommandBufferHelperT *com
     }
 
     ProgramExecutableVk *executableVk = vk::GetImpl(mState.getProgramExecutable());
+    if (executableVk->hasTextureTable())
+    {
+        // A table change must not force rebuilding the ordinary sampler descriptors.
+        const auto access = pipelineType == PipelineType::Compute
+                                ? vk::ImageAccess::ComputeShaderReadOnly
+                                : vk::ImageAccess::AllGraphicsShadersReadOnly;
+        for (TextureVk *texture : mTextureTable.textures)
+        {
+            auto &image = texture->getImage();
+            commandBufferHelper->imageRead(this, image.getAspectFlags(), access, &image);
+        }
+        commandBufferHelper->retainResource(&mTextureTable);
+        commandBufferHelper->getCommandBuffer().bindDescriptorSets(
+            executableVk->getPipelineLayout(),
+            pipelineType == PipelineType::Compute ? VK_PIPELINE_BIND_POINT_COMPUTE
+                                                   : VK_PIPELINE_BIND_POINT_GRAPHICS,
+            static_cast<DescriptorSetIndex>(angle::bindless::kDescriptorSet), 1,
+            &mTextureTable.set, 0, nullptr);
+    }
     return executableVk->bindDescriptorSets(this, getCurrentFrameCount(), commandBufferHelper,
                                             &commandBufferHelper->getCommandBuffer(), pipelineType);
 }
@@ -4142,7 +4552,15 @@ angle::Result ContextVk::drawArrays(const gl::Context *context,
     {
         ANGLE_TRY(setupDraw(context, mode, first, count, 0, 1, gl::DrawElementsType::InvalidEnum,
                             nullptr, mNonIndexedDirtyBitsMask));
-        mRenderPassCommandBuffer->draw(clampedVertexCount, first);
+        if (nativeMeshGrid)
+        {
+            mRenderPassCommandBuffer->drawMeshTasks(mRenderer->getMeshDraw(), nativeMeshGrid->x,
+                                                    nativeMeshGrid->y, nativeMeshGrid->z);
+        }
+        else
+        {
+            mRenderPassCommandBuffer->draw(clampedVertexCount, first);
+        }
     }
 
     return angle::Result::Continue;
@@ -4444,6 +4862,13 @@ angle::Result ContextVk::multiDrawArraysIndirectHelper(const gl::Context *contex
 
     ANGLE_TRY(setupIndirectDraw(context, mode, mNonIndexedDirtyBitsMask, currentIndirectBuf));
 
+    if (nativeMeshGrid)
+    {
+        mRenderPassCommandBuffer->drawMeshTasksIndirect(
+            mRenderer->getMeshDrawIndirect(), currentIndirectBuf->getBuffer().getHandle(),
+            currentIndirectBuf->getOffset() + currentIndirectBufOffset);
+        return angle::Result::Continue;
+    }
     mRenderPassCommandBuffer->drawIndirect(
         currentIndirectBuf->getBuffer(), currentIndirectBuf->getOffset() + currentIndirectBufOffset,
         drawcount, vkStride);

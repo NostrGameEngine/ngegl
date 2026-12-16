@@ -2068,6 +2068,13 @@ bool ValidateGetFramebufferParameterivMESA(const Context *context,
                                            FramebufferParameter pnamePacked,
                                            const GLint *params);
 
+// GL_NGE_bindless_texture
+bool ValidateBindTextureSlotNGE(const Context *context,
+                                angle::EntryPoint entryPoint,
+                                GLenum target,
+                                GLuint slot,
+                                TextureID texturePacked);
+
 // GL_NGE_ray_query
 bool ValidateGenAccelerationStructures(const Context *context,
                                        angle::EntryPoint entryPoint,

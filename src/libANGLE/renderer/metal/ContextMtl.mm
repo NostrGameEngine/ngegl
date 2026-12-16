@@ -545,6 +545,62 @@ angle::Result ContextMtl::drawArraysImpl(const gl::Context *context,
     {
         return angle::Result::Continue;
     }
+    if (nativeMeshGrid)
+    {
+        bool noOp = false;
+        ANGLE_TRY(setupDraw(context, first, count, 0, gl::DrawElementsType::InvalidEnum, nullptr,
+                            false, &noOp));
+        if (!noOp)
+        {
+            const bool flip = mDrawFramebuffer->getFlipY() ==
+                              (mState.getClipOrigin() == gl::ClipOrigin::UpperLeft);
+            for (const auto *streams : {&mExecutable->meshStreams, &mExecutable->objectStreams})
+            {
+                for (const auto &stream : *streams)
+                {
+                    const auto &binding = mState.getIndexedShaderStorageBuffer(stream.first);
+                    ANGLE_CHECK(this, binding.get(), "Missing mesh input buffer",
+                                GL_INVALID_OPERATION);
+                    mRenderEncoder.setMeshBuffer(mtl::GetImpl(binding.get())->getCurrentBuffer(),
+                                                 static_cast<size_t>(binding.getOffset()),
+                                                 stream.second,
+                                                 streams == &mExecutable->objectStreams);
+                }
+            }
+            auto uniforms = [&](GLuint id) -> const angle::MemoryBuffer * {
+                if (!id)
+                {
+                    return nullptr;
+                }
+                const auto &stage =
+                    context->getProgramNoResolveLink(gl::ShaderProgramID{id})->getExecutable();
+                return &mtl::GetImpl(&stage)->meshStageUniforms();
+            };
+            mtl::BufferRef indirect;
+            if (nativeMeshGrid->indirect)
+            {
+                indirect = mtl::GetImpl(mState.getTargetBuffer(gl::BufferBinding::DrawIndirect))
+                               ->getCurrentBuffer();
+            }
+            mRenderEncoder.drawMesh(
+                MTLSizeMake(nativeMeshGrid->x, nativeMeshGrid->y, nativeMeshGrid->z),
+                mExecutable->meshThreads, mExecutable->objectThreads, flip, indirect,
+                uniforms(mExecutable->meshUniformProgram),
+                uniforms(mExecutable->objectUniformProgram));
+#if defined(__MAC_15_0) || defined(__IPHONE_18_0)
+            // Instrumented object/mesh draws can hang when batched on Apple M2.
+            // Isolate them without waiting on the CPU or changing production batching.
+            if (@available(macOS 15.0, iOS 18.0, *))
+            {
+                if (mExecutable->meshPipeline.get().shaderValidation == MTLShaderValidationEnabled)
+                {
+                    endEncoding(true);
+                }
+            }
+#endif
+        }
+        return angle::Result::Continue;
+    }
     if (!mState.isTransformFeedbackActiveUnpaused() &&
         (mode == gl::PrimitiveMode::TriangleFan || mode == gl::PrimitiveMode::LineLoop ||
          requiresIndexRewrite(context->getState(), mode)))
@@ -598,6 +654,404 @@ angle::Result ContextMtl::drawArraysImpl(const gl::Context *context,
     ANGLE_MTL_XFB_DRAW(DRAW_GENERIC_ARRAY)
 
     return angle::Result::Continue;
+}
+
+bool ContextMtl::canUseNativeMesh(const gl::NativeMeshSource &source) const
+{
+    return !getDisplay()->getFeatures().useComputeMeshShader.enabled && source.vertices <= 256 &&
+           source.primitives <= 256 && (!source.cull || source.degree == 3);
+}
+
+bool ContextMtl::prepareNativeMesh(const gl::Context *context,
+                                   const gl::NativeMeshSource &source,
+                                   const gl::MeshProgramNGE &p)
+{
+    if (@available(macOS 13.0, iOS 16.0, *))
+    {
+        auto &compute =
+            context->getProgramNoResolveLink(gl::ShaderProgramID{p.mesh})->getExecutable();
+        auto &raster     = context->getProgramNoResolveLink(gl::ShaderProgramID{p.nativeGraphics})
+                               ->getExecutable();
+        const auto &size = compute.getComputeShaderLocalSize();
+        const auto &msl  = mtl::GetImpl(&compute)->getComputeShaderInfo().metalShaderSource;
+        const unsigned int lanes = size[0] * size[1] * size[2];
+        size_t outputBytes       = 16 * source.vertices + source.degree * source.primitives;
+        for (const auto &field : source.fields)
+        {
+            outputBytes += 16 * (field.primitive ? source.primitives : source.vertices);
+        }
+        if (!msl || lanes > 128 || outputBytes > 16384)
+        {
+            return false;
+        }
+
+        // Reuse the translated ESSL functions and workgroup storage. Replace the compute
+        // entry point (workspace export) with a Metal mesh entry point (direct export).
+        const std::string &text = *msl;
+        const auto call         = text.find("  _ungeMeshMain(");
+        const auto endCall      = text.find(';', call);
+        const auto start        = text.find("kernel void main0(");
+        const auto params       = text.find("metal::uint3 gl_WorkGroupID [[", start);
+        const auto init         = text.find("  ANGLE_InvocationComputeGlobals ", params);
+        const auto buffers      = text.find("  {", init);
+        const auto end          = text.find("\n}\n", buffers);
+        if (start == std::string::npos || params == std::string::npos ||
+            init == std::string::npos || buffers == std::string::npos || end == std::string::npos ||
+            call >= start || endCall >= start || text.find("_ungeMeshCounts;") == std::string::npos)
+        {
+            return false;
+        }
+        auto *exec = mtl::GetImpl(&raster);
+        // Reuse the translated entry point's argument layout and ANGLE's CPU
+        // uniform shadow. setMeshBytes/setObjectBytes copy into the command stream.
+        auto addUniforms = [&](const std::string &mslText, const gl::ProgramExecutable &stage,
+                               GLuint id, GLuint &owner, std::string &args) {
+            const auto arg = "constant ANGLE_UserUniforms & ANGLE_userUniforms [[buffer(" +
+                             std::to_string(mtl::kDefaultUniformsBindingIndex) + ")]]";
+            if (mslText.find(arg) == std::string::npos)
+            {
+                return mtl::GetImpl(&stage)->meshStageUniforms().size() == 0;
+            }
+            if (mtl::GetImpl(&stage)->meshStageUniforms().size() > 4096)
+            {
+                return false;
+            }
+            owner = id;
+            args += arg + ", ";
+            return true;
+        };
+        auto payloadType = [&](const std::string &mslText) {
+            const size_t field = mslText.find(" _u" + source.payload + ";");
+            if (field == std::string::npos)
+            {
+                return std::string();
+            }
+            const auto first = mslText.find_last_of(" \n", field - 1) + 1;
+            return mslText.substr(first, field - first);
+        };
+        // A sampler is reflected under a stage-specific alias by the raster
+        // program. Keep the actual Metal slots assigned by the compute translator.
+        auto addTextures = [&](const std::string &mslText, const gl::ProgramExecutable &stage,
+                               const char *prefix, std::string &args, std::string &initializers) {
+            const auto &samplers = stage.getSamplerBindings();
+            if (samplers.empty())
+            {
+                return true;
+            }
+            const auto &bindings =
+                mtl::GetImpl(&stage)->getComputeShaderInfo().actualSamplerBindings;
+            const auto entry  = mslText.find("kernel void main0(");
+            const auto first  = mslText.find("metal::texture2d<float>", entry);
+            const auto last   = std::min(mslText.find("device uchar * ", first),
+                                         mslText.find("const device uchar * ", first));
+            const auto env    = mslText.find("ANGLE_TextureEnvs ANGLE_textureEnvs;", last);
+            const auto endEnv = mslText.find("  {", env);
+            if (first == std::string::npos || last == std::string::npos ||
+                endEnv == std::string::npos)
+            {
+                return false;
+            }
+            args += mslText.substr(first, last - first);
+            initializers += mslText.substr(env, endEnv - env);
+            for (uint32_t slot = 0; slot < samplers.size(); ++slot)
+            {
+                const auto index = stage.getUniformIndexFromSamplerIndex(slot);
+                const auto &name = stage.getUniformNameByIndex(index);
+                exec->meshSamplers.emplace(prefix + name, bindings[slot]);
+            }
+            return true;
+        };
+        auto addStreams = [&](const std::string &text, const gl::ProgramExecutable &stage,
+                              const std::string &glsl, auto &streams, std::string &arguments,
+                              std::string &storage) {
+            const auto &info   = mtl::GetImpl(&stage)->getComputeShaderInfo();
+            const auto start   = text.find("kernel void main0(");
+            const auto params  = text.find("metal::uint3 gl_WorkGroupID [[", start);
+            const auto buffers = text.find("  {", params);
+            const auto end     = text.find("\n}\n", buffers);
+            for (size_t block = 0; block < stage.getShaderStorageBlocks().size(); ++block)
+            {
+                const auto &name = stage.getShaderStorageBlocks()[block].name;
+                if (glsl.find("readonly buffer " + name + " {") == std::string::npos)
+                {
+                    continue;
+                }
+                if (block >= info.actualSSBOBindings.size())
+                {
+                    return false;
+                }
+                const uint32_t slot = info.actualSSBOBindings[block];
+                if (slot >= mtl::kMaxComputeStorageBuffers)
+                {
+                    return false;
+                }
+                const auto attr = text.find(" [[buffer(" + std::to_string(slot) + ")]]", start);
+                const auto decl = text.rfind("const device uchar * ", attr);
+                if (attr >= params || decl <= start || decl >= attr)
+                {
+                    return false;
+                }
+                const auto id     = text.substr(decl + 21, attr - decl - 21);
+                const auto assign = text.find(" = " + id + ";", buffers);
+                const auto member = text.rfind("ANGLE_storageBuffers.", assign);
+                if (assign >= end || member <= buffers || member >= assign)
+                {
+                    return false;
+                }
+                arguments += text.substr(decl, text.find(',', attr) - decl) + ", ";
+                storage += text.substr(member, text.find(';', assign) - member + 1) + "\n";
+                streams.emplace_back(stage.getShaderStorageBlockBinding(block), slot);
+            }
+            return true;
+        };
+        std::string loadPayload;
+        std::string arguments, storage;
+        if (!addUniforms(text, compute, p.mesh, exec->meshUniformProgram, arguments) ||
+            !addTextures(text, compute, "ngeMeshM_", arguments, storage) ||
+            !addStreams(text, compute, source.mesh, exec->meshStreams, arguments, storage))
+        {
+            return false;
+        }
+        if (p.task)
+        {
+            auto &stage =
+                context->getProgramNoResolveLink(gl::ShaderProgramID{p.task})->getExecutable();
+            const auto &taskInfo = mtl::GetImpl(&stage)->getComputeShaderInfo();
+            const auto &shape    = stage.getComputeShaderLocalSize();
+            if (!taskInfo.metalShaderSource || shape[0] * shape[1] * shape[2] > 128 ||
+                p.payloadBytes > 16384 || p.maxChildren > 1024)
+            {
+                return false;
+            }
+            const auto &object   = *taskInfo.metalShaderSource;
+            const size_t kernel  = object.find("kernel void main0(");
+            const size_t args    = object.find("metal::uint3 gl_WorkGroupID [[", kernel);
+            const size_t globals = object.find("  ANGLE_InvocationComputeGlobals ", args);
+            const size_t block   = object.find("  {", globals);
+            const size_t finish  = object.find("\n}\n", block);
+            const size_t invoke  = object.find("  _ungeMeshMain(");
+            const size_t semi    = object.find(';', invoke);
+            std::string objectArgs, storePayload, objectStorage;
+            if (args == std::string::npos || finish == std::string::npos || semi >= kernel ||
+                !addUniforms(object, stage, p.task, exec->objectUniformProgram, objectArgs) ||
+                !addTextures(object, stage, "ngeMeshT_", objectArgs, objectStorage) ||
+                !addStreams(object, stage, source.task, exec->objectStreams, objectArgs,
+                            objectStorage))
+            {
+                return false;
+            }
+            if (!source.payload.empty())
+            {
+                const auto type     = payloadType(object);
+                const auto meshType = payloadType(text);
+                if (type.empty() || meshType.empty())
+                {
+                    return false;
+                }
+                objectArgs += "object_data " + type + " &data [[payload]], ";
+                arguments += "const object_data " + meshType + " &data [[payload]], ";
+                storePayload = "data=ANGLE_sharedGlobals._u" + source.payload + ";\n";
+                loadPayload  = "if(gl_LocalInvocationIndex==0u) ANGLE_sharedGlobals._u" +
+                               source.payload + "=data;\n";
+            }
+            std::ostringstream o;
+            o << object.substr(0, kernel)
+              << "\n[[object]] void ngeNativeObject(metal::mesh_grid_properties next, "
+              << objectArgs << "metal::uint3 grid [[threadgroups_per_grid]], "
+              << object.substr(args, block - args) << "ANGLE_StorageBuffers ANGLE_storageBuffers;\n"
+              << objectStorage << R"(
+    threadgroup ANGLE_SharedGlobals ANGLE_sharedGlobals;
+    ANGLE_NonConstGlobals ANGLE_nonConstGlobals;
+    ANGLE_initGlobals(ANGLE_nonConstGlobals);
+    ANGLE_nonConstGlobals._ungeMeshID=gl_WorkGroupID;
+    ANGLE_nonConstGlobals._ungeMeshGrid=grid;
+    if(gl_LocalInvocationIndex==0u) ANGLE_sharedGlobals._ungeMeshChildren=metal::uint3(0u);
+    metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup);
+)" << object.substr(invoke, semi - invoke + 1)
+              << R"(
+    metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup);
+    if(gl_LocalInvocationIndex==0u) {
+        metal::uint3 c=ANGLE_sharedGlobals._ungeMeshChildren;
+        const uint limit=)"
+              << p.maxChildren << R"(u;
+        if(metal::all(c>0u) && c.x<=limit && c.y<=limit/c.x && c.z<=limit/(c.x*c.y)) {
+)" << storePayload
+              << R"(
+            next.set_threadgroups_per_grid(c);
+        } else {
+            next.set_threadgroups_per_grid(metal::uint3(0u));
+        }
+    }
+)" << object.substr(finish);
+            NSError *objectError       = nil;
+            auto opts                  = angle::adoptObjCPtr([[MTLCompileOptions alloc] init]);
+            opts.get().languageVersion = MTLLanguageVersion3_0;
+            auto library               = angle::adoptObjCPtr([getDisplay()->getMetalDevice()
+                newLibraryWithSource:[NSString stringWithUTF8String:o.str().c_str()]
+                             options:opts.get()
+                               error:&objectError]);
+            if (!library)
+            {
+                WARN() << objectError.localizedDescription.UTF8String;
+                return false;
+            }
+            exec->objectFunction =
+                angle::adoptObjCPtr([library.get() newFunctionWithName:@"ngeNativeObject"]);
+            if (!exec->objectFunction)
+            {
+                return false;
+            }
+            exec->objectThreads = MTLSizeMake(shape[0], shape[1], shape[2]);
+        }
+        std::ostringstream s;
+        s << text.substr(0, start) << "\nstruct NgeVertex { metal::float4 position [[position]];\n";
+        if (source.degree == 1)
+        {
+            s << "float size [[point_size]];\n";
+        }
+        std::ostringstream primitive;
+        for (const auto &f : source.fields)
+        {
+            std::string t = f.type;
+            if (t.find("vec") == 0)
+            {
+                t.replace(0, 3, "float");
+            }
+            else if (t.find("ivec") == 0)
+            {
+                t.replace(0, 4, "int");
+            }
+            else if (t.find("uvec") == 0)
+            {
+                t.replace(0, 4, "uint");
+            }
+            auto &fields = f.primitive ? primitive : s;
+            fields << (t == "float" || t == "int" || t == "uint" ? "" : "metal::") << t << " _u"
+                   << f.name;
+            if (source.vertex.find("layout(location=" + std::to_string(f.location) + ")") !=
+                std::string::npos)
+            {
+                fields << " [[user(ANGLE_loc_" << f.location << ")]]";
+            }
+            fields << ";\n";
+        }
+        const bool hasPrimitive = !primitive.str().empty();
+        const char *topology    = source.degree == 1   ? "point"
+                                  : source.degree == 2 ? "line"
+                                                       : "triangle";
+        s << "};\n";
+        if (hasPrimitive)
+        {
+            s << "struct NgePrimitive {" << primitive.str() << "};\n";
+        }
+        s << "[[mesh]] void ngeNativeMesh(metal::mesh<NgeVertex,"
+          << (hasPrimitive ? "NgePrimitive" : "void") << "," << source.vertices << ","
+          << source.primitives << ",metal::topology::" << topology << "> output, " << arguments
+          << "constant float &flip [[buffer(30)]], metal::uint3 grid [[threadgroups_per_grid]], "
+          << text.substr(params, buffers - params) << R"(
+    ANGLE_StorageBuffers ANGLE_storageBuffers;
+)" << storage
+          << R"(
+    threadgroup ANGLE_SharedGlobals ANGLE_sharedGlobals;
+    ANGLE_NonConstGlobals ANGLE_nonConstGlobals;
+    ANGLE_initGlobals(ANGLE_nonConstGlobals);
+    ANGLE_nonConstGlobals._ungeMeshID=gl_WorkGroupID;
+    ANGLE_nonConstGlobals._ungeMeshGrid=grid;
+    if(gl_LocalInvocationIndex==0u) ANGLE_sharedGlobals._ungeMeshCounts=metal::uint2(0u);
+)";
+        if (source.cull)
+        {
+            s << "for(uint i=gl_LocalInvocationIndex;i<" << source.primitives << "u;i+=" << lanes
+              << "u) "
+                 "ANGLE_sharedGlobals._ungeMeshPrimitivesEXT[i]._ungeMeshCullPrimitiveEXT=false;\n";
+        }
+        s << loadPayload << "metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup);\n"
+          << text.substr(call, endCall - call + 1) << R"(
+    metal::threadgroup_barrier(metal::mem_flags::mem_threadgroup);
+    metal::uint2 n=ANGLE_sharedGlobals._ungeMeshCounts;
+    if(n.x==0u || n.x>)"
+          << source.vertices << "u || n.y>" << source.primitives << R"(u)
+        n=metal::uint2(0u);
+    if(gl_LocalInvocationIndex==0u) output.set_primitive_count(n.y);
+    for(uint i=gl_LocalInvocationIndex;i<n.x;i+=)"
+          << lanes << R"(u) {
+        NgeVertex v;
+        v.position=ANGLE_sharedGlobals._ungeMeshVerticesEXT[i]._ungeMeshPosition;
+        v.position.z=(v.position.z+v.position.w)*0.5f;
+        v.position.y*=flip;
+)";
+        if (source.degree == 1)
+        {
+            s << (source.pointSize
+                      ? "v.size=ANGLE_sharedGlobals._ungeMeshVerticesEXT[i]._ungeMeshPointSize;\n"
+                      : "v.size=1.0f;\n");
+        }
+        for (const auto &f : source.fields)
+        {
+            if (!f.primitive)
+            {
+                s << "v._u" << f.name << "=ANGLE_sharedGlobals._ungeMeshOut_" << f.name << "[i];\n";
+            }
+        }
+        s << "output.set_vertex(i,v); }\nfor(uint i=gl_LocalInvocationIndex;i<n.y;i+=" << lanes
+          << "u){\n";
+        if (hasPrimitive)
+        {
+            s << "NgePrimitive prim;\n";
+            for (const auto &f : source.fields)
+            {
+                if (f.primitive)
+                {
+                    s << "prim._u" << f.name << "=ANGLE_sharedGlobals._ungeMeshOut_" << f.name
+                      << "[i];\n";
+                }
+            }
+            s << "output.set_primitive(i,prim);\n";
+        }
+        if (source.degree == 1)
+        {
+            s << "output.set_index(i,metal::min(ANGLE_sharedGlobals._"
+                 "ungeMeshPrimitivePointIndicesEXT[i],n.x-1u));\n";
+        }
+        else
+        {
+            s << "auto ids=ANGLE_sharedGlobals._ungeMeshPrimitive"
+              << (source.degree == 2 ? "Line" : "Triangle") << "IndicesEXT[i];\n";
+            if (source.cull)
+            {
+                s << "if(ANGLE_sharedGlobals._ungeMeshPrimitivesEXT[i]._ungeMeshCullPrimitiveEXT) "
+                     "ids=metal::uint3(0u);\n";
+            }
+            s << "for(uint k=0;k<" << source.degree << "u;k++) output.set_index(i*" << source.degree
+              << "u+k,metal::min(ids[k],n.x-1u));\n";
+        }
+        s << "}\n" << text.substr(end);
+
+        NSError *error                = nil;
+        auto options                  = angle::adoptObjCPtr([[MTLCompileOptions alloc] init]);
+        options.get().languageVersion = MTLLanguageVersion3_0;
+        id<MTLDevice> device          = getDisplay()->getMetalDevice();
+        auto lib                      = angle::adoptObjCPtr([device
+            newLibraryWithSource:[NSString stringWithUTF8String:s.str().c_str()]
+                         options:options.get()
+                           error:&error]);
+        if (!lib)
+        {
+            WARN() << error.localizedDescription.UTF8String;
+            return false;
+        }
+        exec->meshFunction = angle::adoptObjCPtr([lib.get() newFunctionWithName:@"ngeNativeMesh"]);
+        exec->meshThreads  = MTLSizeMake(size[0], size[1], size[2]);
+        return exec->meshFunction.get() != nil;
+    }
+    return false;
+}
+
+bool ContextMtl::acceptsMeshGrid(const gl::MeshProgramNGE &, gl::NativeMeshGrid grid) const
+{
+    return grid.x <= 65535 && grid.y <= 65535 && grid.z <= 65535 &&
+           !mState.isRasterizerDiscardEnabled() &&
+           mState.getClipDepthMode() == gl::ClipDepthMode::NegativeOneToOne;
 }
 
 angle::Result ContextMtl::drawArrays(const gl::Context *context,
@@ -1106,131 +1560,17 @@ angle::Result ContextMtl::prepareIndexedIndirectConversion(gl::PrimitiveMode mod
     const size_t indexSize =
         type == gl::DrawElementsType::InvalidEnum ? 0 : gl::GetDrawElementsTypeSize(type);
     const size_t capacity  = indexSize ? indexBytes / indexSize : indexBytes;
-    const size_t expansion = mode == gl::PrimitiveMode::Points ? 1
-                             : gl::IsPolygonMode(mode)         ? 3
-                                                               : 2;
+    const size_t expansion =
+        mode == gl::PrimitiveMode::TriangleFan || mode == gl::PrimitiveMode::TriangleStrip ? 3
+        : mode == gl::PrimitiveMode::LineLoop || mode == gl::PrimitiveMode::LineStrip      ? 2
+                                                                                           : 1;
     ANGLE_CHECK(this, capacity <= (UINT32_MAX - 8u) / expansion,
                 "Indirect primitive conversion exceeds the GPU index range", GL_OUT_OF_MEMORY);
     if (!mIndirectIndexConversionFunction)
     {
         mtl::TranslatedShaderInfo shader;
-        shader.metalShaderSource = std::make_shared<const std::string>(R"(
-#include <metal_stdlib>
-using namespace metal;
-
-uint sourceIndex(const device uchar *indices, uint index, uint size, ulong offset)
-{
-    if (size == 0u) return index;
-    const ulong address = offset + ulong(index) * size;
-    uint value = 0u;
-    for (uint byte = 0u; byte < size; ++byte)
-        value |= uint(indices[address + byte]) << (8u * byte);
-    return value;
-}
-
-void emitLine(device uint *indices, thread uint &count, uint a, uint b, bool last)
-{
-    indices[count++] = last ? b : a;
-    indices[count++] = last ? a : b;
-}
-
-void emitTriangle(device uint *indices, thread uint &count, uint a, uint b, uint c,
-                  uint provoking)
-{
-    // Cyclic permutations preserve winding, including the alternating winding
-    // already resolved by the strip caller.
-    indices[count++] = provoking == 0u ? a : provoking == 1u ? b : c;
-    indices[count++] = provoking == 0u ? b : provoking == 1u ? c : a;
-    indices[count++] = provoking == 0u ? c : provoking == 1u ? a : b;
-}
-
-kernel void main0(const device uint *source [[buffer(0)]],
-                  device uint *destination [[buffer(1)]],
-                  const device uchar *input [[buffer(2)]],
-                  constant uint *params [[buffer(3)]])
-{
-    const uint capacity = params[0];
-    const uint indexSize = params[1];
-    const uint mode = params[2];
-    const bool restart = (params[3] & 1u) != 0u;
-    const bool last = (params[3] & 2u) != 0u;
-    const bool first = (params[3] & 4u) != 0u;
-    const bool array = (params[3] & 8u) != 0u;
-    const ulong sourceOffset = ulong(params[4]) | (ulong(params[5]) << 32);
-    const uint sentinel = indexSize == 1u ? 0xffu : indexSize == 2u ? 0xffffu : 0xffffffffu;
-    const uint begin = source[2];
-    const uint count = source[1] != 0u && begin < capacity
-                           ? min(source[0], capacity - begin) : 0u;
-    // Eight header words keep the index region aligned independently of the
-    // native five-word indirect command. All values come from GPU storage.
-    device uint *output = destination + 8;
-    uint written = 0u, segment = 0u, origin = 0u, previous = 0u, older = 0u;
-    for (uint i = 0u; i < count; ++i)
-    {
-        const uint value = sourceIndex(input, begin + i, indexSize, sourceOffset);
-        if (restart && value == sentinel)
-        {
-            if (mode == 2u && segment > 1u)
-                emitLine(output, written, previous, origin, last);
-            segment = 0u;
-            continue;
-        }
-        switch (mode)
-        {
-            case 0u: // GL_POINTS
-                output[written++] = value;
-                break;
-            case 1u: // GL_LINES
-                if ((segment & 1u) != 0u)
-                    emitLine(output, written, previous, value, last);
-                break;
-            case 2u: // GL_LINE_LOOP
-            case 3u: // GL_LINE_STRIP
-                if (segment > 0u)
-                    emitLine(output, written, previous, value, last);
-                break;
-            case 4u: // GL_TRIANGLES
-                if (segment % 3u == 2u)
-                    emitTriangle(output, written, older, previous, value, last ? 2u : 0u);
-                break;
-            case 5u: // GL_TRIANGLE_STRIP
-                if (segment > 1u)
-                {
-                    const bool odd = (segment & 1u) != 0u;
-                    emitTriangle(output, written, odd ? previous : older,
-                                 odd ? older : previous, value,
-                                 last ? 2u : first && odd ? 1u : 0u);
-                }
-                break;
-            case 6u: // GL_TRIANGLE_FAN
-                if (segment > 1u)
-                    emitTriangle(output, written, origin, previous, value,
-                                 last ? 2u : first ? 1u : 0u);
-                break;
-        }
-        if (segment == 0u) origin = value;
-        older = previous;
-        previous = value;
-        ++segment;
-    }
-    if (mode == 2u && segment > 1u)
-        emitLine(output, written, previous, origin, last);
-    destination[0] = written;
-    destination[1] = source[1];
-    destination[2] = 0u;
-    if (array)
-    {
-        destination[3] = 0u;
-        destination[4] = source[3];
-    }
-    else
-    {
-        destination[3] = source[3];
-        destination[4] = source[4];
-    }
-}
-
-)");
+        shader.metalShaderSource =
+            std::make_shared<const std::string>(mtl::kParallelIndexConversionShader);
         gl::InfoLog log;
         ANGLE_TRY(CreateMslShaderLib(this, log, &shader, {}));
         mIndirectIndexConversionFunction =
@@ -1241,30 +1581,47 @@ kernel void main0(const device uint *source [[buffer(0)]],
     angle::ObjCPtr<id<MTLComputePipelineState>> pipeline;
     ANGLE_TRY(getPipelineCache().getComputePipeline(this, mIndirectIndexConversionFunction.get(),
                                                     &pipeline));
-    constexpr size_t kHeaderBytes = 8 * sizeof(uint32_t);
-    const size_t outputBytes =
-        kHeaderBytes + std::max<size_t>(1, capacity * expansion) * sizeof(uint32_t);
+    // Eight header words, the converted indices, then the aligned uint4 scan tree.
+    // Upper bounds come from the buffer size even when a GPU producer owns the count.
+    constexpr size_t kWidth = 128;
+    const auto groups       = [](size_t n) { return (n + kWidth - 1) / kWidth; };
+    const bool restart      = indexSize != 0 && getState().isPrimitiveRestartEnabled();
+    const size_t blocks     = std::max<size_t>(1, groups(capacity));
+    const size_t treeStart  = 2 + (std::max<size_t>(1, capacity * expansion) + 3) / 4;
+    size_t outputBytes      = treeStart * 16;
+    if (restart)
+    {
+        for (size_t nodes = blocks; nodes > 1; nodes = groups(nodes))
+        {
+            outputBytes += nodes * 16;
+        }
+    }
     if (!mIndirectIndexConversionBuffer || mIndirectIndexConversionBuffer->size() < outputBytes)
     {
         ANGLE_TRY(mtl::Buffer::MakeBufferWithStorageMode(this, MTLStorageModePrivate, outputBytes,
                                                          &mIndirectIndexConversionBuffer));
     }
     *converted     = mtl::BufferSlice(mIndirectIndexConversionBuffer);
-    uint32_t flags = indexSize && getState().isPrimitiveRestartEnabled() ? 1u : 0u;
+    uint32_t flags = 0;
     flags |= arrayCommand ? 8u : 0u;
-    if (mExecutable->hasFlatAttribute())
+    if (mExecutable->needsProvokingVertex(getState()))
     {
         flags |=
             getState().getProvokingVertex() == gl::ProvokingVertexConvention::LastVertexConvention
                 ? 2u
                 : 4u;
     }
-    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(capacity),
-                                            static_cast<uint32_t>(indexSize),
-                                            gl::ToGLenum(mode),
-                                            flags,
-                                            static_cast<uint32_t>(sourceByteOffset),
-                                            static_cast<uint32_t>(sourceByteOffset >> 32)};
+    std::array<uint32_t, 11> params = {static_cast<uint32_t>(capacity),
+                                       static_cast<uint32_t>(indexSize),
+                                       gl::ToGLenum(mode),
+                                       flags,
+                                       static_cast<uint32_t>(sourceByteOffset),
+                                       static_cast<uint32_t>(sourceByteOffset >> 32),
+                                       static_cast<uint32_t>(treeStart),
+                                       0,
+                                       0,
+                                       0,
+                                       0};
     // End the previous render encoder before overwriting this scratch buffer.
     // Draws and conversions are ordered on the same queue, so MDI needs one
     // scratch allocation per context rather than one allocation per command.
@@ -1274,8 +1631,38 @@ kernel void main0(const device uint *source [[buffer(0)]],
     encoder->setBufferForWrite(converted->buffer(), converted->offset(), 1);
     // A zero-sized source allocation still needs a non-null Metal argument.
     encoder->setBuffer(capacity ? indices : arguments, 0, 2);
-    encoder->setData(params, 3);
-    encoder->dispatch(MTLSizeMake(1, 1, 1), MTLSizeMake(1, 1, 1));
+    const auto dispatch = [&](size_t count) {
+        encoder->setData(params, 3);
+        encoder->dispatch(MTLSizeMake(count, 1, 1), MTLSizeMake(kWidth, 1, 1));
+    };
+    if (!restart)
+    {
+        // A grid-stride loop bounds launch cost for small indirect draws in large buffers.
+        const size_t perPrimitive = mode == gl::PrimitiveMode::Triangles ? 3
+                                    : mode == gl::PrimitiveMode::Lines   ? 2
+                                                                         : 1;
+        dispatch(std::clamp<size_t>(groups(capacity / perPrimitive), 1, 512));
+    }
+    else
+    {
+        // Serial Metal encoders order dispatches. Each pass reads the previous level
+        // without ending the encoder or waiting for the GPU on the CPU.
+        if (blocks > 1)
+        {
+            params[7] = 1;  // Summarize each block of original indices.
+            dispatch(blocks);
+            params[7] = 2;  // Scan the summaries within each successive level.
+            for (size_t nodes = blocks; nodes > 1; nodes = groups(nodes))
+            {
+                params[9] = static_cast<uint32_t>(nodes);
+                params[10] += 7;  // log2(kWidth)
+                dispatch(groups(nodes));
+                params[8] += static_cast<uint32_t>(nodes);
+            }
+        }
+        params[7] = 3;  // Scatter each primitive to its ordered destination.
+        dispatch(blocks);
+    }
     return angle::Result::Continue;
 }
 
@@ -1307,7 +1694,7 @@ angle::Result ContextMtl::prepareProceduralArrayDraw(gl::PrimitiveMode mode,
     }
     *packet        = mtl::BufferSlice(mIndirectIndexConversionBuffer);
     uint32_t flags = 0;
-    if (mExecutable->hasFlatAttribute())
+    if (mExecutable->needsProvokingVertex(getState()))
     {
         flags =
             getState().getProvokingVertex() == gl::ProvokingVertexConvention::LastVertexConvention
@@ -1328,6 +1715,11 @@ angle::Result ContextMtl::drawArraysIndirect(const gl::Context *context,
                                              gl::PrimitiveMode mode,
                                              const void *indirect)
 {
+    if (nativeMeshGrid)
+    {
+        ASSERT(!indirect && nativeMeshGrid->indirect);
+        return drawArrays(context, mode, 0, 3);
+    }
     ANGLE_CHECK(
         this,
         !getState().isTransformFeedbackActiveUnpaused() && !context->hasAnyActiveClientAttrib(),
@@ -2707,14 +3099,12 @@ void ContextMtl::updateFrontFace(const gl::State &glState)
     mDirtyBits.set(DIRTY_BIT_WINDING);
 }
 
-// Index rewrite is required if:
-// Provkoing vertex mode is 'last'
-// Program has at least one 'flat' attribute
-// PrimitiveMode is not POINTS.
+// Flat outputs that are constant within a primitive do not depend on vertex order.
 bool ContextMtl::requiresIndexRewrite(const gl::State &state, gl::PrimitiveMode mode)
 {
-    return mode != gl::PrimitiveMode::Points && mExecutable->hasFlatAttribute() &&
-           (state.getProvokingVertex() == gl::ProvokingVertexConvention::LastVertexConvention);
+    return mode != gl::PrimitiveMode::Points &&
+           state.getProvokingVertex() == gl::ProvokingVertexConvention::LastVertexConvention &&
+           mExecutable->needsProvokingVertex(state);
 }
 
 void ContextMtl::updateDrawFrameBufferBinding(const gl::Context *context)

@@ -411,6 +411,8 @@ const FramebufferAttachment *FramebufferState::getAttachment(const Context *cont
     // associated with WebGL.
     switch (attachment)
     {
+        case GL_SHADING_RATE_ATTACHMENT_EXT:
+            return mShadingRateAttachment.isAttached() ? &mShadingRateAttachment : nullptr;
         case GL_COLOR:
         case GL_BACK:
             return getColorAttachment(0);
@@ -833,6 +835,7 @@ void Framebuffer::onDestroy(const Context *context)
     {
         attachment.detach(context, mState.mFramebufferSerial);
     }
+    mState.mShadingRateAttachment.detach(context, mState.mFramebufferSerial);
     mState.mDepthAttachment.detach(context, mState.mFramebufferSerial);
     mState.mStencilAttachment.detach(context, mState.mFramebufferSerial);
     mState.mWebGLDepthAttachment.detach(context, mState.mFramebufferSerial);
@@ -996,9 +999,34 @@ const std::string &Framebuffer::getLabel() const
     return mState.mLabel;
 }
 
+void Framebuffer::setShadingRateAttachment(const Context *context, Texture *texture, GLint baseLayer)
+{
+    if (texture)
+    {
+        const GLint level = static_cast<GLint>(texture->getBaseLevel());
+        const ImageIndex index = texture->getType() == TextureType::_2D
+                                     ? ImageIndex::Make2D(level)
+                                     : ImageIndex::Make2DArray(level, baseLayer);
+        mState.mShadingRateAttachment.attach(context, GL_TEXTURE, GL_SHADING_RATE_ATTACHMENT_EXT,
+                                             index, texture, 1, 0, false, 0, mState.mFramebufferSerial);
+    }
+    else
+    {
+        mState.mShadingRateAttachment.detach(context, mState.mFramebufferSerial);
+    }
+    mDirtyBits.set(DIRTY_BIT_FOVEATION);
+    invalidateCompletenessCache();
+    onStateChange(angle::SubjectMessage::DirtyBitsFlagged);
+}
+
 bool Framebuffer::detachTexture(Context *context, TextureID textureId)
 {
-    return detachResourceById(context, GL_TEXTURE, textureId.value);
+    const bool attached = mState.mShadingRateAttachment.isTextureWithId(textureId);
+    if (attached)
+    {
+        setShadingRateAttachment(context, nullptr, 0);
+    }
+    return detachResourceById(context, GL_TEXTURE, textureId.value) || attached;
 }
 
 bool Framebuffer::detachRenderbuffer(Context *context, RenderbufferID renderbufferId)
@@ -1595,6 +1623,19 @@ FramebufferStatus Framebuffer::checkStatusWithGLFrontEnd(const Context *context)
         return FramebufferStatus::Incomplete(
             GL_FRAMEBUFFER_INCOMPLETE_MULTISAMPLE,
             err::kFramebufferIncompleteMultisampleNonFixedSamplesWithRenderbuffers);
+    }
+
+    if (mState.mShadingRateAttachment.isAttached())
+    {
+        const auto &limits = context->getCaps().fragmentShadingRateProperties;
+        const Extents map = mState.mShadingRateAttachment.getSize();
+        const Extents fb  = mState.getExtents();
+        if (uint64_t(map.width) * limits.maxFragmentShadingRateAttachmentTexelWidth < uint64_t(fb.width) ||
+            uint64_t(map.height) * limits.maxFragmentShadingRateAttachmentTexelHeight < uint64_t(fb.height))
+        {
+            return FramebufferStatus::Incomplete(GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT,
+                                                 "Shading rate map does not cover the framebuffer");
+        }
     }
 
     // The WebGL conformance tests implicitly define that all framebuffer attachments must be

@@ -7,6 +7,7 @@
 //
 
 #include "compiler/translator/spirv/OutputSPIRV.h"
+#include "common/BindlessTexture.h"
 #include "common/unsafe_buffers.h"
 
 #include "angle_gl.h"
@@ -310,6 +311,9 @@ class OutputSPIRVTraverser : public TIntermTraverser
 
     spirv::IdRef visitOperator(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createCompare(TIntermOperator *node, spirv::IdRef resultTypeId);
+    spirv::IdRef mBindless2D;
+    spirv::IdRef mBindlessCube;
+    spirv::IdRef createBindlessTexture(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createRayQueryBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createAtomicBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
     spirv::IdRef createImageTextureBuiltIn(TIntermOperator *node, spirv::IdRef resultTypeId);
@@ -2444,6 +2448,8 @@ spirv::IdRef OutputSPIRVTraverser::visitOperator(TIntermOperator *node, spirv::I
     {
         return createCompare(node, resultTypeId);
     }
+    if (BuiltInGroup::IsBindlessTexture(op))
+        return createBindlessTexture(node, resultTypeId);
     if (BuiltInGroup::IsRayQuery(op))
         return createRayQueryBuiltIn(node, resultTypeId);
     if (BuiltInGroup::IsAtomicMemory(op) || BuiltInGroup::IsImageAtomic(op))
@@ -3305,6 +3311,63 @@ spirv::IdRef OutputSPIRVTraverser::createCompare(TIntermOperator *node, spirv::I
 
     ASSERT(toReduce.size() == 1 && reducedCount == intermediateResults.size());
     return toReduce[0];
+}
+
+spirv::IdRef OutputSPIRVTraverser::createBindlessTexture(TIntermOperator *node,
+                                                         spirv::IdRef resultTypeId)
+{
+    const bool cube = node->getChildNode(1)->getAsTyped()->getType().getNominalSize() == 3;
+    const uint32_t size = cube ? angle::bindless::kCube : angle::bindless::k2D;
+    spirv::IdRef &table = cube ? mBindlessCube : mBindless2D;
+    TType sampler(cube ? EbtSamplerCube : EbtSampler2D, EbpHigh, EvqUniform);
+    const auto elementType = mBuilder.getTypeData(sampler, {}).id;
+    auto *decorations = mBuilder.getSpirvDecorations();
+    if (!table.valid())
+    {
+        mBuilder.addExtension(SPIRVExtensions::DescriptorIndexing);
+        mBuilder.addCapability(spv::CapabilityShaderNonUniformEXT);
+        mBuilder.addCapability(spv::CapabilitySampledImageArrayNonUniformIndexingEXT);
+        sampler.makeArray(size);
+        const auto arrayType = mBuilder.getTypeData(sampler, {}).id;
+        table = mBuilder.declareVariable(arrayType, spv::StorageClassUniformConstant, {}, nullptr,
+                                         cube ? "ANGLE_cubeTable" : "ANGLE_2dTable", nullptr);
+        spirv::WriteDecorate(decorations, table, spv::DecorationDescriptorSet,
+                             {spirv::LiteralInteger(angle::bindless::kDescriptorSet)});
+        spirv::WriteDecorate(decorations, table, spv::DecorationBinding,
+                             {spirv::LiteralInteger(cube ? 1 : 0)});
+    }
+
+    spirv::IdRefList types;
+    const auto args = loadAllParams(node, 0, &types);
+    auto *block = mBuilder.getSpirvCurrentFunctionBlock();
+    const auto valid = mBuilder.getNewId({});
+    const auto index = mBuilder.getNewId({});
+    const auto address = mBuilder.getNewId({});
+    const auto image = mBuilder.getNewId({});
+    const auto sample = mBuilder.getNewId({});
+    const auto result = mBuilder.getNewId({});
+    spirv::WriteULessThan(block, mBuilder.getBasicTypeId(EbtBool, 1), valid, args[0],
+                          mBuilder.getUintConstant(size));
+    spirv::WriteSelect(block, types[0], index, valid, args[0], mBuilder.getUintConstant(0));
+    const auto ptr = mBuilder.getTypePointerId(elementType, spv::StorageClassUniformConstant);
+    spirv::WriteAccessChain(block, ptr, address, table, {index});
+    spirv::WriteLoad(block, elementType, image, address, nullptr);
+    // The final sampled image, not just the incoming SSBO index, can vary across a subgroup.
+    for (auto id : {index, address, image})
+        spirv::WriteDecorate(decorations, id, spv::DecorationNonUniformEXT, {});
+    const bool grad = node->getOp() == EOpTextureGradNGE;
+    spirv::IdRefList operands = {args[2]};
+    if (grad)
+        operands.push_back(args[3]);
+    spirv::WriteImageSampleExplicitLod(block, resultTypeId, sample, image, args[1],
+                                       grad ? spv::ImageOperandsGradMask : spv::ImageOperandsLodMask,
+                                       operands);
+    // OpSelect on a vector needs a vector condition in SPIR-V 1.3.
+    const auto mask = mBuilder.getNewId({});
+    spirv::WriteCompositeConstruct(block, mBuilder.getBasicTypeId(EbtBool, 4), mask,
+                                   {valid, valid, valid, valid});
+    spirv::WriteSelect(block, resultTypeId, result, mask, sample, mBuilder.getNullConstant(resultTypeId));
+    return result;
 }
 
 spirv::IdRef OutputSPIRVTraverser::createRayQueryBuiltIn(TIntermOperator *node,

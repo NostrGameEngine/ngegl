@@ -5546,6 +5546,13 @@ bool ValidateGetFramebufferAttachmentParameterivBase(const Context *context,
     // Determine if the attachment is a valid enum
     switch (attachment)
     {
+        case GL_SHADING_RATE_ATTACHMENT_EXT:
+            if (!context->getExtensions().fragmentShadingRateAttachmentEXT)
+            {
+                ANGLE_VALIDATION_ERROR(GL_INVALID_ENUM, kInvalidAttachment);
+                return false;
+            }
+            break;
         case GL_BACK:
         case GL_DEPTH:
         case GL_STENCIL:
@@ -5622,6 +5629,7 @@ bool ValidateGetFramebufferAttachmentParameterivBase(const Context *context,
         {
             switch (attachment)
             {
+                case GL_SHADING_RATE_ATTACHMENT_EXT:
                 case GL_DEPTH_ATTACHMENT:
                 case GL_STENCIL_ATTACHMENT:
                     break;

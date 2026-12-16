@@ -122,6 +122,20 @@ class VulkanSecondaryCommandBuffer : public priv::CommandBuffer
               uint32_t instanceCount,
               uint32_t firstVertex,
               uint32_t firstInstance);
+    void drawMeshTasksIndirect(PFN_vkCmdDrawMeshTasksIndirectEXT draw,
+                               VkBuffer buffer,
+                               VkDeviceSize offset)
+    {
+        onRecordCommand();
+        mCommandTracker.onDraw();
+        draw(getHandle(), buffer, offset, 1, sizeof(VkDrawMeshTasksIndirectCommandEXT));
+    }
+    void drawMeshTasks(PFN_vkCmdDrawMeshTasksEXT draw, uint32_t x, uint32_t y, uint32_t z)
+    {
+        onRecordCommand();
+        mCommandTracker.onDraw();
+        draw(getHandle(), x, y, z);
+    }
     void draw(uint32_t vertexCount, uint32_t firstVertex);
     void drawInstanced(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex);
     void drawInstancedBaseInstance(uint32_t vertexCount,

@@ -1047,6 +1047,9 @@ EXPORTS
     glFramebufferParameteriMESA
     glGetFramebufferParameterivMESA
 
+    ; GL_NGE_bindless_texture
+    glBindTextureSlotNGE
+
     ; GL_NGE_ray_query
     glBindAccelerationStructure
     glBuildAabbAccelerationStructure
@@ -1305,6 +1308,24 @@ EXPORTS
     ; GL_QCOM_tiled_rendering
     glEndTilingQCOM
     glStartTilingQCOM
+
+    ; GL_NGE_mesh_shader
+    glCreateMeshProgramNGE
+    glDeleteMeshProgramNGE
+    glGetMeshProgramStageNGE
+    glGetMeshProgramivNGE
+    glDrawMeshTasksNGE
+    glDrawMeshTasksIndirectNGE
+
+    ; GL_NGE_hierarchical_depth
+    glGenerateAdaptiveShadingRateNGE
+    glGenerateAdaptiveShadingRateGuidedNGE
+    glGenerateHiZNGE
+
+    ; GL_NGE_denoiser
+    glCreateDenoiserNGE
+    glDeleteDenoiserNGE
+    glDenoiseReflectionsNGE
 
     ; EGL 1.0
     EGL_ChooseConfig

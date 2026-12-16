@@ -186,6 +186,10 @@ class TextureMtl : public TextureImpl
                                              bool keepImages,
                                              ImageMipLevels mipLevels);
 
+    angle::Result getTableEntry(const gl::Context *context, mtl::TextureRef *texture,
+                                id<MTLSamplerState> *sampler);
+    void prepareSamplingView(const gl::Context *context);
+
     angle::Result bindToShader(const gl::Context *context,
                                mtl::RenderCommandEncoder *cmdEncoder,
                                gl::ShaderType shaderType,

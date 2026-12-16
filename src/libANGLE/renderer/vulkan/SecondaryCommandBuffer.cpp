@@ -83,6 +83,10 @@ const char *GetCommandString(CommandID id)
             return "Dispatch";
         case CommandID::DispatchIndirect:
             return "DispatchIndirect";
+        case CommandID::DrawMeshTasks:
+            return "DrawMeshTasks";
+        case CommandID::DrawMeshTasksIndirect:
+            return "DrawMeshTasksIndirect";
         case CommandID::Draw:
             return "Draw";
         case CommandID::DrawIndexed:
@@ -531,6 +535,19 @@ void SecondaryCommandBuffer::executeCommands(PrimaryCommandBuffer *primary)
                     const DispatchIndirectParams *params =
                         getParamPtr<DispatchIndirectParams>(currentCommand);
                     vkCmdDispatchIndirect(cmdBuffer, params->buffer, params->offset);
+                    break;
+                }
+                case CommandID::DrawMeshTasksIndirect:
+                {
+                    const auto *params = getParamPtr<DrawMeshTasksIndirectParams>(currentCommand);
+                    params->draw(cmdBuffer, params->buffer, params->offset, 1,
+                                 sizeof(VkDrawMeshTasksIndirectCommandEXT));
+                    break;
+                }
+                case CommandID::DrawMeshTasks:
+                {
+                    const auto *params = getParamPtr<DrawMeshTasksParams>(currentCommand);
+                    params->draw(cmdBuffer, params->x, params->y, params->z);
                     break;
                 }
                 case CommandID::Draw:

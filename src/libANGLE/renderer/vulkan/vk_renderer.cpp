@@ -12,6 +12,7 @@
 #endif
 
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
+#include "common/BindlessTexture.h"
 
 // Placing this first seems to solve an intellisense bug.
 #include "libANGLE/angletypes.h"
@@ -2245,6 +2246,7 @@ void Renderer::onDestroy(vk::ErrorContext *context)
 
     (void)(finishResourceUse(context, mSubmittedResourceUse));
 
+    mTextureTableLayout.reset();
     if (mPlaceHolderDescriptorSetLayout)
     {
         ASSERT(mPlaceHolderDescriptorSetLayout.unique());
@@ -2900,6 +2902,19 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     ANGLE_VK_TRY(context, mPlaceHolderDescriptorSetLayout->init(context->getDevice(), createInfo));
     ASSERT(mPlaceHolderDescriptorSetLayout->valid());
 
+    if (mSupportsTextureTable)
+    {
+        const VkShaderStageFlags stages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+        const VkDescriptorSetLayoutBinding bindings[] = {
+            {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, angle::bindless::k2D, stages, nullptr},
+            {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, angle::bindless::kCube, stages, nullptr}};
+        createInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+        createInfo.bindingCount = 2;
+        createInfo.pBindings = bindings;
+        mTextureTableLayout = vk::DescriptorSetLayoutPtr::MakeShared(context->getDevice());
+        ANGLE_VK_TRY(context, mTextureTableLayout->init(context->getDevice(), createInfo));
+    }
+
     return angle::Result::Continue;
 }
 
@@ -3125,6 +3140,15 @@ void Renderer::appendDeviceExtensionFeaturesNotPromoted(
     VkPhysicalDeviceFeatures2KHR *deviceFeatures,
     VkPhysicalDeviceProperties2 *deviceProperties)
 {
+    if (mDeviceVersion >= VK_API_VERSION_1_2)
+    {
+        mTableFeatures = {};
+        mTableFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+        mTableProperties = {};
+        mTableProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
+        vk::AddToPNextChain(deviceFeatures, &mTableFeatures);
+        vk::AddToPNextChain(deviceProperties, &mTableProperties);
+    }
     if (ExtensionFound(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, deviceExtensionNames))
     {
         vk::AddToPNextChain(deviceFeatures, &mAccelerationStructureFeatures);
@@ -3132,6 +3156,15 @@ void Renderer::appendDeviceExtensionFeaturesNotPromoted(
     }
     if (ExtensionFound(VK_KHR_RAY_QUERY_EXTENSION_NAME, deviceExtensionNames))
         vk::AddToPNextChain(deviceFeatures, &mRayQueryFeatures);
+    if (ExtensionFound(VK_EXT_MESH_SHADER_EXTENSION_NAME, deviceExtensionNames))
+    {
+        mMeshFeatures = {};
+        mMeshProperties = {};
+        mMeshFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
+        mMeshProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT;
+        vk::AddToPNextChain(deviceFeatures, &mMeshFeatures);
+        vk::AddToPNextChain(deviceProperties, &mMeshProperties);
+    }
     if (ExtensionFound(VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME, deviceExtensionNames))
     {
         vk::AddToPNextChain(deviceFeatures, &mProvokingVertexFeatures);
@@ -4041,6 +4074,46 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
 //
 void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &deviceExtensionNames)
 {
+    // The table uses an update-after-bind layout for its separate, larger descriptor
+    // limits. Published descriptor sets remain immutable while commands are in flight.
+    const auto &limits = getPhysicalDeviceProperties().limits;
+    const auto &props = mTableProperties;
+    // Count the GLES implementation's existing descriptor budget, not the
+    // device's raw limits (which may already equal the update-after-bind limit).
+    const uint64_t stageTextures = gl::IMPLEMENTATION_MAX_SHADER_TEXTURES;
+    const uint64_t allTextures = gl::IMPLEMENTATION_MAX_ACTIVE_TEXTURES;
+    const uint64_t stageResources = stageTextures + gl::IMPLEMENTATION_MAX_IMAGE_UNITS +
+        gl::IMPLEMENTATION_MAX_COMBINED_SHADER_UNIFORM_BUFFERS + gl::IMPLEMENTATION_MAX_SHADER_STORAGE_BUFFER_BINDINGS +
+        gl::IMPLEMENTATION_MAX_DRAW_BUFFERS;
+    const uint64_t count = angle::bindless::kCount;
+    mSupportsTextureTable =
+        mDeviceVersion >= VK_API_VERSION_1_2 && !isMockICDEnabled() &&
+        limits.maxBoundDescriptorSets > angle::bindless::kDescriptorSet &&
+        mTableFeatures.shaderSampledImageArrayNonUniformIndexing &&
+        mTableFeatures.descriptorBindingSampledImageUpdateAfterBind &&
+        props.maxPerStageDescriptorUpdateAfterBindSamplers >= count + stageTextures &&
+        props.maxPerStageDescriptorUpdateAfterBindSampledImages >= count + stageTextures &&
+        props.maxPerStageUpdateAfterBindResources >= count + stageResources &&
+        props.maxDescriptorSetUpdateAfterBindSamplers >= count + allTextures &&
+        props.maxDescriptorSetUpdateAfterBindSampledImages >= count + allTextures &&
+        props.maxUpdateAfterBindDescriptorsInAllPools >= count;
+    if (mSupportsTextureTable)
+    {
+        mTableFeatures = {};
+        mTableFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+        mTableFeatures.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+        mTableFeatures.descriptorBindingSampledImageUpdateAfterBind = VK_TRUE;
+        vk::AddToPNextChain(&mEnabledFeatures, &mTableFeatures);
+    }
+    if (supportsNativeMesh())
+    {
+        mEnabledDeviceExtensions.push_back(VK_EXT_MESH_SHADER_EXTENSION_NAME);
+        mMeshFeatures.pNext = nullptr;
+        mMeshFeatures.multiviewMeshShader = VK_FALSE;
+        mMeshFeatures.primitiveFragmentShadingRateMeshShader = VK_FALSE;
+        mMeshFeatures.meshShaderQueries = VK_FALSE;
+        vk::AddToPNextChain(&mEnabledFeatures, &mMeshFeatures);
+    }
     if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled)
     {
         mEnabledDeviceExtensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
@@ -4747,6 +4820,14 @@ angle::Result Renderer::enableDeviceExtensions(vk::ErrorContext *context,
 
 void Renderer::initDeviceExtensionEntryPoints()
 {
+    if (supportsNativeMesh())
+    {
+        mMeshDraw = reinterpret_cast<PFN_vkCmdDrawMeshTasksEXT>(
+            vkGetDeviceProcAddr(mDevice, "vkCmdDrawMeshTasksEXT"));
+        mMeshDrawIndirect = reinterpret_cast<PFN_vkCmdDrawMeshTasksIndirectEXT>(
+            vkGetDeviceProcAddr(mDevice, "vkCmdDrawMeshTasksIndirectEXT"));
+        mNativeMesh = mMeshDraw != nullptr && mMeshDrawIndirect != nullptr;
+    }
     if (mNativeRayQuery && mFeatures.supportsBufferDeviceAddress.enabled &&
         !mFeatures.useComputeRayQuery.enabled)
     {
@@ -5181,6 +5262,24 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
                                                   ~unsupportedStages);
     InitializeImageLayoutAndMemoryBarrierDataMap(
         getFeatures(), &mImageLayoutAndMemoryBarrierDataMap, ~unsupportedStages);
+    // A linked mesh stage occupies the vertex interface in GL reflection.
+    // Include its sampling and uniform reads in the corresponding barriers.
+    if (supportsNativeMesh())
+    {
+        VkPipelineStageFlags meshStages = VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+        if (supportsTaskStage())
+            meshStages |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT;
+        for (auto &barrier : mImageLayoutAndMemoryBarrierDataMap)
+        {
+            if (barrier.dstStageMask & VK_PIPELINE_STAGE_VERTEX_SHADER_BIT)
+                barrier.dstStageMask |= meshStages;
+            if (barrier.srcStageMask & VK_PIPELINE_STAGE_VERTEX_SHADER_BIT)
+                barrier.srcStageMask |= meshStages;
+        }
+        for (auto &stages : mEventStageToPipelineStageFlagsMap)
+            if (stages & VK_PIPELINE_STAGE_VERTEX_SHADER_BIT)
+                stages |= meshStages;
+    }
 
     ANGLE_TRY(initializeMemoryAllocator(context));
 
@@ -7267,6 +7366,8 @@ void Renderer::initFeatures(const vk::ExtensionNameList &deviceExtensionNames,
     // currently disabled.
     ANGLE_FEATURE_CONDITION(&mFeatures, supportsClipCullDistanceInGSAndTS, false);
 
+    mNativeMesh = mDeviceVersion >= VK_API_VERSION_1_2 && mMeshFeatures.meshShader;
+    ANGLE_FEATURE_CONDITION(&mFeatures, useComputeMeshShader, !mNativeMesh);
     mNativeRayQuery = mDeviceVersion >= VK_API_VERSION_1_2 &&
         ExtensionFound(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, deviceExtensionNames) &&
         ExtensionFound(VK_KHR_RAY_QUERY_EXTENSION_NAME, deviceExtensionNames) &&

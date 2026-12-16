@@ -280,6 +280,7 @@ enum class EntryPoint
     GLBindRenderbufferOES,
     GLBindSampler,
     GLBindTexture,
+    GLBindTextureSlotNGE,
     GLBindTransformFeedback,
     GLBindUniformLocationCHROMIUM,
     GLBindVertexArray,

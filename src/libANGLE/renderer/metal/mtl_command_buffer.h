@@ -436,6 +436,12 @@ class RenderCommandEncoder final : public CommandEncoder
     // NOTE: parent CommandBuffer's restart() must be called before this.
     RenderCommandEncoder &restart(const RenderPassDesc &desc, uint32_t deviceMaxRenderTargets);
 
+    enum class MeshBinding : uint8_t { None, Mesh, Object };
+    void setMeshBinding(MeshBinding binding) { mMeshBinding = binding; }
+    void setMeshBuffer(const BufferRef &buffer, size_t offset, uint32_t index, bool object);
+    void drawMesh(MTLSize groups, MTLSize threads, MTLSize objectThreads, bool flipY,
+                  const BufferRef &indirect, const angle::MemoryBuffer *meshValues,
+                  const angle::MemoryBuffer *objectValues);
     RenderCommandEncoder &setRenderPipelineState(id<MTLRenderPipelineState> state);
     RenderCommandEncoder &setTriangleFillMode(MTLTriangleFillMode mode);
     RenderCommandEncoder &setFrontFacingWinding(MTLWinding winding);
@@ -656,6 +662,7 @@ class RenderCommandEncoder final : public CommandEncoder
     gl::ShaderMap<uint8_t> mSetBufferOffsetCmds;
     gl::ShaderMap<uint8_t> mSetBytesCmds;
     gl::ShaderMap<uint8_t> mSetTextureCmds;
+    MeshBinding mMeshBinding = MeshBinding::None;
     gl::ShaderMap<uint8_t> mSetSamplerCmds;
 
     RenderCommandEncoderStates mStateCache = {};

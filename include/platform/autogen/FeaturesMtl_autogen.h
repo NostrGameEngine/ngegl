@@ -338,6 +338,12 @@ struct FeaturesMtl : FeatureSetBase
         &members,
     };
 
+    FeatureInfo useComputeMeshShader = {
+        "useComputeMeshShader",
+        FeatureCategory::MetalFeatures,
+        &members,
+    };
+
     FeatureInfo useComputeRayQuery = {
         "useComputeRayQuery",
         FeatureCategory::MetalFeatures,

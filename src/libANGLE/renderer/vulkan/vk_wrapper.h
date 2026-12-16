@@ -678,6 +678,8 @@ class ShaderModule final : public WrappedObject<ShaderModule, VkShaderModule>
 {
   public:
     ShaderModule() = default;
+    bool meshStage = false;
+    VkShaderModule taskStage = VK_NULL_HANDLE;
     void destroy(VkDevice device);
 
     VkResult init(VkDevice device, const VkShaderModuleCreateInfo &createInfo);

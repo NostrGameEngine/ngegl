@@ -952,6 +952,33 @@ egl::Error Context::onDestroy(const egl::ThreadSafeDisplay *display)
 
     ANGLE_TRY(unMakeCurrent());
 
+    if (mMeshShaders)
+    {
+        for (const auto &entry : mMeshShaders->programs)
+        {
+            entry.second.destroy(this);
+        }
+        if (mMeshShaders->reset)
+            deleteProgram(ShaderProgramID{mMeshShaders->reset});
+        for (GLuint name : mMeshShaders->buffers)
+            if (name)
+                deleteBuffer(BufferID{name});
+        // VAOs are private and are destroyed by the vertex array teardown below.
+        mMeshShaders.reset();
+    }
+
+    if (mImageEffects)
+    {
+        for (GLuint program : mImageEffects->programs)
+            if (program) deleteProgram(ShaderProgramID{program});
+        const SamplerID samplers[] = {{mImageEffects->nearest}, {mImageEffects->linear}};
+        deleteSamplers(2, samplers);
+        for (const auto &entry : mImageEffects->histories)
+            for (GLuint texture : entry.second.textures)
+                if (texture) deleteTexture(TextureID{texture});
+        mImageEffects.reset();
+    }
+
     // Dump frame capture if enabled.
     getShareGroup()->getFrameCaptureShared()->onDestroyContext(this);
 
@@ -1012,6 +1039,7 @@ egl::Error Context::onDestroy(const egl::ThreadSafeDisplay *display)
 
     releaseShaderCompiler();
 
+    mTextureTable.remove(this, nullptr);
     mState.reset(this);
 
     releaseSharedObjects();
@@ -1402,9 +1430,91 @@ void Context::deleteShader(ShaderProgramID shader)
     mState.mShaderProgramManager->deleteShader(this, shader);
 }
 
+// A stage can be queried for uniform updates. Keep the underlying name alive even when
+// the application marks it for deletion, just as a bound program pipeline does.
+void MeshProgramNGE::retain(Context *context) const
+{
+    for (GLuint name : {task, mesh, graphics, nativeGraphics})
+    {
+        if (name)
+            context->getProgramNoResolveLink(ShaderProgramID{name})->addRef();
+    }
+}
+
+void MeshProgramNGE::destroy(Context *context) const
+{
+    for (GLuint name : {task, mesh, graphics, nativeGraphics})
+    {
+        if (name)
+        {
+            Program *program = context->getProgramNoResolveLink(ShaderProgramID{name});
+            context->deleteProgram(ShaderProgramID{name});
+            program->release(context);
+        }
+    }
+}
+
 void Context::deleteProgram(ShaderProgramID program)
 {
     mState.mShaderProgramManager->deleteProgram(this, program);
+}
+
+void Context::TextureTable::remove(const Context *context, Texture *texture)
+{
+    for (auto it = entries.begin(); it != entries.end();)
+    {
+        if (!texture || it->second.texture.get() == texture)
+        {
+            it->second.observer.reset();
+            it->second.texture.set(context, nullptr);
+            it = entries.erase(it);
+            ++revision;
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+
+void Context::bindTextureSlot(GLenum target, GLuint slot, TextureID texture)
+{
+    const bool cube = target == GL_TEXTURE_CUBE_MAP;
+    if (slot >= (cube ? angle::bindless::kCube : angle::bindless::k2D))
+        return;
+    const GLuint key = slot + (cube ? angle::bindless::k2D : 0);
+    Texture *object = texture.value ? getTexture(texture) : nullptr;
+    auto existing = mTextureTable.entries.find(key);
+    if ((existing == mTextureTable.entries.end() && !object) ||
+        (existing != mTextureTable.entries.end() && existing->second.texture.get() == object))
+        return;
+    auto &entry = mTextureTable.entries[key];
+    entry.observer.reset();
+    entry.texture.set(this, object);
+    if (object)
+    {
+        entry.observer = angle::ObserverBinding(&mTextureTable, key);
+        entry.observer.bind(object);
+    }
+    else
+    {
+        mTextureTable.entries.erase(key);
+    }
+    ++mTextureTable.revision;
+}
+
+angle::Result Context::syncTextureTable() const
+{
+    for (const auto &item : mTextureTable.entries)
+    {
+        Texture *texture = item.second.texture.get();
+        if (texture->hasAnyDirtyBit())
+        {
+            ANGLE_TRY(texture->syncState(this, Command::Draw));
+        }
+        ANGLE_TRY(texture->ensureInitialized(this, EnsureInitializedLevels::AllEnabledLevels));
+    }
+    return angle::Result::Continue;
 }
 
 void Context::deleteTexture(TextureID textureID)
@@ -1421,6 +1531,7 @@ void Context::deleteTexture(TextureID textureID)
     Texture *texture = mState.mTextureManager->getTexture(textureID);
     if (texture != nullptr)
     {
+        mTextureTable.remove(this, texture);
         texture->onStateChange(angle::SubjectMessage::TextureIDDeleted);
         detachTexture(textureID);
     }
@@ -2430,6 +2541,12 @@ void Context::getIntegervImpl(GLenum pname, GLint *params) const
             break;
         case GL_MAX_COMBINED_ATOMIC_COUNTERS:
             *params = mState.getCaps().maxCombinedAtomicCounters;
+            break;
+        case GL_MAX_TEXTURE_2D_SLOTS_NGE:
+            *params = angle::bindless::k2D;
+            break;
+        case GL_MAX_TEXTURE_CUBE_SLOTS_NGE:
+            *params = angle::bindless::kCube;
             break;
         case GL_MAX_ACCELERATION_STRUCTURE_BINDINGS:
             *params = kMaxAccelerationStructureBindings;
@@ -3991,6 +4108,24 @@ Extensions Context::generateSupportedExtensions() const
 {
     Extensions supportedExtensions = mImplementation->getNativeExtensions();
 
+    const bool allowEffects = getClientVersion() >= ES_3_1 && !mWebGLContext &&
+                              !mState.hasProtectedContent();
+    supportedExtensions.hierarchicalDepthNGE &= allowEffects;
+    supportedExtensions.fragmentShadingRateAttachmentEXT &= getClientVersion() >= ES_3_0 && !mWebGLContext;
+    supportedExtensions.adaptiveShadingRateNGE &= allowEffects;
+    const auto &native = mImplementation->getNativeCaps();
+    supportedExtensions.meshShaderNGE &= allowEffects &&
+        native.maxShaderStorageBufferBindings >= 4 &&
+        native.maxShaderStorageBlocks[ShaderType::Compute] >= 4 &&
+        native.maxShaderStorageBlocks[ShaderType::Vertex] >= 2 &&
+        native.maxShaderStorageBlockSize >= (1 << 20) &&
+        native.maxComputeWorkGroupCount[0] >= 1;
+    supportedExtensions.denoiserNGE &= supportedExtensions.hierarchicalDepthNGE &&
+        native.maxShaderTextureImageUnits[ShaderType::Compute] >= 14 &&
+        native.maxShaderImageUniforms[ShaderType::Compute] >= 4 && native.maxImageUnits >= 4 &&
+        native.maxComputeSharedMemorySize >= 8000;
+    supportedExtensions.bindlessTextureNGE = supportedExtensions.bindlessTextureNGE &&
+        getClientVersion() >= ES_3_1 && !mWebGLContext && !mState.hasProtectedContent();
     const Version minRayQueryVersion =
         getLimitations().rayQueryRequiresGLES31 ? ES_3_1 : ES_3_0;
     supportedExtensions.rayQueryNGE = supportedExtensions.rayQueryNGE &&
@@ -6618,7 +6753,8 @@ void Context::framebufferShadingRate(GLenum target,
                                      GLsizei texelWidth,
                                      GLsizei texelHeight)
 {
-    return;
+    mState.getTargetFramebuffer(target)->setShadingRateAttachment(
+        this, texture ? getTexture(TextureID{texture}) : nullptr, baseLayer);
 }
 
 void Context::bufferData(BufferBinding target, GLsizeiptr size, const void *data, BufferUsage usage)

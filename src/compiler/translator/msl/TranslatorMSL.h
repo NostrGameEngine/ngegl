@@ -179,11 +179,13 @@ class TranslatorMetalReflection
     void reset()
     {
         requiresComputeMemoryFences = false;
+        hasTextureTable      = false;
         hasUBOs              = false;
         hasFlatInput         = false;
         hasInvariance        = false;
         hasIsnanOrIsinf      = false;
         hasAttributeAliasing = false;
+        flatInputCopies.clear();
         originalNames.clear();
         samplerBindings.clear();
         textureBindings.clear();
@@ -195,7 +197,10 @@ class TranslatorMetalReflection
         computeUniformBindings.clear();
     }
 
+    // A flat vertex output copied verbatim from a single vertex attribute.
+    std::unordered_map<std::string, std::string> flatInputCopies;
     bool requiresComputeMemoryFences = false;
+    bool hasTextureTable      = false;
     bool hasUBOs              = false;
     bool hasFlatInput         = false;
     bool hasInvariance        = false;

@@ -47,6 +47,7 @@ struct TranslatedShaderInfo
     std::vector<uint32_t> actualSSBOBindings;
     std::vector<uint32_t> actualComputeImageBindings;
     bool requiresComputeMemoryFences;
+    bool hasTextureTable;
     bool hasUBOArgumentBuffer;
     bool hasIsnanOrIsinf;
     bool hasInvariant;

@@ -434,6 +434,13 @@ enum TOperator : uint16_t
     EOpLoopForwardProgress,
     EOpSaturate,
 
+    // Group HierarchicalDepth
+    EOpHiZQueryNGE,
+
+    // Group BindlessTexture
+    EOpTextureLodNGE,
+    EOpTextureGradNGE,
+
     // Group RayQuery
     EOpRayQueryInitializeEXT,
     EOpRayQueryProceedEXT,
@@ -580,6 +587,14 @@ static inline bool IsPixelLocalStore(TOperator op)
 static inline bool IsPixelLocal(TOperator op)
 {
     return op >= EOpPixelLocalLoadANGLE && op <= EOpPixelLocalStoreANGLE;
+}
+static inline bool IsHierarchicalDepth(TOperator op)
+{
+    return op >= EOpHiZQueryNGE && op <= EOpHiZQueryNGE;
+}
+static inline bool IsBindlessTexture(TOperator op)
+{
+    return op >= EOpTextureLodNGE && op <= EOpTextureGradNGE;
 }
 static inline bool IsRayQuery(TOperator op)
 {

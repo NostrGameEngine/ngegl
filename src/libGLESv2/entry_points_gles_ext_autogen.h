@@ -1457,6 +1457,9 @@ ANGLE_EXPORT void GL_APIENTRY GL_GetFramebufferParameterivMESA(GLenum target,
                                                                GLenum pname,
                                                                GLint *params);
 
+// GL_NGE_bindless_texture
+ANGLE_EXPORT void GL_APIENTRY GL_BindTextureSlotNGE(GLenum target, GLuint slot, GLuint texture);
+
 // GL_NGE_ray_query
 ANGLE_EXPORT void GL_APIENTRY GL_GenAccelerationStructures(GLsizei n, GLuint *structures);
 ANGLE_EXPORT void GL_APIENTRY GL_DeleteAccelerationStructures(GLsizei n, const GLuint *structures);

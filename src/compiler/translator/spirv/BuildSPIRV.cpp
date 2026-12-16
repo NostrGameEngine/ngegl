@@ -2744,6 +2744,9 @@ void SPIRVBuilder::writeExtensions(spirv::Blob *blob)
             case SPIRVExtensions::FragmentShadingRate:
                 spirv::WriteExtension(blob, "SPV_KHR_fragment_shading_rate");
                 break;
+            case SPIRVExtensions::DescriptorIndexing:
+                spirv::WriteExtension(blob, "SPV_EXT_descriptor_indexing");
+                break;
             case SPIRVExtensions::RayQuery:
                 spirv::WriteExtension(blob, "SPV_KHR_ray_query");
                 break;
@@ -2770,6 +2773,9 @@ void SPIRVBuilder::writeSourceExtensions(spirv::Blob *blob)
                 break;
             case SPIRVExtensions::FragmentShadingRate:
                 spirv::WriteSourceExtension(blob, "GL_EXT_fragment_shading_rate");
+                break;
+            case SPIRVExtensions::DescriptorIndexing:
+                spirv::WriteSourceExtension(blob, "GL_NGE_bindless_texture");
                 break;
             case SPIRVExtensions::RayQuery:
                 spirv::WriteSourceExtension(blob, "GL_NGE_ray_query");

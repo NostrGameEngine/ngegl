@@ -1142,6 +1142,14 @@ void CommandBufferHelperCommon::bufferRead(Context *context,
         PipelineStage readStage = GetPipelineStage(shaderType);
         VkPipelineStageFlags readPipelineStageFlags =
             GetBufferMemoryBarrierData(readStage).pipelineStageFlags;
+        // Linked mesh streams occupy the vertex interface in ANGLE's GL reflection.
+        // Include their actual consumer when synchronizing a GPU-written SSBO.
+        if (shaderType == gl::ShaderType::Vertex && context->getRenderer()->supportsNativeMesh())
+        {
+            readPipelineStageFlags |= VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
+            if (context->getRenderer()->supportsTaskStage())
+                readPipelineStageFlags |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT;
+        }
         bufferReadImpl(context, readAccessType, readPipelineStageFlags, readStage, buffer,
                        memoryBarrierBits);
     }

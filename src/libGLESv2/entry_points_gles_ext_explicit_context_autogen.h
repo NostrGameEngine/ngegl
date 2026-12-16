@@ -4140,6 +4140,11 @@ ANGLE_EXPORT void GL_APIENTRY GL_GetFramebufferParameterivMESAContextANGLE(GLegl
                                                                            GLenum target,
                                                                            GLenum pname,
                                                                            GLint *params);
+ANGLE_EXPORT void GL_APIENTRY GL_BindTextureSlotNGEContextANGLE(GLeglDisplayANGLE dpy,
+                                                                GLeglContextANGLE ctx,
+                                                                GLenum target,
+                                                                GLuint slot,
+                                                                GLuint texture);
 ANGLE_EXPORT void GL_APIENTRY GL_GenAccelerationStructuresContextANGLE(GLeglDisplayANGLE dpy,
                                                                        GLeglContextANGLE ctx,
                                                                        GLsizei n,
