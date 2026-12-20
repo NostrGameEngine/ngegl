@@ -27,6 +27,9 @@ struct TemporalImages
     GLuint depth;
     GLuint motion;
     GLuint output;
+    // Resolution ceiling before adaptive scaling, clamped to the destination.
+    GLuint maxRenderWidth;
+    GLuint maxRenderHeight;
 };
 
 class TemporalScaler
@@ -49,6 +52,11 @@ class TemporalScaler
 };
 
 #if defined(ANGLE_ENABLE_NGE_METALFX)
+bool BindMetalFxOutput(const gl::Context *context,
+                       EGLDisplay display,
+                       EGLint width,
+                       EGLint height,
+                       bool hdr);
 bool SupportsMetalFx(const gl::Context *context);
 float GetMetalFxMaximumUpscale(const gl::Context *context);
 bool SupportsMetalFxInterpolation(const gl::Context *context);

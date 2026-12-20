@@ -618,35 +618,38 @@ angle::Result AccelerationStructureMtl::buildTriangles(
     }
     mtl::BufferRef vertices = mtl::GetImpl(triangles.vertexBuffer)->getCurrentBuffer();
     ANGLE_CHECK(context, vertices, "Missing Metal geometry storage", GL_INVALID_OPERATION);
-    auto geometry               = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
-    geometry.vertexBuffer       = vertices->get();
-    geometry.vertexBufferOffset = triangles.vertexOffset;
-    geometry.vertexStride       = triangles.vertexStride;
-    geometry.vertexFormat       = MTLAttributeFormatFloat3;
-    geometry.opaque             = NO;
-    geometry.allowDuplicateIntersectionFunctionInvocation = NO;
-    std::vector<mtl::ResourceRef> inputs                  = {vertices};
-    if (triangles.indexBuffer)
+    @autoreleasepool
     {
-        mtl::BufferRef indices = mtl::GetImpl(triangles.indexBuffer)->getCurrentBuffer();
-        ANGLE_CHECK(context, indices, "Missing Metal index storage", GL_INVALID_OPERATION);
-        geometry.indexBuffer       = indices->get();
-        geometry.indexBufferOffset = triangles.indexOffset;
-        geometry.indexType =
-            triangles.indexType == GL_UNSIGNED_SHORT ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32;
-        geometry.triangleCount = triangles.indexCount / 3;
-        inputs.push_back(indices);
+        auto geometry               = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
+        geometry.vertexBuffer       = vertices->get();
+        geometry.vertexBufferOffset = triangles.vertexOffset;
+        geometry.vertexStride       = triangles.vertexStride;
+        geometry.vertexFormat       = MTLAttributeFormatFloat3;
+        geometry.opaque             = NO;
+        geometry.allowDuplicateIntersectionFunctionInvocation = NO;
+        std::vector<mtl::ResourceRef> inputs                  = {vertices};
+        if (triangles.indexBuffer)
+        {
+            mtl::BufferRef indices = mtl::GetImpl(triangles.indexBuffer)->getCurrentBuffer();
+            ANGLE_CHECK(context, indices, "Missing Metal index storage", GL_INVALID_OPERATION);
+            geometry.indexBuffer       = indices->get();
+            geometry.indexBufferOffset = triangles.indexOffset;
+            geometry.indexType =
+                triangles.indexType == GL_UNSIGNED_SHORT ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32;
+            geometry.triangleCount = triangles.indexCount / 3;
+            inputs.push_back(indices);
+        }
+        else
+        {
+            geometry.triangleCount = triangles.vertexCount / 3;
+        }
+        auto descriptor                = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+        descriptor.geometryDescriptors = @[ geometry ];
+        descriptor.usage = (triangles.flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
+                               ? MTLAccelerationStructureUsagePreferFastBuild
+                               : MTLAccelerationStructureUsageNone;
+        return build(context, descriptor, inputs, {});
     }
-    else
-    {
-        geometry.triangleCount = triangles.vertexCount / 3;
-    }
-    auto descriptor                = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-    descriptor.geometryDescriptors = @[ geometry ];
-    descriptor.usage = (triangles.flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
-                           ? MTLAccelerationStructureUsagePreferFastBuild
-                           : MTLAccelerationStructureUsageNone;
-    return build(context, descriptor, inputs, {});
 }
 
 angle::Result AccelerationStructureMtl::buildAabbs(
@@ -662,19 +665,22 @@ angle::Result AccelerationStructureMtl::buildAabbs(
     }
     mtl::BufferRef buffer = mtl::GetImpl(aabbs.buffer)->getCurrentBuffer();
     ANGLE_CHECK(context, buffer, "Missing Metal AABB storage", GL_INVALID_OPERATION);
-    auto geometry = [MTLAccelerationStructureBoundingBoxGeometryDescriptor descriptor];
-    geometry.boundingBoxBuffer = buffer->get();
-    geometry.boundingBoxBufferOffset = aabbs.offset;
-    geometry.boundingBoxStride = aabbs.stride;
-    geometry.boundingBoxCount = aabbs.count;
-    geometry.opaque = NO;
-    geometry.allowDuplicateIntersectionFunctionInvocation = NO;
-    auto descriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
-    descriptor.geometryDescriptors = @[ geometry ];
-    descriptor.usage = (aabbs.flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
-                           ? MTLAccelerationStructureUsagePreferFastBuild
-                           : MTLAccelerationStructureUsageNone;
-    return build(context, descriptor, {buffer}, {});
+    @autoreleasepool
+    {
+        auto geometry = [MTLAccelerationStructureBoundingBoxGeometryDescriptor descriptor];
+        geometry.boundingBoxBuffer = buffer->get();
+        geometry.boundingBoxBufferOffset = aabbs.offset;
+        geometry.boundingBoxStride = aabbs.stride;
+        geometry.boundingBoxCount = aabbs.count;
+        geometry.opaque = NO;
+        geometry.allowDuplicateIntersectionFunctionInvocation = NO;
+        auto descriptor = [MTLPrimitiveAccelerationStructureDescriptor descriptor];
+        descriptor.geometryDescriptors = @[ geometry ];
+        descriptor.usage = (aabbs.flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
+                               ? MTLAccelerationStructureUsagePreferFastBuild
+                               : MTLAccelerationStructureUsageNone;
+        return build(context, descriptor, {buffer}, {});
+    }
 }
 
 angle::Result AccelerationStructureMtl::buildTopLevel(
@@ -725,16 +731,21 @@ angle::Result AccelerationStructureMtl::buildTopLevel(
     auto mapped = buffer->mapNoSync(context);
     ANGLE_UNSAFE_TODO(memcpy(mapped.data(), descriptors.data(), bytes));
     buffer->unmapAndFlushSubset(context, 0, bytes);
-    auto descriptor = [MTLInstanceAccelerationStructureDescriptor descriptor];
-    descriptor.instancedAccelerationStructures = nativeChildren.get();
-    descriptor.instanceDescriptorBuffer        = buffer->get();
-    descriptor.instanceDescriptorStride        = sizeof(descriptors[0]);
-    descriptor.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
-    descriptor.instanceCount          = count;
-    descriptor.usage = (flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
-                           ? MTLAccelerationStructureUsagePreferFastBuild
-                           : MTLAccelerationStructureUsageNone;
-    return build(context, descriptor, {buffer}, std::move(children));
+    // The calling render thread may have no per-frame pool. Descriptors retain the
+    // instance buffer and all BLAS objects even after encoding has finished.
+    @autoreleasepool
+    {
+        auto descriptor = [MTLInstanceAccelerationStructureDescriptor descriptor];
+        descriptor.instancedAccelerationStructures = nativeChildren.get();
+        descriptor.instanceDescriptorBuffer        = buffer->get();
+        descriptor.instanceDescriptorStride        = sizeof(descriptors[0]);
+        descriptor.instanceDescriptorType = MTLAccelerationStructureInstanceDescriptorTypeUserID;
+        descriptor.instanceCount          = count;
+        descriptor.usage = (flags & GL_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT)
+                               ? MTLAccelerationStructureUsagePreferFastBuild
+                               : MTLAccelerationStructureUsageNone;
+        return build(context, descriptor, {buffer}, std::move(children));
+    }
 }
 
 namespace

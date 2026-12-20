@@ -14,6 +14,8 @@
 #include "libANGLE/renderer/metal/ContextMtl.h"
 #include "libANGLE/renderer/metal/RenderTargetMtl.h"
 #include "libANGLE/renderer/metal/TextureMtl.h"
+#include "libGLESv2/entry_points_egl_ext_autogen.h"
+#include "libGLESv2/entry_points_gles_ext_autogen.h"
 
 namespace egl::composer
 {
@@ -93,8 +95,18 @@ class MetalFxScaler final : public TemporalScaler
             id<MTLTexture> nativeOutput = output->get();
             auto *metal                 = rx::mtl::GetImpl(context);
 
-            if (!mScaler || mScaler.get().inputWidth != nativeColor.width ||
-                mScaler.get().inputHeight != nativeColor.height ||
+            // macOS 26+ accepts differently sized textures within one dynamic input range.
+            bool dynamic = false;
+            if (@available(macOS 26.0, *))
+            {
+                dynamic = true;
+            }
+            const NSUInteger maxWidth  = dynamic ? images.maxRenderWidth : nativeColor.width;
+            const NSUInteger maxHeight = dynamic ? images.maxRenderHeight : nativeColor.height;
+            if (!mScaler || mScaler.get().inputWidth < nativeColor.width ||
+                mScaler.get().inputHeight < nativeColor.height ||
+                (!dynamic && (mScaler.get().inputWidth != nativeColor.width ||
+                              mScaler.get().inputHeight != nativeColor.height)) ||
                 mScaler.get().outputWidth != nativeOutput.width ||
                 mScaler.get().outputHeight != nativeOutput.height ||
                 mScaler.get().colorTextureFormat != nativeColor.pixelFormat ||
@@ -105,8 +117,16 @@ class MetalFxScaler final : public TemporalScaler
                 mScaler.reset();
                 MTLFXTemporalScalerDescriptor *descriptor =
                     [[MTLFXTemporalScalerDescriptor alloc] init];
-                descriptor.inputWidth          = nativeColor.width;
-                descriptor.inputHeight         = nativeColor.height;
+                descriptor.inputWidth          = maxWidth;
+                descriptor.inputHeight         = maxHeight;
+                if (dynamic)
+                {
+                    descriptor.inputContentPropertiesEnabled = YES;
+                    descriptor.inputContentMinScale = [MTLFXTemporalScalerDescriptor
+                        supportedInputContentMinScaleForDevice:metal->getMetalDevice().get()];
+                    descriptor.inputContentMaxScale = [MTLFXTemporalScalerDescriptor
+                        supportedInputContentMaxScaleForDevice:metal->getMetalDevice().get()];
+                }
                 descriptor.outputWidth         = nativeOutput.width;
                 descriptor.outputHeight        = nativeOutput.height;
                 descriptor.colorTextureFormat  = nativeColor.pixelFormat;
@@ -286,6 +306,44 @@ class MetalFxScaler final : public TemporalScaler
 };
 
 }  // namespace
+
+// Only internal temporal outputs are GPU-only. Import their storage into GLES so
+// MetalFX can write it directly and the compositor can sample it without a blit.
+bool BindMetalFxOutput(const gl::Context *context,
+                       EGLDisplay display,
+                       EGLint width,
+                       EGLint height,
+                       bool hdr)
+{
+    if (!context || !context->getDisplay()->getExtensions().mtlTextureClientBuffer ||
+        !context->getExtensions().EGLImageOES)
+    {
+        return false;
+    }
+    const auto format = hdr ? MTLPixelFormatRGBA16Float : MTLPixelFormatRGBA8Unorm;
+    MTLTextureDescriptor *descriptor =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                                           width:static_cast<NSUInteger>(width)
+                                                          height:static_cast<NSUInteger>(height)
+                                                       mipmapped:NO];
+    descriptor.storageMode = MTLStorageModePrivate;
+    descriptor.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite |
+                       MTLTextureUsageRenderTarget | MTLTextureUsagePixelFormatView;
+    auto texture = rx::mtl::GetImpl(context)->getMetalDevice().newTextureWithDescriptor(descriptor);
+    if (!texture)
+    {
+        return false;
+    }
+    EGLImageKHR image = EGL_CreateImageKHR(display, EGL_NO_CONTEXT, EGL_METAL_TEXTURE_ANGLE,
+                                           (__bridge EGLClientBuffer)texture.get(), nullptr);
+    if (image == EGL_NO_IMAGE_KHR)
+    {
+        return false;
+    }
+    GL_EGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+    EGL_DestroyImageKHR(display, image);
+    return true;
+}
 
 bool SupportsMetalFx(const gl::Context *context)
 {

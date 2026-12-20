@@ -173,11 +173,11 @@ void TestTemporalStability(EGLDisplay display, EGLCompositorNGE composer, GLuint
     }
 }
 
-void FloatPixel(float r, float g, float b)
+void FloatPixel(float r, float g, float b, GLint x = 16, GLint y = 16)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     GLfloat pixel[4] = {};
-    glReadPixels(16, 16, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_FLOAT, pixel);
     CHECK(glGetError() == GL_NO_ERROR);
     if (!(std::abs(pixel[0] - r) <= 0.04f && std::abs(pixel[1] - g) <= 0.04f &&
           std::abs(pixel[2] - b) <= 0.04f))
@@ -243,7 +243,7 @@ void TestHdr(bool metal)
     EGLCompositorLayerImageNGE scene{}, ui{};
     const EGLint colorDepth = EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE |
                               EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE;
-    EGLCompositorLayerNGE layers[2]{};
+    EGLCompositorLayerNGE layers[3]{};
     layers[0].layer = 1;
     layers[0].width = layers[0].height = 1;
     layers[0].flags = EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE;
@@ -288,8 +288,13 @@ void TestHdr(bool metal)
         layers[0].colorRange = output.headroom;
         layers[0].flags = frameGenerationSupported ? EGL_COMPOSITOR_GENERATE_FRAME_BIT_NGE : 0;
         layers[0].temporal = &temporal;
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 5; ++i)
         {
+            if (i == 4)
+            {
+                const EGLCompositorHdrOutputNGE limited = {1.5f, .8f};
+                CHECK(setHdr(display, composer, &limited));
+            }
             CHECK(begin(display, composer));
             CHECK(acquire(display, composer, 1, 128, 128,
                           colorDepth | EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE, &scene));
@@ -298,13 +303,61 @@ void TestHdr(bool metal)
             glClearBufferfv(GL_COLOR, 0, bright);
             ClearMotion(scene);
             CHECK(release(display, composer, 1));
-            CHECK(end(display, composer, layers, 1));
+            // Exercise a native HUD over the resolved scene, then switch back to
+            // the general path with a scaled HUD before presenting the scene alone.
+            const bool overlay = i >= 1 && i <= 3;
+            if (overlay)
+            {
+                const EGLint size = i == 3 ? 128 : 256;
+                layers[1].flags   = 0;
+                layers[1].filter  = EGL_COMPOSITOR_FILTER_UI_NORMAL_NGE;
+                layers[1].blend   = i == 2 ? EGL_COMPOSITOR_BLEND_PREMULTIPLIED_NGE
+                                           : EGL_COMPOSITOR_BLEND_STRAIGHT_NGE;
+                CHECK(acquire(display, composer, 2, size, size, colorDepth, &ui));
+                const float scale = i == 2 ? .5f : 1.f;
+                Paint(framebuffer, ui, .5f * scale, .25f * scale, scale, .5f, .2f);
+                CHECK(release(display, composer, 2));
+            }
+            if (i == 2)
+            {
+                EGLCompositorLayerImageNGE foreground{};
+                layers[2]       = layers[1];
+                layers[2].layer = 3;
+                layers[2].blend = EGL_COMPOSITOR_BLEND_STRAIGHT_NGE;
+                CHECK(acquire(display, composer, 3, 256, 256, colorDepth, &foreground));
+                Paint(framebuffer, foreground, 0, 0, 0, 0, .1f);
+                // Only cover the bottom-left corner to catch flipped coordinates.
+                glEnable(GL_SCISSOR_TEST);
+                glScissor(0, 0, 64, 64);
+                const GLfloat highlight[] = {.25f, .625f, .375f, .5f};
+                glClearBufferfv(GL_COLOR, 0, highlight);
+                glDisable(GL_SCISSOR_TEST);
+                CHECK(release(display, composer, 3));
+            }
+            const EGLint layerCount = i == 2 ? 3 : (overlay ? 2 : 1);
+            CHECK(end(display, composer, layers, layerCount));
             EGLint used = 0;
             EGLint generated = 0;
             CHECK(query(display, composer, EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE, &used));
             CHECK(query(display, composer, EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE, &generated));
             CHECK(used == 1 && generated == (i > 0 ? frameGenerationSupported : 0));
-            FloatPixel(2, .5f, .25f);
+            if (i == 2)
+            {
+                FloatPixel(.75f, .5f, .5f);
+                FloatPixel(1.25f, .375f, .625f, 16, 240);
+            }
+            else if (overlay)
+            {
+                FloatPixel(1.25f, .375f, .625f);
+            }
+            else if (i == 4)
+            {
+                FloatPixel(1.2f, .4f, .2f);
+            }
+            else
+            {
+                FloatPixel(2, .5f, .25f);
+            }
             temporal.flags = 0;
         }
         std::puts(frameGenerationSupported ? "NGE_COMPOSITOR_HDR_TEMPORAL_AND_GENERATION_PASS"
@@ -897,6 +950,34 @@ int main(int argc, char **argv)
                 CHECK(generated == i % 2);
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
                 Pixel(16, 16, i / 2 == 1 ? 0 : 255, i / 2 == 2 ? 255 : 0, i / 2 == 1 ? 255 : 0);
+            }
+            // Frame generation operates independently of temporal upscaling. Each resize
+            // needs one real frame to seed history, including a return from supersampling.
+            layers[0].filter = EGL_COMPOSITOR_FILTER_LINEAR_NGE;
+            temporal.flags = 0;
+            for (int dimension : {256, 512, 256, 384, 256})
+            {
+                for (int i = 0; i < 3; ++i)
+                {
+                    CHECK(begin(display, composer));
+                    const EGLint inputs = EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE |
+                                          EGL_COMPOSITOR_LAYER_MOTION_BIT_NGE |
+                                          EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
+                    CHECK(acquire(display, composer, 1, dimension, dimension, inputs, &scene));
+                    Paint(framebuffer, scene, .5f, .25f, .75f, 1, .9f);
+                    ClearMotion(scene);
+                    CHECK(release(display, composer, 1));
+                    CHECK(end(display, composer, layers, 1));
+                    EGLint generated = 0, swaps = 0, used = 0;
+                    CHECK(query(display, composer, EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE, &generated));
+                    CHECK(query(display, composer, EGL_COMPOSITOR_LAST_PRESENTED_FRAMES_NGE, &swaps));
+                    CHECK(query(display, composer, EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE, &used));
+                    std::printf("NGE_FG_LINEAR input=%d output=256 generated=%d swaps=%d\n",
+                                dimension, generated, swaps);
+                    CHECK(used == 0 && generated == (i > 0) && swaps == 1 + generated);
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    Pixel(16, 16, 128, 64, 191);
+                }
             }
         }
         if (const char *limit = std::getenv("NGE_TEST_MAX_TEMPORAL_UPSCALE"))

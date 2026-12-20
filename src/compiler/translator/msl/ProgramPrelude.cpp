@@ -1260,52 +1260,55 @@ ANGLE_ALWAYS_INLINE ANGLE_SwizzleRef<T, N, 4> ANGLE_swizzle_ref(thread metal::ve
 // A weak compare-exchange must retry spurious failures to implement GLSL CAS.
 PROGRAM_PRELUDE_DECLARE(storageAtomics, R"(
 template <typename T>
+using ANGLE_Atomic = metal::conditional_t<metal::is_signed_v<T>, metal::atomic_int, metal::atomic_uint>;
+
+template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicAdd(device T &memory, T value)
 {
-    return metal::atomic_fetch_add_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_add_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicMin(device T &memory, T value)
 {
-    return metal::atomic_fetch_min_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_min_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicMax(device T &memory, T value)
 {
-    return metal::atomic_fetch_max_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_max_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicAnd(device T &memory, T value)
 {
-    return metal::atomic_fetch_and_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_and_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicOr(device T &memory, T value)
 {
-    return metal::atomic_fetch_or_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_or_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicXor(device T &memory, T value)
 {
-    return metal::atomic_fetch_xor_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_xor_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicExchange(device T &memory, T value)
 {
-    return metal::atomic_exchange_explicit(reinterpret_cast<device metal::atomic<T> *>(&memory),
+    return metal::atomic_exchange_explicit(reinterpret_cast<device ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicCompSwap(device T &memory, T compare, T value)
 {
     T expected = compare;
-    device metal::atomic<T> *pointer = reinterpret_cast<device metal::atomic<T> *>(&memory);
+    device ANGLE_Atomic<T> *pointer = reinterpret_cast<device ANGLE_Atomic<T> *>(&memory);
     while (!metal::atomic_compare_exchange_weak_explicit(pointer, &expected, value,
                 metal::memory_order_relaxed, metal::memory_order_relaxed) && expected == compare) {}
     return expected;
@@ -1313,50 +1316,50 @@ ANGLE_ALWAYS_INLINE T ANGLE_atomicCompSwap(device T &memory, T compare, T value)
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicAdd(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_add_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_add_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicMin(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_min_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_min_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicMax(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_max_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_max_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicAnd(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_and_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_and_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicOr(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_or_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_or_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicXor(threadgroup T &memory, T value)
 {
-    return metal::atomic_fetch_xor_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_fetch_xor_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicExchange(threadgroup T &memory, T value)
 {
-    return metal::atomic_exchange_explicit(reinterpret_cast<threadgroup metal::atomic<T> *>(&memory),
+    return metal::atomic_exchange_explicit(reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory),
                             value, metal::memory_order_relaxed);
 }
 template <typename T>
 ANGLE_ALWAYS_INLINE T ANGLE_atomicCompSwap(threadgroup T &memory, T compare, T value)
 {
     T expected = compare;
-    threadgroup metal::atomic<T> *pointer = reinterpret_cast<threadgroup metal::atomic<T> *>(&memory);
+    threadgroup ANGLE_Atomic<T> *pointer = reinterpret_cast<threadgroup ANGLE_Atomic<T> *>(&memory);
     while (!metal::atomic_compare_exchange_weak_explicit(pointer, &expected, value,
                 metal::memory_order_relaxed, metal::memory_order_relaxed) && expected == compare) {}
     return expected;

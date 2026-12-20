@@ -5,9 +5,12 @@
 //
 
 #include "libGLESv2/composer/Composer.h"
+#include "libGLESv2/mesh/MeshShader.h"
+#include "libGLESv2/effects/ImageEffects.h"
 
 #include <EGL/eglext.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -62,6 +65,8 @@ struct LayerImage
     EGLint storageFlags = 0;
     EGLint minTemporalWidth = 0;
     EGLint minTemporalHeight = 0;
+    EGLint requestedWidth = 0;
+    EGLint requestedHeight = 0;
     ImageState state    = ImageState::Available;
 };
 
@@ -71,8 +76,6 @@ struct TemporalLayer
     LayerImage output;
     EGLuint64KHR lastFrame = 0;
     EGLuint64KHR lastRequested = 0;
-    EGLint inputWidth = 0;
-    EGLint inputHeight = 0;
 };
 
 struct Composer
@@ -106,6 +109,9 @@ struct Composer
 
     // These are only touched with the worker context current.
     GLuint program            = 0;
+    GLuint resolvedProgram    = 0;
+    GLint resolvedBlend       = -1;
+    GLint resolvedHdr         = -1;
     GLuint vertices           = 0;
     GLuint samplers[2]        = {};
     GLint filterLocation      = -1;
@@ -120,7 +126,8 @@ struct Composer
     LayerImage scratch;
     EGLuint64KHR lastScratchUse = 0;
     GLuint interpolationFramebuffer = 0;
-    LayerImage current, previous, generated;
+    LayerImage current, previous, generated, interpolationInputs;
+    GLuint interpolationBuffers[2] = {};
     EGLuint64KHR previousFrame = 0;
     EGLuint64KHR lastInterpolationUse = 0;
     EGLuint64KHR previousLayer = 0;
@@ -191,7 +198,11 @@ void DeleteImage(LayerImage &image)
     image = {};
 }
 
-EGLint AllocateImage(LayerImage &image, EGLint width, EGLint height, EGLint flags)
+EGLint AllocateImage(LayerImage &image,
+                     EGLint width,
+                     EGLint height,
+                     EGLint flags,
+                     [[maybe_unused]] EGLDisplay temporalDisplay = EGL_NO_DISPLAY)
 {
     LayerImage replacement;
     replacement.width        = width;
@@ -207,9 +218,19 @@ EGLint AllocateImage(LayerImage &image, EGLint width, EGLint height, EGLint flag
 
     GL_ActiveTexture(GL_TEXTURE0);
     GL_BindTexture(GL_TEXTURE_2D, replacement.color);
-    GL_TexStorage2D(GL_TEXTURE_2D, 1,
-                    (flags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE) != 0 ? GL_RGBA16F : GL_RGBA8,
-                    width, height);
+    const bool hdr = (flags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE) != 0;
+    bool allocated = false;
+#if defined(ANGLE_ENABLE_NGE_METALFX)
+    if (temporalDisplay != EGL_NO_DISPLAY)
+    {
+        allocated = composer::BindMetalFxOutput(gl::GetValidGlobalContext(), temporalDisplay, width,
+                                                height, hdr);
+    }
+#endif
+    if (!allocated)
+    {
+        GL_TexStorage2D(GL_TEXTURE_2D, 1, hdr ? GL_RGBA16F : GL_RGBA8, width, height);
+    }
     if (depth)
     {
         GL_BindTexture(GL_TEXTURE_2D, replacement.depth);
@@ -252,6 +273,65 @@ EGLint AllocateImage(LayerImage &image, EGLint width, EGLint height, EGLint flag
     return EGL_SUCCESS;
 }
 
+// The presented color is already at display resolution. FSR cannot use a larger
+// render extent for its motion field. Keep the two auxiliary samples co-sited:
+// interpolating velocities across depth discontinuities creates false motion.
+bool ResolveSupersampledInputs(Composer &composer,
+                               const LayerImage &image,
+                               EGLint width,
+                               EGLint height,
+                               EGLCompositorTemporalNGE &frame)
+{
+    LayerImage &target = composer.interpolationInputs;
+    if (target.width != width || target.height != height)
+    {
+        DeleteImage(target);
+        GLuint textures[2] = {};
+        GL_GenTextures(2, textures);
+        target.motion = textures[0];
+        target.depth  = textures[1];
+        GL_ActiveTexture(GL_TEXTURE0);
+        GL_BindTexture(GL_TEXTURE_2D, target.motion);
+        GL_TexStorage2D(GL_TEXTURE_2D, 1, GL_RG16F, width, height);
+        GL_BindTexture(GL_TEXTURE_2D, target.depth);
+        GL_TexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT32F, width, height);
+        GL_BindTexture(GL_TEXTURE_2D, 0);
+        target.width  = width;
+        target.height = height;
+    }
+
+    GLuint *buffers = composer.interpolationBuffers;
+    if (!buffers[0])
+    {
+        GL_GenFramebuffers(2, buffers);
+    }
+    auto attach = [](GLenum binding, GLuint buffer, const LayerImage &inputs) {
+        GL_BindFramebuffer(binding, buffer);
+        GL_FramebufferTexture2D(binding, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, inputs.motion, 0);
+        GL_FramebufferTexture2D(binding, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, inputs.depth, 0);
+    };
+    attach(GL_READ_FRAMEBUFFER, buffers[0], image);
+    attach(GL_DRAW_FRAMEBUFFER, buffers[1], target);
+    GL_BlitFramebuffer(0, 0, image.width, image.height, 0, 0, width, height,
+                       GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    attach(GL_READ_FRAMEBUFFER, buffers[0], LayerImage{});
+    attach(GL_DRAW_FRAMEBUFFER, buffers[1], LayerImage{});
+    GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (GL_GetError() != GL_NO_ERROR)
+    {
+        DeleteImage(target);
+        return false;
+    }
+
+    const float sx = static_cast<float>(width) / image.width;
+    const float sy = static_cast<float>(height) / image.height;
+    frame.jitterX *= sx;
+    frame.jitterY *= sy;
+    frame.motionScaleX *= sx;
+    frame.motionScaleY *= sy;
+    return true;
+}
+
 GLuint CompileShader(GLenum type, GLsizei count, const char *const *source)
 {
     GLuint shader = GL_CreateShader(type);
@@ -272,19 +352,13 @@ GLuint CompileShader(GLenum type, GLsizei count, const char *const *source)
     return shader;
 }
 
-EGLint InitializeRenderer(Composer &composer)
+GLuint CreateProgram(GLsizei count, const char *const *fragmentSources)
 {
-    if (composer.program != 0)
-    {
-        return EGL_SUCCESS;
-    }
-    const char *vertexSource      = egl::composer::kVertexShader;
-    const char *fragmentSources[] = {egl::composer::kFragmentPreamble, egl::composer::kSgsr1Kernel,
-                                     egl::composer::kFragmentBody};
-    GLuint vertex                 = CompileShader(GL_VERTEX_SHADER, 1, &vertexSource);
-    GLuint fragment               = CompileShader(GL_FRAGMENT_SHADER, 3, fragmentSources);
-    GLuint program                = 0;
-    GLint linked                  = 0;
+    const char *vertexSource = egl::composer::kVertexShader;
+    GLuint vertex            = CompileShader(GL_VERTEX_SHADER, 1, &vertexSource);
+    GLuint fragment          = CompileShader(GL_FRAGMENT_SHADER, count, fragmentSources);
+    GLuint program           = 0;
+    GLint linked             = 0;
     if (vertex != 0 && fragment != 0)
     {
         program = GL_CreateProgram();
@@ -301,6 +375,23 @@ EGLint InitializeRenderer(Composer &composer)
     if (linked == 0)
     {
         GL_DeleteProgram(program);
+        return 0;
+    }
+
+    return program;
+}
+
+EGLint InitializeRenderer(Composer &composer)
+{
+    if (composer.program != 0)
+    {
+        return EGL_SUCCESS;
+    }
+    const char *fragmentSources[] = {egl::composer::kFragmentPreamble, egl::composer::kSgsr1Kernel,
+                                     egl::composer::kFragmentBody};
+    const GLuint program = CreateProgram(3, fragmentSources);
+    if (!program)
+    {
         return EGL_BAD_ALLOC;
     }
 
@@ -408,24 +499,24 @@ GLuint ScaleTemporal(Composer &composer,
     const EGLint colorFlags = image.storageFlags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
     const bool newOutput    = history.output.width != width || history.output.height != height ||
                               history.output.storageFlags != colorFlags;
-    if (newOutput && AllocateImage(history.output, width, height, colorFlags) != EGL_SUCCESS)
+    if (newOutput &&
+        AllocateImage(history.output, width, height, colorFlags, composer.display) != EGL_SUCCESS)
     {
         return 0;
     }
     const bool reset = newOutput || history.lastFrame == 0 ||
                        history.lastFrame + 1 != composer.frameNumber ||
-                       history.inputWidth != image.width || history.inputHeight != image.height ||
                        (layer.temporal->flags & EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE) != 0;
     if (!history.scaler->scale(context,
-                               {image.color, image.depth, image.motion, history.output.color},
+                               {image.color, image.depth, image.motion, history.output.color,
+                                static_cast<GLuint>(std::min(image.requestedWidth, width)),
+                                static_cast<GLuint>(std::min(image.requestedHeight, height))},
                                NativeTemporalInputs(*layer.temporal), composer.temporalSharpness, reset))
     {
         history.lastFrame = 0;
         return 0;
     }
     history.lastFrame   = composer.frameNumber;
-    history.inputWidth  = image.width;
-    history.inputHeight = image.height;
     ++composer.temporalLayersUsed;
     return history.output.color;
 }
@@ -572,6 +663,60 @@ EGLint DrawLayers(Composer &composer,
     return EGL_SUCCESS;
 }
 
+EGLint DrawResolvedHdr(Composer &composer,
+                       const EGLCompositorLayerNGE *layers,
+                       EGLint count,
+                       EGLint width,
+                       EGLint height,
+                       GLuint scene)
+{
+    if (!composer.resolvedProgram)
+    {
+        const char *source = composer::kResolvedFragment;
+        composer.resolvedProgram = CreateProgram(1, &source);
+        if (!composer.resolvedProgram)
+        {
+            return EGL_BAD_ALLOC;
+        }
+        GL_UseProgram(composer.resolvedProgram);
+        GL_Uniform1i(GL_GetUniformLocation(composer.resolvedProgram, "sceneTex"), 0);
+        GL_Uniform1i(GL_GetUniformLocation(composer.resolvedProgram, "overlayTex"), 1);
+        GL_Uniform1i(GL_GetUniformLocation(composer.resolvedProgram, "foregroundTex"), 2);
+        composer.resolvedBlend = GL_GetUniformLocation(composer.resolvedProgram, "blendModes");
+        composer.resolvedHdr   = GL_GetUniformLocation(composer.resolvedProgram, "hdrOutput");
+    }
+    else
+    {
+        GL_UseProgram(composer.resolvedProgram);
+    }
+    GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
+    GL_BindVertexArray(composer.vertices);
+    GL_Disable(GL_BLEND);
+    GL_Disable(GL_DEPTH_TEST);
+    GL_DepthMask(GL_FALSE);
+    GL_Viewport(0, 0, width, height);
+    GL_Uniform2i(composer.resolvedBlend, count > 1 ? layers[1].blend : 0,
+                 count > 2 ? layers[2].blend : 0);
+    GL_Uniform2f(composer.resolvedHdr, composer.hdrOutput.headroom,
+                 composer.hdrOutput.referenceWhite);
+    // Bind complete textures even for disabled sampler branches.
+    for (EGLint i = 0; i < 3; ++i)
+    {
+        const GLuint color = i > 0 && i < count ? composer.images.at(layers[i].layer).color : scene;
+        GL_ActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        GL_BindSampler(static_cast<GLuint>(i), composer.samplers[1]);
+        GL_BindTexture(GL_TEXTURE_2D, color);
+    }
+    GL_DrawArrays(GL_TRIANGLES, 0, 3);
+    for (EGLint i = 2; i >= 0; --i)
+    {
+        GL_ActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        GL_BindTexture(GL_TEXTURE_2D, 0);
+    }
+    GL_UseProgram(composer.program);
+    return GL_GetError() == GL_NO_ERROR ? EGL_SUCCESS : EGL_BAD_ALLOC;
+}
+
 EGLint PresentLayers(Composer &composer,
                      const EGLCompositorLayerNGE *layers,
                      EGLint count,
@@ -582,6 +727,27 @@ EGLint PresentLayers(Composer &composer,
     if (composer.hdrOutput.referenceWhite == 0)
     {
         return DrawLayers(composer, layers, count, width, height, 0, resolved);
+    }
+
+    // A native-sized resolved image and up to two 1:1 overlays need only one store.
+    // Keep the general compositor for crops, depth, filtered and additional layers.
+    const auto fullScreen = [](const EGLCompositorLayerNGE &layer) {
+        return layer.x == 0 && layer.y == 0 && layer.width == 1 && layer.height == 1 &&
+               FullSource(layer) && !(layer.flags & (EGL_COMPOSITOR_DEPTH_TEST_BIT_NGE |
+                                                     EGL_COMPOSITOR_DEPTH_WRITE_BIT_NGE));
+    };
+    const auto nativeOverlay = [&](const EGLCompositorLayerNGE &layer) {
+        const auto &image = composer.images.at(layer.layer);
+        return fullScreen(layer) && image.width == width && image.height == height &&
+               layer.blend != EGL_COMPOSITOR_BLEND_OPAQUE_NGE &&
+               (layer.filter == EGL_COMPOSITOR_FILTER_LINEAR_NGE ||
+                layer.filter >= EGL_COMPOSITOR_FILTER_UI_NORMAL_NGE);
+    };
+    if (count >= 1 && count <= 3 && resolved[0] && fullScreen(layers[0]) &&
+        layers[0].blend == EGL_COMPOSITOR_BLEND_OPAQUE_NGE &&
+        std::all_of(layers + 1, layers + count, nativeOverlay))
+    {
+        return DrawResolvedHdr(composer, layers, count, width, height, resolved[0]);
     }
 
     auto &image = composer.hdrComposition;
@@ -671,7 +837,7 @@ EGLint ComposeFrame(Composer &composer,
         composer.lastInterpolationUse = composer.frameNumber;
         const auto &layer   = layers[0];
         const auto &image   = composer.images.at(layer.layer);
-        const auto frame    = NativeTemporalInputs(*layer.temporal);
+        auto frame          = NativeTemporalInputs(*layer.temporal);
         const EGLint format = image.storageFlags & EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE;
         bool reset =
             composer.previousFrame == 0 || composer.previousFrame + 1 != composer.frameNumber ||
@@ -688,7 +854,7 @@ EGLint ComposeFrame(Composer &composer,
                 texture->storageFlags != format)
             {
                 reset = true;
-                error = AllocateImage(*texture, width, height, format);
+                error = AllocateImage(*texture, width, height, format, composer.display);
                 if (error != EGL_SUCCESS)
                 {
                     return error;
@@ -713,15 +879,31 @@ EGLint ComposeFrame(Composer &composer,
             GL_BindFramebuffer(GL_FRAMEBUFFER, 0);
         }
         auto *context = gl::GetValidGlobalContext();
+        // A supersampled allocation failure must not hold the native-size path
+        // in cooldown. Both requests have the same resolved dimensions.
+        if (composer.previousFrame == 0 &&
+            (composer.previousInputWidth != image.width || composer.previousInputHeight != image.height))
+        {
+            composer.interpolator.reset();
+        }
         if (!composer.interpolator)
         {
             composer.interpolator = CreateTemporalScaler(context);
         }
+        const bool supersampled = image.width > width || image.height > height;
+        if (!supersampled && composer.interpolationInputs.width)
+        {
+            DeleteImage(composer.interpolationInputs);
+        }
+        const LayerImage &inputs = supersampled ? composer.interpolationInputs : image;
         const bool generated =
             composer.interpolator &&
+            (!supersampled || ResolveSupersampledInputs(composer, image, width, height, frame)) &&
             composer.interpolator->interpolate(
                 context,
-                {current.color, image.depth, image.motion, composer.generated.color},
+                {current.color, inputs.depth, inputs.motion, composer.generated.color,
+                 static_cast<GLuint>(std::min(image.requestedWidth, width)),
+                 static_cast<GLuint>(std::min(image.requestedHeight, height))},
                 reset ? current.color : composer.previous.color, frame, reset);
         if (generated && !reset)
         {
@@ -754,6 +936,7 @@ EGLint ComposeFrame(Composer &composer,
         DeleteImage(composer.current);
         DeleteImage(composer.previous);
         DeleteImage(composer.generated);
+        DeleteImage(composer.interpolationInputs);
         composer.previousFrame = 0;
         composer.lastInterpolationUse = 0;
     }
@@ -917,9 +1100,15 @@ EGLBoolean EGLAPIENTRY DestroyCompositor(EGLDisplay display, EGLCompositorNGE id
     DeleteImage(composer->current);
     DeleteImage(composer->previous);
     DeleteImage(composer->generated);
+    DeleteImage(composer->interpolationInputs);
+    GL_DeleteFramebuffers(2, composer->interpolationBuffers);
     if (composer->program)
     {
         GL_DeleteProgram(composer->program);
+    }
+    if (composer->resolvedProgram)
+    {
+        GL_DeleteProgram(composer->resolvedProgram);
     }
     if (!EGL_DestroyContext(display, composer->worker))
     {
@@ -1054,6 +1243,8 @@ EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
         return ReportError(EGL_BAD_ACCESS, kEntryPoint,
                            "A layer may only be acquired once per frame");
     }
+    const EGLint requestedWidth  = width;
+    const EGLint requestedHeight = height;
     if (adaptive)
     {
         EGLint surfaceWidth = 0;
@@ -1085,6 +1276,8 @@ EGLBoolean EGLAPIENTRY AcquireLayer(EGLDisplay display,
             return ReportError(error, kEntryPoint, "Unable to allocate the requested layer");
         }
     }
+    image.requestedWidth  = requestedWidth;
+    image.requestedHeight = requestedHeight;
     image.state = ImageState::Acquired;
     *result     = {image.color, image.depth, image.motion, image.width, image.height};
     GetCurrentThread()->setSuccess();
@@ -1385,6 +1578,18 @@ __eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char 
         Name, reinterpret_cast<__eglMustCastToProperFunctionPointerType>(Function) \
     }
     static const Entry entries[] = {
+        NGE_PROC("glGenerateAdaptiveShadingRateNGE", glGenerateAdaptiveShadingRateNGE),
+        NGE_PROC("glGenerateAdaptiveShadingRateGuidedNGE", glGenerateAdaptiveShadingRateGuidedNGE),
+        NGE_PROC("glCreateMeshProgramNGE", glCreateMeshProgramNGE),
+        NGE_PROC("glDeleteMeshProgramNGE", glDeleteMeshProgramNGE),
+        NGE_PROC("glGetMeshProgramStageNGE", glGetMeshProgramStageNGE),
+        NGE_PROC("glGetMeshProgramivNGE", glGetMeshProgramivNGE),
+        NGE_PROC("glDrawMeshTasksNGE", glDrawMeshTasksNGE),
+        NGE_PROC("glDrawMeshTasksIndirectNGE", glDrawMeshTasksIndirectNGE),
+        NGE_PROC("glGenerateHiZNGE", glGenerateHiZNGE),
+        NGE_PROC("glCreateDenoiserNGE", glCreateDenoiserNGE),
+        NGE_PROC("glDeleteDenoiserNGE", glDeleteDenoiserNGE),
+        NGE_PROC("glDenoiseReflectionsNGE", glDenoiseReflectionsNGE),
         NGE_PROC("eglCreateCompositorNGE", CreateCompositor),
         NGE_PROC("eglDestroyCompositorNGE", DestroyCompositor),
         NGE_PROC("eglBeginCompositorFrameNGE", BeginFrame),

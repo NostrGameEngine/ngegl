@@ -147,6 +147,25 @@ TEST_F(MSLComputeOutputTest, StorageBufferScalarAndVectorAccess)
     EXPECT_TRUE(notFoundInCode("constant Data"));
 }
 
+// Hosts targeting MSL 2.3 expose the concrete atomic types only.
+TEST_F(MSLComputeOutputTest, PortableStorageAndSharedAtomics)
+{
+    compile(R"(#version 310 es
+        layout(local_size_x = 8) in;
+        layout(std430, binding = 0) buffer Data { int minimum; } data;
+        shared uint count;
+        void main() {
+            if (gl_LocalInvocationIndex == 0u) count = 0u;
+            barrier();
+            uint previous = atomicAdd(count, 1u);
+            atomicMin(data.minimum, -int(previous));
+        }
+    )");
+    EXPECT_TRUE(foundInCode("metal::atomic_int"));
+    EXPECT_TRUE(foundInCode("metal::atomic_uint"));
+    EXPECT_TRUE(notFoundInCode("metal::atomic<"));
+}
+
 TEST_F(MSLComputeOutputTest, AnonymousStorageBlock)
 {
     compile(R"(#version 310 es

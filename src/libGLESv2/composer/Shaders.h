@@ -19,6 +19,43 @@ void main()
 }
 )GLSL";
 
+// The scene is already at display resolution. Composite the UI in linear light
+// before applying the display range, without an intermediate HDR render target.
+inline constexpr char kResolvedFragment[] = R"GLSL(#version 300 es
+precision highp float;
+precision highp int;
+out vec4 outColor;
+uniform highp sampler2D sceneTex;
+uniform highp sampler2D overlayTex;
+uniform highp sampler2D foregroundTex;
+uniform ivec2 blendModes;
+uniform vec2 hdrOutput;
+
+vec3 over(vec3 rgb, vec4 overlay, int mode)
+{
+    if (mode == 2)
+    {
+        overlay.rgb *= overlay.a;
+    }
+    return overlay.rgb + (1.0 - overlay.a) * rgb;
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec3 rgb = texelFetch(sceneTex, pixel, 0).rgb;
+    if (blendModes.x != 0)
+    {
+        rgb = over(rgb, texelFetch(overlayTex, pixel, 0), blendModes.x);
+    }
+    if (blendModes.y != 0)
+    {
+        rgb = over(rgb, texelFetch(foregroundTex, pixel, 0), blendModes.y);
+    }
+    outColor = vec4(clamp(rgb, 0.0, hdrOutput.x) * hdrOutput.y, 1.0);
+}
+)GLSL";
+
 inline constexpr char kFragmentPreamble[] = R"GLSL(#version 300 es
 precision highp float;
 precision highp int;

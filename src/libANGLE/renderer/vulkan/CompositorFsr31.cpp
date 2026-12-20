@@ -173,14 +173,21 @@ bool PrepareImages(rx::ContextVk *worker,
     rx::vk::CommandResources write;
     write.onImageComputeShaderWrite(gl::OwnerLevel(0), 1, gl::OwnerLayer(0), 1,
                                     output->getAspectFlags(), output);
-    return worker->getOutsideRenderPassCommandBuffer(write, &preparation) ==
-               angle::Result::Continue &&
-           worker->flushAndSubmitCommands(nullptr, nullptr, rx::QueueSubmitReason::GLFlush) ==
-               angle::Result::Continue &&
-           color->getCurrentLayout(renderer) == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-           depth->getCurrentLayout(renderer) == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-           motion->getCurrentLayout(renderer) == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL &&
-           output->getCurrentLayout(renderer) == VK_IMAGE_LAYOUT_GENERAL;
+    if (worker->getOutsideRenderPassCommandBuffer(write, &preparation) != angle::Result::Continue ||
+        worker->flushAndSubmitCommands(nullptr, nullptr, rx::QueueSubmitReason::GLFlush) !=
+            angle::Result::Continue)
+    {
+        return false;
+    }
+    for (auto *input : {color, depth, motion})
+    {
+        const VkImageLayout layout = input->getCurrentLayout(renderer);
+        if (layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL && layout != VK_IMAGE_LAYOUT_GENERAL)
+        {
+            return false;
+        }
+    }
+    return output->getCurrentLayout(renderer) == VK_IMAGE_LAYOUT_GENERAL;
 }
 
 bool SubmitEffect(rx::ContextVk *worker,
@@ -267,7 +274,8 @@ class VulkanFsr31Scaler final : public TemporalScaler
             mOutput.height != outputInfo.extent.height || mFlags != flags)
         {
             releaseEffect();
-            if (!createEffect(worker, colorInfo.extent, outputInfo.extent, flags))
+            const VkExtent3D capacity = {images.maxRenderWidth, images.maxRenderHeight, 1};
+            if (!createEffect(worker, capacity, outputInfo.extent, flags))
             {
                 ERR() << "NGE FSR 3.1 could not create the upscaler";
                 return false;
@@ -388,16 +396,35 @@ class VulkanFsr31Scaler final : public TemporalScaler
                 .format;
         const FfxDimensions2D input   = {depthInfo.extent.width, depthInfo.extent.height};
         const FfxDimensions2D display = {outputInfo.extent.width, outputInfo.extent.height};
-        if (!mInterpolation || mInterpolationInput.width < input.width ||
-            mInterpolationInput.height < input.height ||
-            mInterpolationDisplay.width != display.width ||
-            mInterpolationDisplay.height != display.height || mInterpolationFlags != flags ||
-            mInterpolationFormat != format)
+        if (input.width > display.width || input.height > display.height)
         {
-            releaseInterpolation();
-            if (!createInterpolation(worker, input, display, flags, format))
+            return false;
+        }
+        const bool sameOutput = mInterpolationDisplay.width == display.width &&
+                                mInterpolationDisplay.height == display.height &&
+                                mInterpolationFlags == flags && mInterpolationFormat == format;
+        if (!mInterpolation || !sameOutput || mInterpolationInput.width < input.width ||
+            mInterpolationInput.height < input.height)
+        {
+            // A failed allocation can leave the driver under memory pressure. Keep
+            // presenting real frames. A smaller request must be able to recover at once.
+            if (mRetryDelay && sameOutput && mInterpolationInput.width == input.width &&
+                mInterpolationInput.height == input.height)
             {
-                ERR() << "NGE FSR 3.1 could not create the interpolation effects";
+                --mRetryDelay;
+                return false;
+            }
+            releaseInterpolation();
+            mInterpolationInput   = {images.maxRenderWidth, images.maxRenderHeight};
+            mInterpolationDisplay = display;
+            mInterpolationFlags   = flags;
+            mInterpolationFormat  = format;
+            mRetryDelay           = 0;
+            if (!createInterpolation(worker, mInterpolationInput, display, flags, format))
+            {
+                releaseInterpolation();
+                mInterpolationInput = input;
+                mRetryDelay = 120;
                 return false;
             }
             reset = true;
@@ -519,28 +546,42 @@ class VulkanFsr31Scaler final : public TemporalScaler
                    vkGetInstanceProcAddr, mRenderer->getInstance()};
         const FfxDevice device = mApi.device(&mDevice);
         const size_t size      = mApi.scratchSize(mRenderer->getPhysicalDevice(), kContexts);
+        auto failed = [&](const char *stage, FfxErrorCode status) {
+            ERR() << "NGE FSR 3.1 interpolation failed at " << stage << " (code " << status
+                  << ", render " << input.width << "x" << input.height << ", display "
+                  << display.width << "x" << display.height << ", format " << format << ")";
+            return false;
+        };
         if (size == 0)
         {
-            return false;
+            return failed("scratch size", FFX_ERROR_INSUFFICIENT_MEMORY);
         }
+        // resize alone preserves the previous backend's context bookkeeping.
+        mSharedBackend = {};
+        mInterpolationScratch.clear();
         mInterpolationScratch.resize((size + sizeof(std::max_align_t) - 1) /
                                      sizeof(std::max_align_t));
-        if (mApi.interface(&mSharedBackend, device, mInterpolationScratch.data(), size,
-                           kContexts) != FFX_OK ||
-            mSharedBackend.fpCreateBackendContext(&mSharedBackend, FFX_EFFECT_SHAREDRESOURCES,
-                                                  nullptr, &mSharedContextId) != FFX_OK)
+        FfxErrorCode status =
+            mApi.interface(&mSharedBackend, device, mInterpolationScratch.data(), size, kContexts);
+        if (status != FFX_OK)
         {
-            return false;
+            return failed("Vulkan interface", status);
+        }
+        status = mSharedBackend.fpCreateBackendContext(&mSharedBackend, FFX_EFFECT_SHAREDRESOURCES,
+                                                       nullptr, &mSharedContextId);
+        if (status != FFX_OK)
+        {
+            return failed("shared context", status);
         }
         mHasShared = true;
         FfxOpticalflowContextDescription flow{};
         flow.backendInterface = mSharedBackend;
         flow.resolution       = display;
         auto flowContext      = std::make_unique<FfxOpticalflowContext>();
-        if (mApi.createFlow(flowContext.get(), &flow) != FFX_OK)
+        status = mApi.createFlow(flowContext.get(), &flow);
+        if (status != FFX_OK)
         {
-            releaseInterpolation();
-            return false;
+            return failed("optical flow", status);
         }
         mFlow = std::move(flowContext);
         FfxFrameInterpolationContextDescription interpolation{};
@@ -551,38 +592,38 @@ class VulkanFsr31Scaler final : public TemporalScaler
         interpolation.backBufferFormat                  = format;
         interpolation.previousInterpolationSourceFormat = format;
         auto context = std::make_unique<FfxFrameInterpolationContext>();
-        if (mApi.createInterpolation(context.get(), &interpolation) != FFX_OK)
+        status = mApi.createInterpolation(context.get(), &interpolation);
+        if (status != FFX_OK)
         {
-            releaseInterpolation();
-            return false;
+            return failed("interpolator", status);
         }
         mInterpolation = std::move(context);
 
         FfxOpticalflowSharedResourceDescriptions flowImages{};
         FfxFrameInterpolationSharedResourceDescriptions interpolationImages{};
-        if (mApi.flowResources(mFlow.get(), &flowImages) != FFX_OK ||
-            mApi.interpolationResources(mInterpolation.get(), &interpolationImages) != FFX_OK)
+        status = mApi.flowResources(mFlow.get(), &flowImages);
+        if (status != FFX_OK)
         {
-            releaseInterpolation();
-            return false;
+            return failed("optical flow descriptions", status);
+        }
+        status = mApi.interpolationResources(mInterpolation.get(), &interpolationImages);
+        if (status != FFX_OK)
+        {
+            return failed("interpolation descriptions", status);
         }
         for (auto *image :
              {&flowImages.opticalFlowVector, &flowImages.opticalFlowSCD,
               &interpolationImages.dilatedDepth, &interpolationImages.dilatedMotionVectors,
               &interpolationImages.reconstructedPrevNearestDepth})
         {
-            if (mSharedBackend.fpCreateResource(&mSharedBackend, image, mSharedContextId,
-                                                &mSharedImages[mSharedCount]) != FFX_OK)
+            status = mSharedBackend.fpCreateResource(&mSharedBackend, image, mSharedContextId,
+                                                     &mSharedImages[mSharedCount]);
+            if (status != FFX_OK)
             {
-                releaseInterpolation();
-                return false;
+                return failed("shared image", status);
             }
             ++mSharedCount;
         }
-        mInterpolationInput   = input;
-        mInterpolationDisplay = display;
-        mInterpolationFlags   = flags;
-        mInterpolationFormat  = format;
         return true;
     }
 
@@ -632,6 +673,13 @@ class VulkanFsr31Scaler final : public TemporalScaler
 
     FfxResource wrapImage(const rx::vk::ImageHelper &image, FfxResourceStates state)
     {
+        // ANGLE may keep sampled inputs in GENERAL with unified image layouts.
+        // FidelityFX restores the imported state when it unregisters each image.
+        if (state == FFX_RESOURCE_STATE_COMPUTE_READ &&
+            image.getCurrentLayout(mRenderer) == VK_IMAGE_LAYOUT_GENERAL)
+        {
+            state = FFX_RESOURCE_STATE_GENERIC_READ;
+        }
         const VkImage native   = image.getImage().getHandle();
         VkImageCreateInfo info = image.getVkImageCreateInfo();
         // Storage images are mutable for GLES view compatibility. Their base format is linear.
@@ -769,6 +817,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
     FfxDimensions2D mInterpolationDisplay{};
     FfxSurfaceFormat mInterpolationFormat = FFX_SURFACE_FORMAT_UNKNOWN;
     uint32_t mInterpolationFlags          = 0;
+    unsigned mRetryDelay                 = 0;
     uint64_t mInterpolationFrame          = 0;
     // Prepare and dispatch both advance the per-effect Vulkan descriptor ring.
     std::array<rx::vk::ResourceUse, FFX_MAX_QUEUED_FRAMES / 2> mInterpolationUse;
