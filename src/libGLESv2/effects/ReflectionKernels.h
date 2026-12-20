@@ -82,6 +82,7 @@ void dnsrStoreVariance(ivec2 p,float v) { if(valid(p)) imageStore(varianceOut,p,
 void dnsrStoreAverageRadiance(ivec2 p,vec3 c) { imageStore(avgOut,p,vec4(c,0)); }
 void dnsrStoreRadianceReprojected(ivec2 p,vec3 c) { if(valid(p)) imageStore(projectedOut,p,vec4(c,0)); }
 #elif defined(PREFILTER)
+uniform float spatialWeight;
 layout(rgba16f,binding=0) writeonly uniform highp image2D filteredOut;
 layout(r32f,binding=1) writeonly uniform highp image2D coverageOut;
 float resolvedCoverage;
@@ -95,6 +96,8 @@ void dnsrStorePrefilteredReflections(ivec2 p,vec3 c,float v) {
     imageStore(coverageOut,p,vec4(resolvedCoverage));
 }
 #else
+uniform float strength;
+uniform bool merged;
 layout(rgba16f,binding=0) writeonly uniform highp image2D colorOut;
 layout(rgba16f,binding=1) writeonly uniform highp image2D historyOut;
 layout(rgba16f,binding=2) writeonly uniform highp image2D surfaceOut;
@@ -113,8 +116,16 @@ void dnsrStoreTemporalAccumulation(ivec2 p,vec3 c,float v) {
     }
     if(any(isnan(c))||any(isinf(c))) c=raw.rgb;
     float opacity = texelFetch(coverage,p,0).r;
-    if (opacity <= 0.0) c = vec3(0.0);
-    imageStore(colorOut,p,vec4(c,opacity));
+    if (merged) {
+        // A miss still carries valid probe radiance. Keep the receiver's
+        // coverage and fade the correction continuously at SSR boundaries.
+        opacity = raw.a;
+        c = opacity > 0.0 ? mix(raw.rgb,c,clamp(opacity,0.0,1.0)) : raw.rgb;
+    } else if (opacity <= 0.0) {
+        c = vec3(0.0);
+    }
+    vec4 filtered = vec4(c,opacity);
+    imageStore(colorOut,p,strength < 1.0 ? mix(raw,filtered,strength) : filtered);
     imageStore(historyOut,p,vec4(c,v));
     imageStore(surfaceOut,p,vec4(dnsrLoadWorldSpaceNormal(p),dnsrLoadRoughness(p)));
     imageStore(depthOut,p,vec4(dnsrLoadDepth(p)));

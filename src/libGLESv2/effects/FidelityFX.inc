@@ -548,7 +548,7 @@ void dnsrResolve(float radius, ivec2 group_thread_id, vec3 avg_radiance, dnsrNei
         weight *= dnsrGetEdgeStoppingNormalWeight(center.normal, neighbor.normal);
         weight *= dnsrGetEdgeStoppingDepthWeight(center.depth, neighbor.depth - dot(slope, vec2(new_idx - group_thread_id)));
         weight *= mix(dnsrGetRadianceWeight(avg_radiance, neighbor.radiance.xyz, center.variance), 1.0, radius - 1.0);
-        weight *= variance_weight;
+        weight *= variance_weight * spatialWeight;
         coverage += neighbor.coverage * weight;
         accumulated_weight += weight;
         accumulated_radiance += weight * neighbor.radiance.xyz;

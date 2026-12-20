@@ -6,6 +6,7 @@
 #include <GLES3/gl31.h>
 #include <GLES2/gl2ext.h>
 #include <GLES2/gl2ext_angle.h>
+#include <GLES2/gl2ext_nge_denoiser.h>
 #include <cmath>
 
 #include <cstdio>
@@ -400,6 +401,105 @@ void main() {
                   "signal");
         }
     }
+    auto reflectionMix = (PFNGLDENOISEREFLECTIONSWITHSTRENGTHNGEPROC)
+        eglGetProcAddress("glDenoiseReflectionsWithStrengthNGE");
+    auto diffuse = (PFNGLDENOISEDIFFUSENGEPROC)eglGetProcAddress("glDenoiseDiffuseNGE");
+    auto diffuseMix = (PFNGLDENOISEDIFFUSEWITHSTRENGTHNGEPROC)
+        eglGetProcAddress("glDenoiseDiffuseWithStrengthNGE");
+    check(reflectionMix && diffuse && diffuseMix, "denoiser strength API");
+    GLReflectionSettingsNGE spec = {r, -1.0f};
+    check(!reflectionMix(handle, &spec) && glGetError() == GL_INVALID_VALUE, "negative strength");
+    spec.strength = 1.0f;
+    check(reflectionMix(handle, &spec), "explicit full reflection strength");
+    float pixel[4];
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(abs(pixel[0] - .125f) < .02f && abs(pixel[3] - .75f) < .01f, "full reflection signal");
+
+    // An isolated impulse on a flat surface exercises both GI and visibility.
+    glBindTexture(GL_TEXTURE_2D, ids[0]);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+    for (float &value : depth) value = .5f;
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 5, 3, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+    GLuint signal = make(0, 0, 0, 1);
+    float impulse[] = {1, 0, 0, .5f};
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 2, 1, 1, 1, GL_RGBA, GL_FLOAT, impulse);
+    spec.inputs.radiance = signal;
+    spec.inputs.normalRoughness = make(0, 0, 1, .9f);
+    float fullSpec[4];
+    check(filter(handle, &spec.inputs), "legacy impulse reflection");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, fullSpec);
+    for (float strength : {0.0f, .6f, 1.0f})
+    {
+        spec.strength = strength;
+        check(reflectionMix(handle, &spec), "reflection strength");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        for (int i = 0; i < 4; ++i)
+            check(abs(pixel[i] - (impulse[i] + strength * (fullSpec[i] - impulse[i]))) < .002f,
+                  "reflection signal mix");
+    }
+    GLDiffuseSettingsNGE gi = {{signal, ids[0], make(.5, .5, 0, 0), make(0, 0, 0, 0),
+                                make(0, 0, 0, 0), make(0, 0, 0, 0), r.outputTexture,
+                                make(0, 0, 0, 0), 1}, 2.0f};
+    check(!diffuseMix(&gi) && glGetError() == GL_INVALID_VALUE, "excessive strength");
+    check(diffuse(&gi.inputs), "legacy full diffuse strength");
+    float full[4];
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, full);
+    check(full[0] < .9f && full[3] > .1f, "diffuse impulse filtered");
+    for (float strength : {0.0f, .4f, 1.0f})
+    {
+        gi.strength = strength;
+        check(diffuseMix(&gi), "diffuse strength");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        for (int i = 0; i < 4; ++i)
+            check(abs(pixel[i] - (impulse[i] + strength * (full[i] - impulse[i]))) < .002f,
+                  "diffuse signal mix");
+    }
+    auto merged = (PFNGLDENOISEMERGEDREFLECTIONSNGEPROC)
+        eglGetProcAddress("glDenoiseMergedReflectionsNGE");
+    auto indirect = (PFNGLDENOISEDIFFUSEWITHSMOOTHINGNGEPROC)
+        eglGetProcAddress("glDenoiseDiffuseWithSmoothingNGE");
+    check(merged && indirect, "spatial denoise controls");
+    GLMergedReflectionFilterNGE reflection = {spec.inputs, 1.f, -.1f};
+    GLDiffuseFilterNGE bounce = {gi.inputs, 1.f, 1.1f};
+    check(!merged(handle, &reflection) && glGetError() == GL_INVALID_VALUE, "negative smoothing");
+    check(!indirect(&bounce) && glGetError() == GL_INVALID_VALUE, "excessive smoothing");
+    float lastSpec = 2.f, lastGi = 2.f;
+    for (float smoothing : {0.f, .5f, 1.f})
+    {
+        reflection.smoothing = bounce.smoothing = smoothing;
+        check(merged(handle, &reflection), "spatial reflection filter");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        check(pixel[0] < lastSpec && pixel[3] == .5f, "smooth reflection without changing coverage");
+        lastSpec = pixel[0];
+        check(indirect(&bounce), "spatial diffuse filter");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        check(pixel[0] < lastGi && abs(pixel[0] + pixel[3] * 2.f - 2.f) < .003f,
+              "smooth GI and visibility with the same weights");
+        lastGi = pixel[0];
+        printf("SMOOTHING %.1f spec %.5f indirect %.5f\n", smoothing, lastSpec, lastGi);
+    }
+
+    // SSR misses carry the probe's RGB. Even a neighboring bright hit must not erase it.
+    reflection.inputs.radiance = make(.25, .125, 1, 0);
+    reflection.inputs.hitDistance = make(0, 0, 0, 0);
+    glBindTexture(GL_TEXTURE_2D, reflection.inputs.radiance);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 2, 1, 1, 1, GL_RGBA, GL_FLOAT, impulse);
+    for (float mix : {1.f, .5f, 0.f, 1.f})
+    {
+        reflection.strength = mix;
+        check(merged(handle, &reflection), "merged SSR");
+        reflection.inputs.reset = 0;
+        float frame[60];
+        glReadPixels(0, 0, 5, 3, GL_RGBA, GL_FLOAT, frame);
+        for (int i = 0; i < 60; i += 4)
+        {
+            if (i == 28) continue;
+            check(frame[i] == .25f && frame[i+1] == .125f && frame[i+2] == 1.f && frame[i+3] == 0.f,
+                  "probe-only reflection survives denoising");
+        }
+    }
+    puts("MERGED_REFLECTIONS_PASS");
     release(handle);
     check(filter(handle, &r) == GL_FALSE && glGetError() == GL_INVALID_VALUE, "history release");
     puts("DENOISER_PASS");

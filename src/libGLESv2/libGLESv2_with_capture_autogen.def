@@ -1326,6 +1326,11 @@ EXPORTS
     glCreateDenoiserNGE
     glDeleteDenoiserNGE
     glDenoiseReflectionsNGE
+    glDenoiseDiffuseNGE
+    glDenoiseDiffuseWithSmoothingNGE
+    glDenoiseMergedReflectionsNGE
+    glDenoiseDiffuseWithStrengthNGE
+    glDenoiseReflectionsWithStrengthNGE
 
     ; EGL 1.0
     EGL_ChooseConfig

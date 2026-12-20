@@ -21,7 +21,7 @@ struct ImageEffectsState
 {
     GLuint nearest                 = 0;
     GLuint linear                  = 0;
-    std::array<GLuint, 4> programs = {};
+    std::array<GLuint, 5> programs = {};
     std::map<GLuint, ReflectionHistoryNGE> histories;
     GLuint nextHandle = 1;
 };

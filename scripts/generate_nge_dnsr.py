@@ -87,6 +87,7 @@ for kernel, name in [('reproject','Reproject'), ('prefilter','Prefilter'),
                   float(screen_size.y) / float(textureSize(depth, 0).y), group_thread_id,""")
         data = data.replace('group_thread_id + sample_offsets[i];',
                             'group_thread_id + ivec2(round(vec2(sample_offsets[i]) * radius));')
+        data = data.replace('weight *= variance_weight;', 'weight *= variance_weight * spatialWeight;')
         # Wide lobes should integrate real emitter edges, not classify them as
         # outliers. Only relax the photometric weight, never the geometry terms.
         data = data.replace('GetRadianceWeight(avg_radiance, center.radiance.xyz, center.variance);',

@@ -482,7 +482,7 @@ GLuint GL_APIENTRY glCreateDenoiserNGE()
         return 0;
     }
     auto &effects = ctx->getImageEffects();
-    for (size_t i = 1; i < effects.programs.size(); ++i)
+    for (size_t i = 1; i < 4; ++i)
     {
         if (!effects.programs[i])
         {
@@ -532,7 +532,28 @@ void GL_APIENTRY glDeleteDenoiserNGE(GLuint handle)
     views.erase(iter);
 }
 
+static GLboolean DenoiseReflections(GLuint handle, const GLReflectionInputsNGE *in, GLfloat strength,
+                                 GLfloat smoothing, bool merged);
+
 GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionInputsNGE *in)
+{
+    return DenoiseReflections(handle, in, 1.0f, 0.5f, false);
+}
+
+GLboolean GL_APIENTRY glDenoiseReflectionsWithStrengthNGE(GLuint handle, const GLReflectionSettingsNGE *settings)
+{
+    return DenoiseReflections(handle, settings ? &settings->inputs : nullptr, settings ? settings->strength : 0.0f,
+                           0.5f, false);
+}
+
+GLboolean GL_APIENTRY glDenoiseMergedReflectionsNGE(GLuint handle, const GLMergedReflectionFilterNGE *settings)
+{
+    return DenoiseReflections(handle, settings ? &settings->inputs : nullptr, settings ? settings->strength : 0.0f,
+                           settings ? settings->smoothing : 0.0f, true);
+}
+
+static GLboolean DenoiseReflections(GLuint handle, const GLReflectionInputsNGE *in, GLfloat strength,
+                                 GLfloat smoothing, bool merged)
 {
     auto *ctx = DenoiserContext();
     if (!ctx)
@@ -541,7 +562,8 @@ GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionI
     }
     auto &effects = ctx->getImageEffects();
     auto iter     = effects.histories.find(handle);
-    if (!in || iter == effects.histories.end())
+    if (!in || !(strength >= 0.0f && strength <= 1.0f) || !(smoothing >= 0.0f && smoothing <= 1.0f) ||
+        iter == effects.histories.end())
     {
         return Error(ctx, GL_INVALID_VALUE, "Invalid reflection dispatch");
     }
@@ -637,6 +659,7 @@ GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionI
     GL_Uniform2i(GL_GetUniformLocation(program, "extent"), w, h);
     GL_UniformMatrix4fv(GL_GetUniformLocation(program, "invProjection"), 1, GL_FALSE,
                         in->inverseProjection);
+    GL_Uniform1f(GL_GetUniformLocation(program, "spatialWeight"), 2.0f * smoothing);
     Write(0, tex[Filtered]);
     // The old sample counts are dead after reprojection. Reuse that allocation
     // for filtered coverage until the next sample-count swap.
@@ -649,6 +672,8 @@ GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionI
     GL_UseProgram(program);
     GL_Uniform2i(GL_GetUniformLocation(program, "extent"), w, h);
     GL_Uniform1i(GL_GetUniformLocation(program, "resetHistory"), !view.valid || in->reset);
+    GL_Uniform1f(GL_GetUniformLocation(program, "strength"), strength);
+    GL_Uniform1i(GL_GetUniformLocation(program, "merged"), merged);
     Read(0, tex[Filtered], nearest);
     Read(10, tex[OldCount], nearest);
     Read(11, tex[Count], nearest);
@@ -661,5 +686,162 @@ GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionI
     dispatch();
     std::swap(tex[OldCount], tex[Count]);
     view.valid = true;
+    return GL_TRUE;
+}
+
+// One invocation per full-resolution receiver. The view owns both history pairs,
+// so simultaneous cameras and resets never change another view's accumulation.
+static GLboolean DenoiseDiffuse(const GLDiffuseInputsNGE *in, GLfloat strength,
+                                 GLfloat smoothing);
+
+GLboolean GL_APIENTRY glDenoiseDiffuseNGE(const GLDiffuseInputsNGE *in)
+{
+    return DenoiseDiffuse(in, 1.0f, 0.5f);
+}
+
+GLboolean GL_APIENTRY glDenoiseDiffuseWithStrengthNGE(const GLDiffuseSettingsNGE *settings)
+{
+    return DenoiseDiffuse(settings ? &settings->inputs : nullptr, settings ? settings->strength : 0.0f,
+                           0.5f);
+}
+
+GLboolean GL_APIENTRY glDenoiseDiffuseWithSmoothingNGE(const GLDiffuseFilterNGE *settings)
+{
+    return DenoiseDiffuse(settings ? &settings->inputs : nullptr, settings ? settings->strength : 0.0f,
+                           settings ? settings->smoothing : 0.0f);
+}
+
+static GLboolean DenoiseDiffuse(const GLDiffuseInputsNGE *in, GLfloat strength,
+                                 GLfloat smoothing)
+{
+    auto *ctx = DenoiserContext();
+    if (!ctx) return GL_FALSE;
+    if (!in || !(strength >= 0.0f && strength <= 1.0f) || !(smoothing >= 0.0f && smoothing <= 1.0f) ||
+        !in->outputDiffuse || in->outputDiffuse == in->outputSurface)
+        return Error(ctx, GL_INVALID_VALUE, "Invalid diffuse dispatch");
+    const std::array<GLuint, 8> names = {in->diffuse, in->depth, in->normalMotion, in->material,
+        in->previousDiffuse, in->previousSurface, in->outputDiffuse, in->outputSurface};
+    size_t width = 0, height = 0;
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        const auto *tex = ctx->getTexture(gl::TextureID{names[i]});
+        if (!names[i] || !tex || !Is2D(tex) || tex->getBaseLevel() != 0)
+            return Error(ctx, GL_INVALID_VALUE, "Expected 2D diffuse targets");
+        if (!i)
+        {
+            width = tex->getWidth(kTarget, 0);
+            height = tex->getHeight(kTarget, 0);
+        }
+        GLenum f = Format(tex);
+        bool valid = i == 1 ? (f == GL_DEPTH_COMPONENT16 || f == GL_DEPTH_COMPONENT24 ||
+                                f == GL_DEPTH_COMPONENT32F || f == GL_DEPTH24_STENCIL8)
+                            : (f == GL_RGBA16F);
+        if (!width || !height || tex->getWidth(kTarget, 0) != width ||
+            tex->getHeight(kTarget, 0) != height || !valid ||
+            (i < 6 ? names[i] == names[6] || names[i] == names[7] : !tex->getImmutableFormat()))
+            return Error(ctx, GL_INVALID_OPERATION, "Invalid diffuse size, alias or format");
+    }
+    auto &effects = ctx->getImageEffects();
+    GLuint &program = effects.programs[4];
+    if (!program)
+    {
+        program = Compile(R"GLSL(#version 310 es
+precision highp float;
+precision highp int;
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform highp sampler2D diffuse;
+layout(binding=1) uniform highp sampler2D depth;
+layout(binding=2) uniform highp sampler2D normalMotion;
+layout(binding=3) uniform highp sampler2D material;
+layout(binding=4) uniform highp sampler2D previousDiffuse;
+layout(binding=5) uniform highp sampler2D previousSurface;
+layout(rgba16f,binding=0) writeonly uniform highp image2D outputDiffuse;
+layout(rgba16f,binding=1) writeonly uniform highp image2D outputSurface;
+uniform bool resetHistory;
+uniform float strength, spatialWeight;
+vec3 normalOf(vec2 enc) {
+    vec2 xy = enc * 2.0 - 1.0;
+    vec3 n = vec3(xy, 1.0 - abs(xy.x) - abs(xy.y));
+    n.xy += mix(vec2(1.0), vec2(-1.0), step(vec2(0.0), xy)) * max(0.0, -n.z);
+    return normalize(n);
+}
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = textureSize(diffuse, 0);
+    if (any(greaterThanEqual(p,size))) return;
+    vec4 g = texelFetch(normalMotion,p,0);
+    vec3 n = normalOf(g.xy);
+    // Complement depth retains precision near the far plane in an FP16 history.
+    float z = 1.0 - texelFetch(depth,p,0).r;
+    // Only the packed XYZ layout stores motion in alpha. Legacy layouts store F0.
+    vec4 receiver = texelFetch(material,p,0);
+    float expected = receiver.b < 0.0 ? z + 0.5 * receiver.a : z;
+    vec4 raw = texelFetch(diffuse,p,0);
+    vec4 color = raw;
+    float count = 1.0;
+    if (z > 0.0) {
+        vec4 sum = color * 3.0;
+        float weight = 3.0;
+        vec4 lo = color, hi = color;
+        for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+            if (i==0 && j==0) continue;
+            ivec2 q = clamp(p+ivec2(i,j),ivec2(0),size-1);
+            float dz = abs(1.0-texelFetch(depth,q,0).r-z);
+            float w = (1.0-smoothstep(0.01,0.07,dz/max(z,1e-6)))
+                    * smoothstep(0.75,0.98,dot(n,normalOf(texelFetch(normalMotion,q,0).xy)));
+            if (w <= 0.0) continue;
+            vec4 value = texelFetch(diffuse,q,0);
+            w *= spatialWeight;
+            weight += w;
+            sum += w * value;
+            lo = min(lo,value);
+            hi = max(hi,value);
+        }
+        color = sum/weight;
+        if (!resetHistory && expected > 0.0 && expected <= 1.0) {
+            vec2 pos = vec2(p)-g.ba*vec2(size);
+            ivec2 base = ivec2(floor(pos));
+            vec2 f = fract(pos);
+            vec4 hist = vec4(0.0);
+            float support = 0.0, age = 0.0;
+            for (int j=0;j<2;j++) for(int i=0;i<2;i++) {
+                ivec2 q = base+ivec2(i,j);
+                if (any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
+                vec4 surface = texelFetch(previousSurface,q,0);
+                vec2 b = mix(1.0-f,f,vec2(i,j));
+                float w = b.x*b.y*smoothstep(0.73,0.96,dot(n,normalOf(surface.xy))) *
+                    (1.0-smoothstep(0.008,0.04,abs(surface.z-expected)/max(expected,1e-6)));
+                hist += w * texelFetch(previousDiffuse,q,0);
+                support += w;
+                age += w * surface.a;
+            }
+            if (support > 0.01) {
+                count = min(24.0,1.0+age);
+                vec4 pad = (hi-lo)*0.4+vec4(0.025,0.025,0.025,0.05);
+                vec4 old = clamp(hist/support,lo-pad,hi+pad);
+                float blend = (1.0-1.0/count)*min(1.0,support*1.5);
+                color.rgb = mix(color.rgb,old.rgb,blend);
+                color.a = mix(color.a,old.a,min(0.87,blend));
+            }
+        }
+    }
+    if (strength < 1.0) color = mix(raw,color,strength);
+    imageStore(outputDiffuse,p,vec4(max(color.rgb,vec3(0.0)),clamp(color.a,0.0,1.0)));
+    imageStore(outputSurface,p,vec4(g.xy,z,count));
+}
+)GLSL");
+        if (!program) return GL_FALSE;
+    }
+    if (!effects.nearest) effects.nearest = Sampler(GL_NEAREST);
+    if (!effects.nearest) return GL_FALSE;
+    ScopedCompute state(ctx, 6, 2);
+    for (GLuint i = 0; i < 6; ++i) Read(i, names[i], effects.nearest);
+    Write(0, names[6]);
+    Write(1, names[7]);
+    GL_UseProgram(program);
+    GL_Uniform1f(GL_GetUniformLocation(program, "strength"), strength);
+    GL_Uniform1f(GL_GetUniformLocation(program, "spatialWeight"), 2.0f * smoothing);
+    GL_Uniform1i(GL_GetUniformLocation(program, "resetHistory"), in->reset != 0);
+    GL_DispatchCompute(static_cast<GLuint>((width+7)/8), static_cast<GLuint>((height+7)/8), 1);
+    GL_MemoryBarrier(kBarrier);
     return GL_TRUE;
 }

@@ -670,12 +670,19 @@ typedef struct GLReflectionInputsNGE {
     GLuint reset;
     GLfloat inverseProjection[16], inverseView[16], previousViewProjection[16];
 } GLReflectionInputsNGE;
+// GI radiance in RGB, unoccluded fraction in A. The caller ping-pongs both output images.
+typedef struct GLDiffuseInputsNGE {
+    GLuint diffuse, depth, normalMotion, material, previousDiffuse, previousSurface;
+    GLuint outputDiffuse, outputSurface, reset;
+} GLDiffuseInputsNGE;
+typedef GLboolean (GL_APIENTRYP PFNGLDENOISEDIFFUSENGEPROC)(const GLDiffuseInputsNGE *inputs);
 typedef GLuint (GL_APIENTRYP PFNGLCREATEDENOISERNGEPROC)(void);
 typedef void (GL_APIENTRYP PFNGLDELETEDENOISERNGEPROC)(GLuint handle);
 typedef GLboolean (GL_APIENTRYP PFNGLDENOISEREFLECTIONSNGEPROC)(GLuint handle, const GLReflectionInputsNGE *inputs);
 #ifdef GL_GLEXT_PROTOTYPES
 GL_APICALL GLuint GL_APIENTRY glCreateDenoiserNGE(void);
 GL_APICALL void GL_APIENTRY glDeleteDenoiserNGE(GLuint handle);
+GL_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseNGE(const GLDiffuseInputsNGE *inputs);
 GL_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionInputsNGE *inputs);
 #endif
 #endif
