@@ -36,6 +36,9 @@ typedef EGLuint64KHR EGLCompositorNGE;
 #define EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE 0x1
 #define EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE 0x2
 
+#define EGL_COMPOSITOR_FORCE_FSR_BIT_NGE 0x4
+#define EGL_COMPOSITOR_RAY_GUIDES_BIT_NGE 0x8
+
 #define EGL_COMPOSITOR_TEMPORAL_SUPPORTED_NGE 1
 #define EGL_COMPOSITOR_LAST_TEMPORAL_LAYERS_NGE 2
 #define EGL_COMPOSITOR_FRAME_GENERATION_SUPPORTED_NGE 3
@@ -43,6 +46,8 @@ typedef EGLuint64KHR EGLCompositorNGE;
 #define EGL_COMPOSITOR_LAYER_SIZE_NGE 5
 #define EGL_COMPOSITOR_LAST_PRESENTED_FRAMES_NGE 6
 #define EGL_COMPOSITOR_TEMPORAL_SHARPNESS_SUPPORTED_NGE 7
+// Low byte: 0 idle, 1 FSR, 2 DLSS, 3 DLAA, 4 Ray Reconstruction. Bit 8 requests guides.
+#define EGL_COMPOSITOR_VULKAN_UPSCALER_NGE 8
 
 typedef struct EGLCompositorLayerImageNGE
 {
@@ -69,6 +74,14 @@ typedef struct EGLCompositorTemporalNGE
     float verticalFovRadians;
     EGLint flags;
 } EGLCompositorTemporalNGE;
+
+// Pass &base only with RAY_GUIDES_BIT. Old callers keep the original 40-byte record.
+typedef struct EGLCompositorRayGuidesNGE
+{
+    EGLCompositorTemporalNGE base;
+    EGLint textures[4];  // Diffuse, specular, world normal + roughness, hit distance
+    float matrices[32];
+} EGLCompositorRayGuidesNGE;
 
 typedef struct EGLCompositorHdrOutputNGE
 {

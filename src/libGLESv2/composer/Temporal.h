@@ -30,12 +30,14 @@ struct TemporalImages
     // Resolution ceiling before adaptive scaling, clamped to the destination.
     GLuint maxRenderWidth;
     GLuint maxRenderHeight;
+    const EGLCompositorRayGuidesNGE *guides = nullptr;
 };
 
 class TemporalScaler
 {
   public:
     virtual ~TemporalScaler()      = default;
+    virtual int vulkanUpscaler() const { return 0; }
     virtual bool scale(gl::Context *context,
                        const TemporalImages &images,
                        const EGLCompositorTemporalNGE &frame,

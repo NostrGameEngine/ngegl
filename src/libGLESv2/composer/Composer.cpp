@@ -94,7 +94,7 @@ struct Composer
     EGLint temporalLayersUsed   = 0;
     EGLint presentedFrames      = 0;
     bool temporalSharpnessSupported = false;
-    float temporalSharpness = 0.3f;
+    float temporalSharpness = 0.25f;
     EGLint generatedFrames      = 0;
     EGLuint64KHR frameNumber    = 0;
     std::map<EGLuint64KHR, composer::AdaptiveResolution> adaptiveLayers;
@@ -510,7 +510,10 @@ GLuint ScaleTemporal(Composer &composer,
     if (!history.scaler->scale(context,
                                {image.color, image.depth, image.motion, history.output.color,
                                 static_cast<GLuint>(std::min(image.requestedWidth, width)),
-                                static_cast<GLuint>(std::min(image.requestedHeight, height))},
+                                static_cast<GLuint>(std::min(image.requestedHeight, height)),
+                                (layer.temporal->flags & EGL_COMPOSITOR_RAY_GUIDES_BIT_NGE)
+                                    ? reinterpret_cast<const EGLCompositorRayGuidesNGE *>(layer.temporal)
+                                    : nullptr},
                                NativeTemporalInputs(*layer.temporal), composer.temporalSharpness, reset))
     {
         history.lastFrame = 0;
@@ -1397,6 +1400,17 @@ EGLBoolean EGLAPIENTRY QueryCompositor(EGLDisplay display,
         case EGL_COMPOSITOR_LAST_GENERATED_FRAMES_NGE:
             *value = composer->generatedFrames;
             break;
+        case EGL_COMPOSITOR_VULKAN_UPSCALER_NGE:
+            *value = 0;
+            for (const auto &entry : composer->temporalLayers)
+            {
+                if (entry.second.scaler && entry.second.lastFrame == composer->frameNumber)
+                {
+                    *value = entry.second.scaler->vulkanUpscaler();
+                    break;
+                }
+            }
+            break;
         case EGL_COMPOSITOR_TEMPORAL_SHARPNESS_SUPPORTED_NGE:
             *value = composer->temporalSharpnessSupported;
             break;
@@ -1473,7 +1487,9 @@ EGLBoolean EGLAPIENTRY EndFrame(EGLDisplay display,
                 !std::isfinite(temporal.verticalFovRadians) || temporal.verticalFovRadians <= 0 ||
                 temporal.verticalFovRadians >= 3.141593f ||
                 (temporal.flags & ~(EGL_COMPOSITOR_RESET_HISTORY_BIT_NGE |
-                                    EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE)) != 0)
+                                    EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE |
+                                    EGL_COMPOSITOR_FORCE_FSR_BIT_NGE |
+                                    EGL_COMPOSITOR_RAY_GUIDES_BIT_NGE)) != 0)
             {
                 return ReportError(EGL_BAD_PARAMETER, kEntryPoint, "Invalid temporal layer inputs");
             }

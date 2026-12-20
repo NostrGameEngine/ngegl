@@ -36,6 +36,7 @@
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/DisplayVk.h"
 #include "libANGLE/renderer/vulkan/FramebufferVk.h"
+#include "libANGLE/renderer/vulkan/NgeDlss.h"
 #include "libANGLE/renderer/vulkan/ProgramVk.h"
 #include "libANGLE/renderer/vulkan/SyncVk.h"
 #include "libANGLE/renderer/vulkan/VertexArrayVk.h"
@@ -4074,6 +4075,17 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
 //
 void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &deviceExtensionNames)
 {
+#if defined(ANGLE_PLATFORM_LINUX) && defined(__x86_64__)
+    // Optional NGX kernels. The compositor checks the driver requirements before dispatch.
+    if (IsNvidia(mPhysicalDeviceProperties.vendorID))
+    {
+        for (const char *name : nge::kNgxDeviceExtensions)
+        {
+            if (ExtensionFound(name, deviceExtensionNames))
+                mEnabledDeviceExtensions.push_back(name);
+        }
+    }
+#endif
     // The table uses an update-after-bind layout for its separate, larger descriptor
     // limits. Published descriptor sets remain immutable while commands are in flight.
     const auto &limits = getPhysicalDeviceProperties().limits;

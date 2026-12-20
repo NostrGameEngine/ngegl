@@ -17,6 +17,7 @@
 #include "libANGLE/Texture.h"
 #include "libANGLE/renderer/vulkan/ContextVk.h"
 #include "libANGLE/renderer/vulkan/TextureVk.h"
+#include "libANGLE/renderer/vulkan/NgeDlss.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
 
 // The SDK headers use MSVC pragmas and partially initialized C structures.
@@ -156,12 +157,15 @@ bool PrepareImages(rx::ContextVk *worker,
                    rx::vk::ImageHelper *color,
                    rx::vk::ImageHelper *depth,
                    rx::vk::ImageHelper *motion,
-                   rx::vk::ImageHelper *output)
+                   rx::vk::ImageHelper *output,
+                   const std::array<rx::vk::ImageHelper *, 4> &guides = {})
 {
     auto *renderer                                      = worker->getRenderer();
     rx::vk::OutsideRenderPassCommandBuffer *preparation = nullptr;
-    for (auto *input : {color, depth, motion})
+    for (auto *input : {color, depth, motion, guides[0], guides[1], guides[2], guides[3]})
     {
+        if (!input)
+            continue;
         rx::vk::CommandResources access;
         access.onImageComputeShaderRead(input->getAspectFlags(), input);
         if (worker->getOutsideRenderPassCommandBuffer(access, &preparation) !=
@@ -179,8 +183,10 @@ bool PrepareImages(rx::ContextVk *worker,
     {
         return false;
     }
-    for (auto *input : {color, depth, motion})
+    for (auto *input : {color, depth, motion, guides[0], guides[1], guides[2], guides[3]})
     {
+        if (!input)
+            continue;
         const VkImageLayout layout = input->getCurrentLayout(renderer);
         if (layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL && layout != VK_IMAGE_LAYOUT_GENERAL)
         {
@@ -205,7 +211,8 @@ bool SubmitEffect(rx::ContextVk *worker,
     }
     for (auto *image : images)
     {
-        image->setQueueSerial(submitted);
+        if (image)
+            image->setQueueSerial(submitted);
     }
     use.setQueueSerial(submitted);
     return true;
@@ -216,11 +223,18 @@ class VulkanFsr31Scaler final : public TemporalScaler
   public:
     ~VulkanFsr31Scaler() override
     {
+        releaseDlss();
         releaseEffect();
         releaseInterpolation();
     }
 
     bool available() const { return mApi.valid(); }
+
+    int vulkanUpscaler() const override
+    {
+        return mBackend | (mSession && mDlss->supportsRR(mSession) ? 256 : 0) |
+               (mRetryNgx ? 512 : 0);
+    }
 
     bool scale(gl::Context *context,
                const TemporalImages &images,
@@ -254,6 +268,141 @@ class VulkanFsr31Scaler final : public TemporalScaler
             return false;
         }
 
+        if (frame.flags & EGL_COMPOSITOR_FORCE_FSR_BIT_NGE)
+        {
+            releaseDlss();
+            mProbed = false;
+            mRetryNgx = mRetries = mStableFrames = 0;
+        }
+        else if (mRetryNgx && --mRetryNgx == 0)
+        {
+            // Recover from a transient platform failure without requiring a menu toggle.
+            mProbed = false;
+        }
+        if (!mProbed && !(frame.flags & EGL_COMPOSITOR_FORCE_FSR_BIT_NGE))
+        {
+            mProbed = true;
+            // Vulkan 1.2 promotes the extension, but the device feature is still optional.
+            if (renderer->getPhysicalDeviceProperties().vendorID == 0x10de &&
+                renderer->getFeatures().supportsBufferDeviceAddress.enabled)
+            {
+                // Drop the FSR upscaler's working set before allocating NGX. The
+                // interpolator has a separate context and continues generating frames.
+                releaseEffect();
+                mLibrary.reset(angle::OpenSharedLibrary("libnge_dlss", angle::SearchType::ModuleDir));
+                auto entry = mLibrary ? reinterpret_cast<decltype(&ngeDlssV1)>(
+                                            mLibrary->getSymbol("ngeDlssV1")) : nullptr;
+                mDlss = entry ? entry() : nullptr;
+                if (mDlss)
+                {
+                    const auto &instance = renderer->getEnabledInstanceExtensions();
+                    const auto &device   = renderer->getEnabledDeviceExtensions();
+                    mSession = mDlss->create({renderer->getInstance(), renderer->getPhysicalDevice(),
+                        renderer->getDevice(), vkGetInstanceProcAddr, vkGetDeviceProcAddr,
+                        renderer->getDeviceVersion(), instance.data(), instance.size(),
+                        device.data(), device.size()});
+                }
+                if (!mSession)
+                    WARN() << "NGE DLSS unavailable, using FSR 3.1";
+            }
+        }
+
+        const rx::vk::ImageView *storageView = nullptr;
+        if (mSession)
+        {
+            // ANGLE strips STORAGE from sampled views, even on storage-capable images.
+            // NGX writes through the supplied view, unlike FSR which creates its own.
+            gl::ImageUnit binding;
+            binding.format = outputInfo.format == VK_FORMAT_R16G16B16A16_SFLOAT ? GL_RGBA16F : GL_RGBA8;
+            binding.access = GL_WRITE_ONLY;
+            auto *target = rx::vk::GetImpl(context->getTexture(gl::TextureID{images.output}));
+            if (target->getStorageImageView(worker, binding, &storageView) != angle::Result::Continue)
+            {
+                WARN() << "NGE DLSS cannot bind the output storage view, using FSR 3.1";
+                releaseDlss();
+            }
+        }
+        if (mSession)
+        {
+            std::array<rx::vk::ImageHelper *, 4> guides{};
+            if (images.guides && mDlss->supportsRR(mSession))
+            {
+                for (size_t i = 0; i < guides.size(); ++i)
+                {
+                    guides[i] = GetImage(context, worker, images.guides->textures[i]);
+                    if (!guides[i] ||
+                        guides[i]->getVkImageCreateInfo().extent.width != colorInfo.extent.width ||
+                        guides[i]->getVkImageCreateInfo().extent.height != colorInfo.extent.height)
+                    {
+                        guides = {};
+                        break;
+                    }
+                }
+            }
+            if (!PrepareImages(worker, color, depth, motion, output, guides))
+                return false;
+            rx::vk::ScopedPrimaryCommandBuffer commands(worker->getDevice());
+            if (renderer->getCommandBufferOneOff(worker, worker->getProtectionType(), &commands) !=
+                angle::Result::Continue)
+                return false;
+
+            mRenderer = renderer;
+            mQueue    = renderer->getQueue(worker->getPriority());
+            auto inputView = [&](GLuint name, rx::vk::ImageHelper *image) -> nge::Image {
+                auto *texture = rx::vk::GetImpl(context->getTexture(gl::TextureID{name}));
+                auto info = image->getVkImageCreateInfo();
+                return {image->getImage().getHandle(),
+                        texture->getReadImageView(GL_DECODE_EXT, false, false).getHandle(),
+                        info.format, info.extent, image->getAspectFlags(),
+                        image->getCurrentLayout(renderer)};
+            };
+            nge::Frame dispatch{{inputView(images.color, color), inputView(images.depth, depth),
+                                 inputView(images.motion, motion),
+                                 {output->getImage().getHandle(), storageView->getHandle(),
+                                  outputInfo.format, outputInfo.extent, output->getAspectFlags(),
+                                  output->getCurrentLayout(renderer)}},
+                                frame.jitterX, frame.jitterY, frame.motionScaleX, frame.motionScaleY,
+                                frame.preExposure, frame.frameTimeMilliseconds,
+                                images.maxRenderWidth, images.maxRenderHeight, reset || mBackend < 2,
+                                (frame.flags & EGL_COMPOSITOR_REVERSED_DEPTH_BIT_NGE) != 0,
+                                nullptr, [](void *self) {
+                                    static_cast<VulkanFsr31Scaler *>(self)->waitForEffects();
+                                }, this};
+            if (guides[0])
+            {
+                dispatch.matrices = images.guides->matrices;
+                for (size_t i = 0; i < guides.size(); ++i)
+                    dispatch.images[i + 4] = inputView(images.guides->textures[i], guides[i]);
+            }
+            int mode = mDlss->record(mSession, commands.get().getHandle(), dispatch);
+            if (mode > 0)
+            {
+                if (!SubmitEffect(worker, std::move(commands),
+                                  {color, depth, motion, output, guides[0], guides[1], guides[2],
+                                   guides[3]}, mNgxUse))
+                    return false;
+                if (mInitialized)
+                    releaseEffect();
+                if (mStableFrames < 180 && ++mStableFrames == 180)
+                    mRetries = 0;
+                mBackend = mode;
+                return true;
+            }
+            // Never submit a partially recorded NGX command buffer. Bound retries
+            // so persistent driver failures cannot repeatedly stall presentation.
+            mStableFrames = 0;
+            if (mode < 0)
+            {
+                releaseDlss();
+                if (mode == -2 && mRetries < 2)
+                {
+                    mRetryNgx = mRetries++ == 0 ? 120 : 600;
+                    WARN() << "NGX platform error, retrying in " << mRetryNgx << " frames";
+                }
+            }
+        }
+        reset |= mBackend != 1;
+        mBackend = 1;
         uint32_t flags = FFX_FSR3UPSCALER_ENABLE_AUTO_EXPOSURE |
                          FFX_FSR3UPSCALER_ENABLE_DYNAMIC_RESOLUTION;
         if (colorInfo.format == VK_FORMAT_R16G16B16A16_SFLOAT)
@@ -786,6 +935,25 @@ class VulkanFsr31Scaler final : public TemporalScaler
         mUpscaleUse   = {};
     }
 
+    void releaseDlss()
+    {
+        if (mSession)
+        {
+            if (mRenderer)
+                waitForEffects();
+            mDlss->destroy(mSession);
+            mSession = nullptr;
+            mNgxUse.reset();
+        }
+    }
+
+    std::unique_ptr<angle::Library> mLibrary;
+    const nge::Dlss *mDlss = nullptr;
+    void *mSession = nullptr;
+    rx::vk::ResourceUse mNgxUse;
+    bool mProbed = false;
+    unsigned mRetryNgx = 0, mRetries = 0, mStableFrames = 0;
+    int mBackend = 0;
     Fsr31Api mApi;
     rx::vk::Renderer *mRenderer = nullptr;
     VkQueue mQueue              = VK_NULL_HANDLE;
