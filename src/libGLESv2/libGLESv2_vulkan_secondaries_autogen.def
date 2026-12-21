@@ -1328,6 +1328,7 @@ EXPORTS
     glDenoiseReflectionsNGE
     glDenoiseDiffuseNGE
     glDenoiseDiffuseWithSmoothingNGE
+    glDenoiseDiffuseWithHistoryNGE
     glDenoiseMergedReflectionsNGE
     glDenoiseDiffuseWithStrengthNGE
     glDenoiseReflectionsWithStrengthNGE

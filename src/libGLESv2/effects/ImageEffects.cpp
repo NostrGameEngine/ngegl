@@ -692,7 +692,7 @@ static GLboolean DenoiseReflections(GLuint handle, const GLReflectionInputsNGE *
 // One invocation per full-resolution receiver. The view owns both history pairs,
 // so simultaneous cameras and resets never change another view's accumulation.
 static GLboolean DenoiseDiffuse(const GLDiffuseInputsNGE *in, GLfloat strength,
-                                 GLfloat smoothing);
+                                 GLfloat smoothing, GLint frames = 24, bool stochastic = false);
 
 GLboolean GL_APIENTRY glDenoiseDiffuseNGE(const GLDiffuseInputsNGE *in)
 {
@@ -711,13 +711,20 @@ GLboolean GL_APIENTRY glDenoiseDiffuseWithSmoothingNGE(const GLDiffuseFilterNGE 
                            settings ? settings->smoothing : 0.0f);
 }
 
+GLboolean GL_APIENTRY glDenoiseDiffuseWithHistoryNGE(const GLDiffuseHistoryNGE *settings)
+{
+    return settings ? DenoiseDiffuse(&settings->filter.inputs, settings->filter.strength,
+                                     settings->filter.smoothing, settings->frames, settings->stochastic)
+                    : DenoiseDiffuse(nullptr, 0.0f, 0.0f);
+}
+
 static GLboolean DenoiseDiffuse(const GLDiffuseInputsNGE *in, GLfloat strength,
-                                 GLfloat smoothing)
+                                 GLfloat smoothing, GLint frames, bool stochastic)
 {
     auto *ctx = DenoiserContext();
     if (!ctx) return GL_FALSE;
     if (!in || !(strength >= 0.0f && strength <= 1.0f) || !(smoothing >= 0.0f && smoothing <= 1.0f) ||
-        !in->outputDiffuse || in->outputDiffuse == in->outputSurface)
+        frames < 1 || frames > 64 || !in->outputDiffuse || in->outputDiffuse == in->outputSurface)
         return Error(ctx, GL_INVALID_VALUE, "Invalid diffuse dispatch");
     const std::array<GLuint, 8> names = {in->diffuse, in->depth, in->normalMotion, in->material,
         in->previousDiffuse, in->previousSurface, in->outputDiffuse, in->outputSurface};
@@ -758,7 +765,8 @@ layout(binding=5) uniform highp sampler2D previousSurface;
 layout(rgba16f,binding=0) writeonly uniform highp image2D outputDiffuse;
 layout(rgba16f,binding=1) writeonly uniform highp image2D outputSurface;
 uniform bool resetHistory;
-uniform float strength, spatialWeight;
+uniform float strength, spatialWeight, historyFrames;
+uniform bool stochastic;
 vec3 normalOf(vec2 enc) {
     vec2 xy = enc * 2.0 - 1.0;
     vec3 n = vec3(xy, 1.0 - abs(xy.x) - abs(xy.y));
@@ -779,30 +787,36 @@ void main() {
     vec4 color = raw;
     float count = 1.0;
     if (z > 0.0) {
-        vec4 sum = color * 3.0;
-        float weight = 3.0;
+        vec4 sum = color * 1.5;
+        float weight = 1.5;
         vec4 lo = color, hi = color;
-        for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
-            if (i==0 && j==0) continue;
-            ivec2 q = clamp(p+ivec2(i,j),ivec2(0),size-1);
-            float dz = abs(1.0-texelFetch(depth,q,0).r-z);
-            float w = (1.0-smoothstep(0.01,0.07,dz/max(z,1e-6)))
-                    * smoothstep(0.75,0.98,dot(n,normalOf(texelFetch(normalMotion,q,0).xy)));
-            if (w <= 0.0) continue;
-            vec4 value = texelFetch(diffuse,q,0);
-            w *= spatialWeight;
-            weight += w;
-            sum += w * value;
-            lo = min(lo,value);
-            hi = max(hi,value);
+        // Beyond 50% footprint matters more than reweighting the same eight
+        // samples, especially when one traced pixel covers several receivers.
+        int rings = spatialWeight > 1.0 ? 2 : 1;
+        for (int ring=1;ring<=rings;ring++) {
+            float scale = ring==1 ? min(spatialWeight,1.0) : spatialWeight-1.0;
+            for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+                if (i==0 && j==0) continue;
+                ivec2 q = clamp(p+ivec2(i,j)*ring,ivec2(0),size-1);
+                float dz = abs(1.0-texelFetch(depth,q,0).r-z);
+                float w = (1.0-smoothstep(0.01,0.07,dz/max(z,1e-6)))
+                        * smoothstep(0.75,0.98,dot(n,normalOf(texelFetch(normalMotion,q,0).xy)));
+                if (w <= 0.0) continue;
+                vec4 value = texelFetch(diffuse,q,0);
+                w *= scale * (i*j==0 ? 1.0 : 0.75);
+                weight += w;
+                sum += w * value;
+                lo = min(lo,value);
+                hi = max(hi,value);
+            }
         }
         color = sum/weight;
-        if (!resetHistory && expected > 0.0 && expected <= 1.0) {
+        vec4 hist = vec4(0.0);
+        float support = 0.0, age = 0.0;
+        if (!resetHistory && historyFrames > 1.0 && expected > 0.0 && expected <= 1.0) {
             vec2 pos = vec2(p)-g.ba*vec2(size);
             ivec2 base = ivec2(floor(pos));
             vec2 f = fract(pos);
-            vec4 hist = vec4(0.0);
-            float support = 0.0, age = 0.0;
             for (int j=0;j<2;j++) for(int i=0;i<2;i++) {
                 ivec2 q = base+ivec2(i,j);
                 if (any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,size))) continue;
@@ -814,15 +828,38 @@ void main() {
                 support += w;
                 age += w * surface.a;
             }
-            if (support > 0.01) {
-                count = min(24.0,1.0+age);
-                vec4 pad = (hi-lo)*0.4+vec4(0.025,0.025,0.025,0.05);
-                vec4 old = clamp(hist/support,lo-pad,hi+pad);
-                float blend = (1.0-1.0/count)*min(1.0,support*1.5);
-                color.rgb = mix(color.rgb,old.rgb,blend);
-                color.a = mix(color.a,old.a,min(0.87,blend));
+        }
+        if (support > 0.01) {
+            hist /= support;
+            // Trust matching surfaces even in motion. A partial footprint near
+            // a disocclusion carries less evidence than four matching taps.
+            float confidence = smoothstep(0.0, 0.85, support);
+            count = min(historyFrames, 1.0 + age * confidence / support);
+            if (!stochastic) {
+                vec4 pad = (hi-lo)*0.4 + vec4(0.025,0.025,0.025,0.20);
+                hist = clamp(hist,lo-pad,hi+pad);
             }
         }
+        if (stochastic) {
+            // A single bounce can hit an emitter or miss every occluder.
+            // Limit new radiance peaks independently of accumulated visibility.
+            const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+            vec3 reference = hist.rgb;
+            if (support <= 0.01) {
+                // A newly visible silhouette needs independent neighbors to
+                // confirm a bright bounce. Zero smoothing keeps the raw center.
+                float radiusWeight = min(spatialWeight,1.0);
+                reference = weight > 1.5 + 2.0 * radiusWeight ? lo.rgb : vec3(0.0);
+                if (radiusWeight == 0.0) reference = color.rgb;
+            }
+            float incoming = dot(color.rgb, luma);
+            float knee = 0.5 + 6.0 * dot(reference, luma);
+            if (incoming > knee) {
+                float ratio = knee / incoming;
+                color.rgb *= ratio * (2.0 - ratio);
+            }
+        }
+        color = mix(color,hist,1.0-1.0/count);
     }
     if (strength < 1.0) color = mix(raw,color,strength);
     imageStore(outputDiffuse,p,vec4(max(color.rgb,vec3(0.0)),clamp(color.a,0.0,1.0)));
@@ -840,6 +877,8 @@ void main() {
     GL_UseProgram(program);
     GL_Uniform1f(GL_GetUniformLocation(program, "strength"), strength);
     GL_Uniform1f(GL_GetUniformLocation(program, "spatialWeight"), 2.0f * smoothing);
+    GL_Uniform1f(GL_GetUniformLocation(program, "historyFrames"), static_cast<GLfloat>(frames));
+    GL_Uniform1i(GL_GetUniformLocation(program, "stochastic"), stochastic);
     GL_Uniform1i(GL_GetUniformLocation(program, "resetHistory"), in->reset != 0);
     GL_DispatchCompute(static_cast<GLuint>((width+7)/8), static_cast<GLuint>((height+7)/8), 1);
     GL_MemoryBarrier(kBarrier);

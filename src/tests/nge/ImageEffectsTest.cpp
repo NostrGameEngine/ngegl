@@ -480,6 +480,117 @@ void main() {
         printf("SMOOTHING %.1f spec %.5f indirect %.5f\n", smoothing, lastSpec, lastGi);
     }
 
+    // The outer ring should reach the impulse two pixels away only on the same surface.
+    glReadPixels(0, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[0] > .01f && pixel[3] < .99f, "wider diffuse footprint");
+    bounce.smoothing = .5f;
+    check(indirect(&bounce), "standard diffuse footprint");
+    glReadPixels(0, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[0] == 0.f && pixel[3] == 1.f, "standard radius is one pixel");
+    bounce.smoothing = 1.f;
+    float discontinuity = .9f;
+    glBindTexture(GL_TEXTURE_2D, ids[0]);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 2, 1, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &discontinuity);
+    check(indirect(&bounce), "diffuse edge rejection");
+    glReadPixels(0, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[0] == 0.f && pixel[3] == 1.f, "outer ring respects depth");
+    glBindTexture(GL_TEXTURE_2D, ids[0]);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 5, 3, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+
+    // One missed ray must not erase a valid history. A disocclusion must.
+    bounce.inputs.reset = 0;
+    bounce.inputs.diffuse = make(0, 0, 0, 1);
+    bounce.inputs.previousDiffuse = make(0, 0, 0, .85f);
+    for (float previousDepth : {.5f, .8f})
+    {
+        bounce.inputs.previousSurface = make(.5f, .5f, previousDepth, 16);
+        check(indirect(&bounce), "diffuse reprojection");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        check(previousDepth == .5f ? pixel[3] < .88f : pixel[3] == 1.f, "visibility history support");
+    }
+    auto history = (PFNGLDENOISEDIFFUSEWITHHISTORYNGEPROC)
+        eglGetProcAddress("glDenoiseDiffuseWithHistoryNGE");
+    check(history != nullptr, "diffuse history entry point");
+    GLDiffuseHistoryNGE temporal = {bounce, 0, GL_TRUE};
+    temporal.filter.inputs.previousDiffuse = make(0, 0, 0, .5f);
+    temporal.filter.inputs.previousSurface = make(.5f, .5f, .5f, 64);
+    for (int frames : {0, 1, 8, 32, 64, 65})
+    {
+        temporal.frames = frames;
+        if (frames < 1 || frames > 64) {
+            check(!history(&temporal) && glGetError() == GL_INVALID_VALUE, "history cap validation");
+            continue;
+        }
+        check(history(&temporal), "single-ray diffuse reprojection");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        check(abs(pixel[3] - (.5f + .5f / frames)) < .001f, "stable visibility accumulation");
+    }
+    temporal.frames = 64;
+    // The pixel two columns to the left is the only matching receiver.
+    temporal.filter.inputs.normalMotion = make(.5f, .5f, .4f, 0);
+    temporal.filter.inputs.material = make(0, 0, -1, .2f);
+    temporal.filter.inputs.previousSurface = make(.5f, .5f, .5f, 64);
+    float matching[] = {.5f, .5f, .6f, 64};
+    glBindTexture(GL_TEXTURE_2D, temporal.filter.inputs.previousSurface);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, 1, 1, GL_RGBA, GL_FLOAT, matching);
+    check(history(&temporal), "reproject moving receiver in XYZ");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(abs(pixel[3] - (.5f + .5f / 64)) < .002f, "motion retains valid visibility history");
+    temporal.filter.inputs.material = bounce.inputs.material;
+    temporal.filter.inputs.normalMotion = make(.5f, .5f, .3f, 0);
+    glBindTexture(GL_TEXTURE_2D, temporal.filter.inputs.previousDiffuse);
+    float bright[] = {32.f, 16.f, 8.f, 1.f};
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 1, 1, 1, GL_RGBA, GL_FLOAT, bright);
+    check(history(&temporal), "partial footprint across a depth boundary");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[0] == 0.f && pixel[3] > .5f && pixel[3] < 1.f, "exclude unrelated history taps");
+    temporal.filter.inputs.normalMotion = bounce.inputs.normalMotion;
+    temporal.filter.inputs.reset = 1;
+    check(history(&temporal), "reset stable history");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[3] == 1.f, "reset ignores previous visibility");
+    temporal.filter.inputs.reset = 0;
+    temporal.filter.inputs.previousSurface = make(.5f, .5f, .8f, 64);
+    check(history(&temporal), "reject disoccluded history");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(pixel[3] == 1.f, "history cap does not bypass depth rejection");
+    // A rare emitter hit should retain its hue without overwriting visibility.
+    temporal.filter.inputs.previousSurface = make(.5f, .5f, .5f, 64);
+    temporal.filter.inputs.previousDiffuse = make(0, 0, 0, .5f);
+    temporal.filter.inputs.diffuse = make(0, 0, 0, 1);
+    glBindTexture(GL_TEXTURE_2D, temporal.filter.inputs.diffuse);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 2, 1, 1, 1, GL_RGBA, GL_FLOAT, bright);
+    for (GLuint reset : {0u, 1u})
+    {
+        temporal.filter.inputs.reset = reset;
+        check(history(&temporal), "single HDR bounce");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        float frames = reset ? 1.f : 64.f;
+        check(pixel[0] > 0.f && pixel[0]*frames < 1.7f && abs(pixel[0]-pixel[2]*4) < .002f,
+              "limit isolated HDR energy without a color shift");
+        check(abs(pixel[3] - (.5f + .5f / frames)) < .002f, "GI spike leaves visibility intact");
+    }
+    glBindTexture(GL_TEXTURE_2D, ids[0]);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 2, 1, 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT, &discontinuity);
+    for (float smoothing : {1.f, 0.f})
+    {
+        temporal.filter.smoothing = smoothing;
+        check(history(&temporal), "single newly visible pixel");
+        glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+        check((smoothing > 0.f ? pixel[0] < 1.7f : pixel[0] == 32.f) && pixel[3] == 1.f,
+              "an isolated pixel cannot validate its own peak when smoothing");
+    }
+    glBindTexture(GL_TEXTURE_2D, ids[0]);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 5, 3, GL_DEPTH_COMPONENT, GL_FLOAT, depth);
+    temporal.filter.smoothing = 1.f;
+    temporal.filter.inputs.diffuse = make(32, 16, 8, 1);
+    temporal.filter.inputs.previousDiffuse = make(32, 16, 8, 1);
+    temporal.filter.inputs.reset = 0;
+    check(history(&temporal), "sustained HDR bounce");
+    glReadPixels(2, 1, 1, 1, GL_RGBA, GL_FLOAT, pixel);
+    check(abs(pixel[0] - 32.f) < .05f, "preserve sustained HDR light");
+    puts("DIFFUSE_EDGE_AND_HISTORY_PASS");
+
     // SSR misses carry the probe's RGB. Even a neighboring bright hit must not erase it.
     reflection.inputs.radiance = make(.25, .125, 1, 0);
     reflection.inputs.hitDistance = make(0, 0, 0, 0);

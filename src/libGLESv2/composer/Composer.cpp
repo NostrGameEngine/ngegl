@@ -1607,6 +1607,7 @@ __eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char 
         NGE_PROC("glDeleteDenoiserNGE", glDeleteDenoiserNGE),
         NGE_PROC("glDenoiseDiffuseNGE", glDenoiseDiffuseNGE),
         NGE_PROC("glDenoiseDiffuseWithSmoothingNGE", glDenoiseDiffuseWithSmoothingNGE),
+        NGE_PROC("glDenoiseDiffuseWithHistoryNGE", glDenoiseDiffuseWithHistoryNGE),
         NGE_PROC("glDenoiseMergedReflectionsNGE", glDenoiseMergedReflectionsNGE),
         NGE_PROC("glDenoiseDiffuseWithStrengthNGE", glDenoiseDiffuseWithStrengthNGE),
         NGE_PROC("glDenoiseReflectionsWithStrengthNGE", glDenoiseReflectionsWithStrengthNGE),
