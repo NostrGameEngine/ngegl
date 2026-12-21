@@ -32,8 +32,6 @@ class AccelerationStructureGenerationVk final
 };
 
 // A candidate software build owns immutable geometry snapshots and its BVH.
-// Root status has not yet been consumed; this must not be exposed as a usable
-// GL acceleration structure until validation and shader binding are integrated.
 class SoftwareAccelerationStructureGenerationVk final
 {
   public:
@@ -63,19 +61,18 @@ class SoftwareAccelerationStructureGenerationVk final
     vk::Renderer *mRenderer;
 };
 
-// Packed, GPU-owned copies of distinct BLAS candidates. Entries correspond to
-// the input order; duplicate generations share offsets in the arena.
-struct SoftwareBvhArenaEntryVk
+// A slot belongs to one distinct BLAS. The second range is assigned only
+// to changing geometry so a failed update cannot damage the published TLAS.
+struct SoftwareBvhSlotVk
 {
-    uint32_t nodeBase;
-    uint32_t leafBase;
-    uint32_t primitiveCount;
-    uint32_t geometryOffsetWords;
-    uint32_t geometryStrideWords;
-    uint32_t indexOffsetBytes;
-    uint32_t indexType;
-    uint32_t geometryType;
+    std::weak_ptr<SoftwareAccelerationStructureGenerationVk> source;
+    // Byte ranges in node, geometry and index buffers, in that order.
+    std::array<VkDeviceSize, 3> sizes;
+    std::array<VkDeviceSize, 3> offsets;
+    std::array<VkDeviceSize, 3> alternate = {};
+    bool hasAlternate = false;
 };
+
 class SoftwareBvhArenaGenerationVk final
 {
   public:
@@ -90,7 +87,6 @@ class SoftwareBvhArenaGenerationVk final
     VkDeviceSize nodeBytes = 0;
     VkDeviceSize geometryBytes = 0;
     VkDeviceSize indexBytes = 0;
-    std::vector<SoftwareBvhArenaEntryVk> entries;
 
   private:
     vk::Renderer *mRenderer;
@@ -127,6 +123,8 @@ class SoftwareBvhTopGenerationVk final
     vk::BufferHelper shaderMetadata;
     software_bvh::Layout layout = {};
     uint32_t recordOffsetWords = 0;
+    std::vector<SoftwareBvhSlotVk> slots;
+    std::array<VkDeviceSize, 3> used = {};
   private:
     vk::Renderer *mRenderer;
 };
@@ -150,11 +148,10 @@ class AccelerationStructureVk final : public AccelerationStructureImpl
         std::shared_ptr<SoftwareBvhTopGenerationVk> *out);
 
     // Pack immutable BLAS candidates for later TLAS construction and traversal.
-    // The arena remains internal until build status and shader binding exist.
     angle::Result buildSoftwareBvhArena(
         const gl::Context *context,
         const std::vector<std::shared_ptr<SoftwareAccelerationStructureGenerationVk>> &sources,
-        std::shared_ptr<SoftwareBvhArenaGenerationVk> *out);
+        SoftwareBvhTopGenerationVk *top, std::vector<size_t> *instanceSlots);
 
     // Stage candidates on their owning backend objects without publishing them.
     // GPU root status and shader lowering must be handled before exposure.

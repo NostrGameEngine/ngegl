@@ -319,8 +319,12 @@ angle::Result AccelerationStructureVk::stageSoftwareTriangles(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareTriangles(context, triangles, &candidate));
-    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTriangleAccelerationStructure,
-                                      &candidate->nodes));
+    // Only GPU-resident indices can fail the leaf shader's bounds check.
+    if (triangles.indexBuffer)
+    {
+        ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTriangleAccelerationStructure,
+                                          &candidate->nodes));
+    }
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -331,8 +335,6 @@ angle::Result AccelerationStructureVk::stageSoftwareAabbs(
 {
     std::shared_ptr<SoftwareAccelerationStructureGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareAabbs(context, aabbs, &candidate));
-    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildAabbAccelerationStructure,
-                                      &candidate->nodes));
     mStagedSoftwareBottom = std::move(candidate);
     mStagedSoftwareTop.reset();
     return angle::Result::Continue;
@@ -358,8 +360,13 @@ angle::Result AccelerationStructureVk::stageSoftwareTopLevel(
     }
     std::shared_ptr<SoftwareBvhTopGenerationVk> candidate;
     ANGLE_TRY(buildSoftwareTopLevel(context, resolved, &candidate));
-    ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
-                                      &candidate->world));
+    // Validated transforms passed the same finite/exact determinant test as
+    // SoftwareBvhInstances. Node bases are checked below and all BLASes are built.
+    if (context->skipValidation())
+    {
+        ANGLE_TRY(CheckSoftwareBuildStatus(context, angle::EntryPoint::GLBuildTopLevelAccelerationStructure,
+                                          &candidate->world));
+    }
     mStagedSoftwareTop = std::move(candidate);
     mStagedSoftwareBottom.reset();
     return angle::Result::Continue;
@@ -368,17 +375,19 @@ angle::Result AccelerationStructureVk::stageSoftwareTopLevel(
 angle::Result AccelerationStructureVk::buildSoftwareBvhArena(
     const gl::Context *glContext,
     const std::vector<std::shared_ptr<SoftwareAccelerationStructureGenerationVk>> &sources,
-    std::shared_ptr<SoftwareBvhArenaGenerationVk> *out)
+    SoftwareBvhTopGenerationVk *top, std::vector<size_t> *instanceSlots)
 {
     auto *context = vk::GetImpl(glContext);
     auto *renderer = context->getRenderer();
-    ANGLE_VK_CHECK(context, out && !sources.empty(), VK_ERROR_INITIALIZATION_FAILED);
+    ANGLE_VK_CHECK(context, top && instanceSlots && !sources.empty(), VK_ERROR_INITIALIZATION_FAILED);
     const GLint64 glLimit = glContext->getCaps().maxShaderStorageBlockSize;
     ANGLE_VK_CHECK(context, glLimit > 0, VK_ERROR_FEATURE_NOT_PRESENT);
     const uint64_t limit = std::min({uint64_t(glLimit),
         uint64_t(renderer->getPhysicalDeviceProperties().limits.maxStorageBufferRange),
         uint64_t(renderer->getMaxMemoryAllocationSize()), uint64_t(UINT32_MAX)});
-    auto arena = std::make_shared<SoftwareBvhArenaGenerationVk>(renderer);
+    instanceSlots->reserve(sources.size());
+    auto &slots = top->slots;
+    auto &used = top->used;
     std::unordered_map<const SoftwareAccelerationStructureGenerationVk *, size_t> unique;
     std::vector<std::shared_ptr<SoftwareAccelerationStructureGenerationVk>> distinct;
     for (const auto &source : sources)
@@ -403,34 +412,68 @@ angle::Result AccelerationStructureVk::buildSoftwareBvhArena(
         const auto found = unique.find(source.get());
         if (found != unique.end())
         {
-            arena->entries.push_back(arena->entries[found->second]);
+            instanceSlots->push_back(found->second);
             continue;
         }
-        ANGLE_VK_CHECK(context,
-                       arena->nodeBytes <= limit && source->layout.boundsBytes <= limit - arena->nodeBytes &&
-                           arena->geometryBytes <= limit && source->geometrySnapshotBytes <= limit - arena->geometryBytes &&
-                           arena->indexBytes <= limit && source->indexSnapshotBytes <= limit - arena->indexBytes &&
-                           arena->nodeBytes / 32 <= UINT32_MAX && arena->geometryBytes / 4 <= UINT32_MAX &&
-                           arena->geometryBytes / 4 + source->geometryOffsetWords <= UINT32_MAX &&
-                           arena->indexBytes + source->indexOffsetBytes <= UINT32_MAX,
-                       VK_ERROR_OUT_OF_DEVICE_MEMORY);
-        SoftwareBvhArenaEntryVk entry = {
-            static_cast<uint32_t>(arena->nodeBytes / 32), source->layout.leafBase,
-            source->layout.primitiveCount,
-            static_cast<uint32_t>(arena->geometryBytes / 4 + source->geometryOffsetWords),
-            source->geometryStrideWords,
-            static_cast<uint32_t>(arena->indexBytes + source->indexOffsetBytes),
-            source->indexType, source->geometryType};
-        unique.emplace(source.get(), arena->entries.size());
+        const std::array<VkDeviceSize, 3> sizes = {
+            source->layout.boundsBytes, source->geometrySnapshotBytes, source->indexSnapshotBytes};
+        unique.emplace(source.get(), slots.size());
+        instanceSlots->push_back(slots.size());
         distinct.push_back(source);
-        arena->entries.push_back(entry);
-        arena->nodeBytes += source->layout.boundsBytes;
-        arena->geometryBytes += source->geometrySnapshotBytes;
-        arena->indexBytes += source->indexSnapshotBytes;
+        slots.push_back({source, sizes, used});
+        for (size_t i = 0; i < used.size(); ++i)
+        {
+            ANGLE_VK_CHECK(context, sizes[i] <= limit - used[i], VK_ERROR_OUT_OF_DEVICE_MEMORY);
+            used[i] += sizes[i];
+        }
     }
-    // A descriptor still needs a valid buffer when all BLASes are non-indexed.
-    const VkDeviceSize allocatedIndexBytes = std::max(VkDeviceSize{4}, arena->indexBytes);
-    ANGLE_VK_CHECK(context, allocatedIndexBytes <= limit, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+
+    // Refit the fixed topology without copying unchanged BLASes. A replaced
+    // BLAS alternates between two ranges. Never overwrite another live generation.
+    const auto &previous = mStagedSoftwareTop;
+    bool reuse = previous && previous.use_count() == 1 && previous->arena.use_count() == 1 &&
+                 previous->slots.size() == slots.size();
+    if (reuse)
+    {
+        const auto &storage = *previous->arena;
+        const std::array<VkDeviceSize, 3> capacity = {
+            storage.nodeBytes, storage.geometryBytes, storage.indexBytes};
+        auto next = previous->used;
+        for (size_t i = 0; reuse && i < slots.size(); ++i)
+        {
+            const auto &old = previous->slots[i];
+            reuse = old.sizes == slots[i].sizes;
+            if (reuse && !old.hasAlternate && old.source.lock() != distinct[i])
+            {
+                for (size_t k = 0; k < next.size(); ++k)
+                {
+                    next[k] += old.sizes[k];
+                    reuse &= next[k] <= capacity[k];
+                }
+            }
+        }
+    }
+    if (reuse)
+    {
+        top->arena = previous->arena;
+        used = previous->used;
+        slots = previous->slots;
+        for (size_t i = 0; i < slots.size(); ++i)
+        {
+            auto &slot = slots[i];
+            if (slot.source.lock() == distinct[i])
+                continue;
+            if (!slot.hasAlternate)
+            {
+                slot.alternate = used;
+                for (size_t k = 0; k < used.size(); ++k)
+                    used[k] += slot.sizes[k];
+                slot.hasAlternate = true;
+            }
+            slot.offsets.swap(slot.alternate);
+            slot.source = distinct[i];
+        }
+    }
     auto allocate = [&](vk::BufferHelper *buffer, VkDeviceSize size) {
         VkBufferCreateInfo info = {};
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -440,10 +483,24 @@ angle::Result AccelerationStructureVk::buildSoftwareBvhArena(
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         return buffer->init(context, info, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     };
-    ANGLE_TRY(allocate(&arena->nodes, arena->nodeBytes));
-    ANGLE_TRY(allocate(&arena->geometry, arena->geometryBytes));
-    ANGLE_TRY(allocate(&arena->indices, allocatedIndexBytes));
-    VkDeviceSize nodeOffset = 0, geometryOffset = 0, indexOffset = 0;
+    if (!reuse)
+    {
+        top->arena = std::make_shared<SoftwareBvhArenaGenerationVk>(renderer);
+        auto &arena = *top->arena;
+        // Bound extra storage for streamed poses. Fall back to a compact
+        // rebuild when the spare ranges do not fit the device's SSBO limit.
+        auto capacity = [limit](VkDeviceSize bytes, VkDeviceSize alignment) {
+            VkDeviceSize extra = std::min<VkDeviceSize>(8 * 1024 * 1024, bytes / 16);
+            return bytes + std::min<VkDeviceSize>(extra, limit - bytes) / alignment * alignment;
+        };
+        arena.nodeBytes = capacity(used[0], 32);
+        arena.geometryBytes = capacity(used[1], 4);
+        arena.indexBytes = capacity(used[2], 4);
+        ANGLE_TRY(allocate(&arena.nodes, arena.nodeBytes));
+        ANGLE_TRY(allocate(&arena.geometry, arena.geometryBytes));
+        ANGLE_TRY(allocate(&arena.indices, std::max(VkDeviceSize{4}, arena.indexBytes)));
+    }
+    auto &arena = top->arena;
     auto copy = [&](vk::BufferHelper *source, vk::BufferHelper *destination,
                     VkDeviceSize dstOffset, VkDeviceSize bytes) -> angle::Result {
         vk::CommandResources resources;
@@ -455,21 +512,17 @@ angle::Result AccelerationStructureVk::buildSoftwareBvhArena(
         commands->copyBuffer(source->getBuffer(), destination->getBuffer(), 1, &region);
         return angle::Result::Continue;
     };
-    for (const auto &source : distinct)
+    for (size_t i = 0; i < distinct.size(); ++i)
     {
-        ANGLE_TRY(copy(&source->nodes, &arena->nodes, nodeOffset, source->layout.boundsBytes));
-        ANGLE_TRY(copy(&source->geometry, &arena->geometry, geometryOffset, source->geometrySnapshotBytes));
+        const auto &source = distinct[i];
+        if (reuse && slots[i].offsets == previous->slots[i].offsets)
+            continue;
+        const auto &offset = slots[i].offsets;
+        ANGLE_TRY(copy(&source->nodes, &arena->nodes, offset[0], source->layout.boundsBytes));
+        ANGLE_TRY(copy(&source->geometry, &arena->geometry, offset[1], source->geometrySnapshotBytes));
         if (source->indexSnapshotBytes)
-        {
-            ANGLE_TRY(copy(&source->indices, &arena->indices, indexOffset, source->indexSnapshotBytes));
-        }
-        nodeOffset += source->layout.boundsBytes;
-        geometryOffset += source->geometrySnapshotBytes;
-        indexOffset += source->indexSnapshotBytes;
+            ANGLE_TRY(copy(&source->indices, &arena->indices, offset[2], source->indexSnapshotBytes));
     }
-    // The copied roots still contain pending GPU build status; no GL object is
-    // published until that status and TLAS integration are handled.
-    *out = std::move(arena);
     return angle::Result::Continue;
 }
 
@@ -505,7 +558,8 @@ angle::Result AccelerationStructureVk::buildSoftwareTopLevel(
     sources.reserve(count);
     for (const auto &instance : instances)
         sources.push_back(instance.blas);
-    ANGLE_TRY(buildSoftwareBvhArena(glContext, sources, &candidate->arena));
+    std::vector<size_t> instanceSlots;
+    ANGLE_TRY(buildSoftwareBvhArena(glContext, sources, candidate.get(), &instanceSlots));
     struct alignas(16) InstanceInput
     {
         std::array<GLfloat, 12> transform;
@@ -518,12 +572,19 @@ angle::Result AccelerationStructureVk::buildSoftwareTopLevel(
     for (uint32_t i = 0; i < count; ++i)
     {
         const auto &instance = instances[i];
-        const auto &entry = candidate->arena->entries[i];
+        const auto &offset = candidate->slots[instanceSlots[i]].offsets;
+        const auto &blas = *instance.blas;
+        ANGLE_VK_CHECK(context, offset[0] < candidate->arena->nodeBytes &&
+                            offset[1] / 4 + blas.geometryOffsetWords <= UINT32_MAX &&
+                            offset[2] + blas.indexOffsetBytes <= UINT32_MAX,
+                       VK_ERROR_INITIALIZATION_FAILED);
         records[i] = {instance.transform,
-                      {instance.mask, instance.customIndex, instance.flags, entry.nodeBase},
-                      {entry.leafBase, entry.primitiveCount, entry.geometryOffsetWords,
-                       entry.geometryStrideWords},
-                      {entry.indexOffsetBytes, entry.indexType, 0, 0}};
+                      {instance.mask, instance.customIndex, instance.flags,
+                       static_cast<uint32_t>(offset[0] / 32)},
+                      {blas.layout.leafBase, blas.layout.primitiveCount,
+                       static_cast<uint32_t>(offset[1] / 4 + blas.geometryOffsetWords),
+                       blas.geometryStrideWords},
+                      {static_cast<uint32_t>(offset[2] + blas.indexOffsetBytes), blas.indexType, 0, 0}};
     }
     VkBufferCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -555,7 +616,6 @@ angle::Result AccelerationStructureVk::buildSoftwareTopLevel(
         context, &candidate->arena->nodes, &candidate->instanceInput, &candidate->world,
         static_cast<uint32_t>(candidate->arena->nodeBytes / 32), count,
         candidate->layout.leafCount));
-    // The caller validates the GPU-produced root before publishing.
     *out = std::move(candidate);
     return angle::Result::Continue;
 }
@@ -664,7 +724,6 @@ angle::Result AccelerationStructureVk::buildSoftwareBottomLevel(
     ANGLE_TRY(context->getUtils().buildSoftwareBvhGeometry(
         context, &candidate->nodes, &candidate->geometry,
         indexBuffer ? &candidate->indices : nullptr, params));
-    // The caller validates the GPU-produced root before publishing.
     *out = std::move(candidate);
     return angle::Result::Continue;
 }
