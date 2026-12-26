@@ -5,6 +5,9 @@
 //
 
 #include "libGLESv2/composer/Composer.h"
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+#    include "libANGLE/renderer/vulkan/OpenXrVk.h"
+#endif
 #include "libGLESv2/mesh/MeshShader.h"
 #include "libGLESv2/effects/ImageEffects.h"
 
@@ -40,6 +43,19 @@ namespace egl
 {
 namespace
 {
+
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+EGLBoolean EGLAPIENTRY BindOpenXR(EGLXrBindingNGE *binding)
+{
+    return rx::vk::BindOpenXR(gl::GetValidGlobalContext(), binding) ? EGL_TRUE : EGL_FALSE;
+}
+
+EGLBoolean EGLAPIENTRY PresentOpenXR(const EGLXrProjectionNGE *projection)
+{
+    return projection && rx::vk::PresentOpenXR(gl::GetValidGlobalContext(), *projection)
+               ? EGL_TRUE : EGL_FALSE;
+}
+#endif
 
 constexpr EGLint kStorageFlags = EGL_COMPOSITOR_LAYER_FLOAT_COLOR_BIT_NGE |
                                  EGL_COMPOSITOR_LAYER_DEPTH_BIT_NGE |
@@ -1594,6 +1610,11 @@ __eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char 
         Name, reinterpret_cast<__eglMustCastToProperFunctionPointerType>(Function) \
     }
     static const Entry entries[] = {
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+        NGE_PROC("eglPrepareOpenXRNGE", rx::vk::PrepareOpenXR),
+        NGE_PROC("eglBindOpenXRNGE", BindOpenXR),
+        NGE_PROC("eglPresentOpenXRNGE", PresentOpenXR),
+#endif
         NGE_PROC("glGenerateAdaptiveShadingRateNGE", glGenerateAdaptiveShadingRateNGE),
         NGE_PROC("glGenerateAdaptiveShadingRateGuidedNGE", glGenerateAdaptiveShadingRateGuidedNGE),
         NGE_PROC("glCreateMeshProgramNGE", glCreateMeshProgramNGE),

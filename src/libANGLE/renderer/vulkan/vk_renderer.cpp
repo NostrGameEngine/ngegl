@@ -12,6 +12,9 @@
 #endif
 
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+#    include "libANGLE/renderer/vulkan/OpenXrVk.h"
+#endif
 #include "common/BindlessTexture.h"
 
 // Placing this first seems to solve an intellisense bug.
@@ -2714,7 +2717,19 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
 
     {
         ANGLE_SCOPED_DISABLE_MSAN();
-        ANGLE_VK_TRY(context, VK_CALL(vkCreateInstance, &instanceInfo, nullptr, &mInstance));
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+        if (auto &xr = gXrBootstrap.callbacks; xr.user)
+        {
+            ANGLE_VK_CHECK(context, !gXrBootstrap.instance, VK_ERROR_INITIALIZATION_FAILED);
+            ANGLE_VK_TRY(context, xr.createInstance(xr.user, vkGetInstanceProcAddr, &instanceInfo,
+                                                     &mInstance));
+            gXrBootstrap.instance = mInstance;
+        }
+        else
+#endif
+        {
+            ANGLE_VK_TRY(context, VK_CALL(vkCreateInstance, &instanceInfo, nullptr, &mInstance));
+        }
 #if defined(ANGLE_SHARED_LIBVULKAN)
         // Load volk if we are linking dynamically
         VK_CALL(volkLoadInstance, mInstance);
@@ -2761,6 +2776,16 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
     ANGLE_VK_TRY(context, VK_CALL(vkEnumeratePhysicalDevices, mInstance, &physicalDeviceCount,
                                   physicalDevices.data()));
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+    if (auto &xr = gXrBootstrap.callbacks; xr.user && gXrBootstrap.instance == mInstance)
+    {
+        VkPhysicalDevice selected = VK_NULL_HANDLE;
+        ANGLE_VK_TRY(context, xr.chooseDevice(xr.user, mInstance, &selected));
+        ANGLE_VK_CHECK(context, std::find(physicalDevices.begin(), physicalDevices.end(), selected) !=
+                                    physicalDevices.end(), VK_ERROR_INITIALIZATION_FAILED);
+        physicalDevices.assign(1, selected);
+    }
+#endif
     VK_CALL_WITH_API(
         VulkanApiFunction::vkGetPhysicalDeviceProperties2,
         ChoosePhysicalDevice(vkGetPhysicalDeviceProperties2, physicalDevices, mEnabledICD,
@@ -5208,7 +5233,18 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
     // may also generate messages.
     initializeValidationMessageSuppressions();
 
-    ANGLE_VK_TRY(context, VK_CALL(vkCreateDevice, mPhysicalDevice, &createInfo, nullptr, &mDevice));
+#if defined(ANGLE_ENABLE_NGE_OPENXR)
+    if (auto &xr = gXrBootstrap.callbacks; xr.user && gXrBootstrap.instance == mInstance)
+    {
+        ANGLE_VK_TRY(context, xr.createDevice(xr.user, vkGetInstanceProcAddr, mPhysicalDevice,
+                                              &createInfo, &mDevice));
+        gXrBootstrap.device = mDevice;
+    }
+    else
+#endif
+    {
+        ANGLE_VK_TRY(context, VK_CALL(vkCreateDevice, mPhysicalDevice, &createInfo, nullptr, &mDevice));
+    }
 #if defined(ANGLE_SHARED_LIBVULKAN)
     // Load volk if we are loading dynamically
     VK_CALL(volkLoadDevice, mDevice);

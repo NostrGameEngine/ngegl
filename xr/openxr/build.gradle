@@ -1,0 +1,77 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'org.ngengine.xr'
+version = rootProject.version
+repositories { mavenCentral() }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+    withSourcesJar()
+}
+
+// Keep the upstream source locations while separating Java API ownership from Android packaging.
+sourceSets.main.java {
+    srcDir '../android-native/src/main/java'
+    exclude 'com/onemillionworlds/tamarin/openxrbindings/thickc/**'
+    srcDir files('../android-native/src/main/generated/java').builtBy(':android-native:parseOpenXrFile')
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-h', "${rootProject.projectDir}/android-native/src/native/headers"]
+}
+
+dependencies {
+    if (findProject(':nge-xr-api') != null) {
+        api project(':nge-xr-api')
+    } else {
+        api 'org.ngengine:nge-xr-api:0'
+    }
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testImplementation 'org.mockito:mockito-core:5.14.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+// Tests use real generated struct/memory JNI with mocked OpenXR calls, not a headset runtime.
+def testNativeDir = layout.buildDirectory.dir('test-native')
+def hostIsMac = System.getProperty('os.name').toLowerCase().contains('mac')
+def hostIsWindows = System.getProperty('os.name').toLowerCase().contains('windows')
+def testMemoryLibrary = testNativeDir.map { it.file(hostIsMac ? 'libopenxrjni.dylib' : 'libopenxrjni.so') }
+tasks.register('compileTestMemoryJni', Exec) {
+    onlyIf { !hostIsWindows }
+    inputs.file '../android-native/src/native/src/com_onemillionworlds_tamarin_openxrbindings_memory_MemoryUtil.c'
+    inputs.file '../sim/stub/android/log.h'
+    outputs.file testMemoryLibrary
+    doFirst {
+        testNativeDir.get().asFile.mkdirs()
+        commandLine 'cc', hostIsMac ? '-dynamiclib' : '-shared', '-fPIC',
+                "-I${System.getProperty('java.home')}/include",
+                "-I${System.getProperty('java.home')}/include/${hostIsMac ? 'darwin' : 'linux'}",
+                '-I../sim/stub',
+                '../android-native/src/native/src/com_onemillionworlds_tamarin_openxrbindings_memory_MemoryUtil.c',
+                '-o', testMemoryLibrary.get().asFile.absolutePath
+    }
+}
+
+test {
+    useJUnitPlatform()
+    dependsOn 'compileTestMemoryJni'
+    onlyIf { !hostIsWindows }
+    systemProperty 'java.library.path', testNativeDir.get().asFile.absolutePath
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            artifactId = 'xr-openxr'
+            from components.java
+        }
+    }
+}
+
+tasks.named('jar') {
+    from('../LICENSE') { into 'META-INF/licenses/openxr' }
+}
