@@ -7,6 +7,7 @@
 #include "libGLESv2/composer/Composer.h"
 #if defined(ANGLE_ENABLE_NGE_OPENXR)
 #    include "libANGLE/renderer/vulkan/OpenXrVk.h"
+#    include "libANGLE/Texture.h"
 #endif
 #include "libGLESv2/mesh/MeshShader.h"
 #include "libGLESv2/effects/ImageEffects.h"
@@ -45,6 +46,72 @@ namespace
 {
 
 #if defined(ANGLE_ENABLE_NGE_OPENXR)
+#    if defined(ANGLE_ENABLE_NGE_FSR31)
+struct XrFsr
+{
+    gl::Context *context;
+    std::unique_ptr<composer::TemporalScaler> eyes[2];
+};
+
+void *EGLAPIENTRY CreateOpenXRFsr()
+{
+    auto *context = gl::GetValidGlobalContext();
+    if (!composer::SupportsFsr31(context))
+        return nullptr;
+    auto state = std::make_unique<XrFsr>();
+    state->context = context;
+    for (auto &eye : state->eyes)
+    {
+        eye = composer::CreateFsr31Scaler(context);
+        if (!eye)
+            return nullptr;
+    }
+    return state.release();
+}
+
+void EGLAPIENTRY DestroyOpenXRFsr(void *handle)
+{
+    delete static_cast<XrFsr *>(handle);
+}
+
+EGLBoolean EGLAPIENTRY ScaleOpenXRFsr(void *handle, const EGLXrFsrFrameNGE *input)
+{
+    auto *state = static_cast<XrFsr *>(handle);
+    auto *context = gl::GetValidGlobalContext();
+    if (!state || !input || !context || state->context != context || input->eye >= 2)
+        return EGL_FALSE;
+    const auto &f = *input;
+    if (f.renderWidth < 2 || f.renderHeight < 2 || f.renderWidth > f.displayWidth ||
+        f.renderHeight > f.displayHeight || !(f.nearPlane > 0 && f.farPlane > f.nearPlane) ||
+        !(f.verticalFov > 0 && f.verticalFov < 3.141593f) || !(f.milliseconds > 0) ||
+        !std::isfinite(f.milliseconds) || !std::isfinite(f.jitterX) || !std::isfinite(f.jitterY) ||
+        !(f.sharpness >= 0 && f.sharpness <= 1))
+        return EGL_FALSE;
+    for (auto name : {f.color, f.depth, f.motion, f.output})
+    {
+        const auto *texture = context->getTexture(gl::TextureID{name});
+        if (!name || !texture || texture->getType() != gl::TextureType::_2D ||
+            texture->getWidth(gl::TextureTarget::_2D, 0) !=
+                (name == f.output ? f.displayWidth : f.renderWidth) ||
+            texture->getHeight(gl::TextureTarget::_2D, 0) !=
+                (name == f.output ? f.displayHeight : f.renderHeight))
+            return EGL_FALSE;
+    }
+    if (f.output == f.color || f.output == f.depth || f.output == f.motion)
+        return EGL_FALSE;
+
+    // Match the desktop NGE convention: convert current-minus-previous NDC
+    // displacement to previous-minus-current pixels in top-left coordinates.
+    composer::TemporalImages images{f.color, f.depth, f.motion, f.output,
+                                    f.displayWidth, f.displayHeight};
+    EGLCompositorTemporalNGE frame{f.jitterX, -f.jitterY, -0.5f * f.renderWidth,
+                                   0.5f * f.renderHeight, 1.0f, f.milliseconds, f.nearPlane,
+                                   f.farPlane, f.verticalFov, EGL_COMPOSITOR_FORCE_FSR_BIT_NGE};
+    return state->eyes[f.eye]->scale(context, images, frame, f.sharpness, f.reset != EGL_FALSE)
+               ? EGL_TRUE : EGL_FALSE;
+}
+#    endif
+
 EGLBoolean EGLAPIENTRY BindOpenXR(EGLXrBindingNGE *binding)
 {
     return rx::vk::BindOpenXR(gl::GetValidGlobalContext(), binding) ? EGL_TRUE : EGL_FALSE;
@@ -1614,6 +1681,11 @@ __eglMustCastToProperFunctionPointerType GetNGECompositorProcAddress(const char 
         NGE_PROC("eglPrepareOpenXRNGE", rx::vk::PrepareOpenXR),
         NGE_PROC("eglBindOpenXRNGE", BindOpenXR),
         NGE_PROC("eglPresentOpenXRNGE", PresentOpenXR),
+#    if defined(ANGLE_ENABLE_NGE_FSR31)
+        NGE_PROC("eglCreateOpenXRFsrNGE", CreateOpenXRFsr),
+        NGE_PROC("eglScaleOpenXRFsrNGE", ScaleOpenXRFsr),
+        NGE_PROC("eglDestroyOpenXRFsrNGE", DestroyOpenXRFsr),
+#    endif
 #endif
         NGE_PROC("glGenerateAdaptiveShadingRateNGE", glGenerateAdaptiveShadingRateNGE),
         NGE_PROC("glGenerateAdaptiveShadingRateGuidedNGE", glGenerateAdaptiveShadingRateGuidedNGE),

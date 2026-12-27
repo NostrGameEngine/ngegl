@@ -85,6 +85,10 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
     private long referenceSpaceChangeTime = Long.MIN_VALUE;
     private long glesSystemId;
     private OpenXrVulkan vulkan;
+    private long submittedProjections;
+
+    public long getSubmittedProjectionCount() { return submittedProjections; }
+
 
     public void setVulkanProjection(OpenXrVulkan projection) {
         if (closed || failed || frameBegun || graphicsApi != null || vulkan != null
@@ -94,6 +98,13 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         }
         vulkan = projection;
     }
+
+    @Override public boolean managesSceneReconstruction() { return vulkan != null; }
+
+    @Override public TemporalUpscaler getTemporalUpscaler() {
+        return closed || failed || vulkan == null ? null : vulkan.upscaler();
+    }
+
     private GraphicsApi graphicsApi;
     private OpenXrSpaceWarp spaceWarp;
     private boolean spaceWarpEnabled;
@@ -416,6 +427,12 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
     }
 
     @Override public XrCapabilities getCapabilities() { return capabilities; }
+    /** Request STOPPING on a live session. The host must continue polling events. */
+    public boolean requestExit() {
+        return !closed && !failed && running && !frameBegun
+                && XR10.xrRequestExitSession(session) == XrResult.SUCCESS;
+    }
+
     @Override public State getState() { return state; }
 
     @Override
@@ -615,6 +632,7 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                     .layers(submit ? MemoryUtil.memAddress(layerPointers) : 0);
             check(XR10.xrEndFrame(session, endInfo), "xrEndFrame");
             spaceWarpActive = submitProjection && projectionHistoryValid && spaceWarpEnabled && spaceWarp.frame.rendered;
+            if (submitProjection) submittedProjections++;
             projectionHistoryValid = submitProjection;
             if (projectionFailed) throw new IllegalStateException("OpenXR Vulkan projection transfer failed");
         } catch (RuntimeException | Error error) {

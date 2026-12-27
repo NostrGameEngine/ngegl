@@ -72,9 +72,6 @@ angle_source_set("angle_vk_mem_alloc_wrapper") {
 declare_args() {
   # SDK include directory from the matching NGE FidelityFX 1.1.4 Vulkan build.
   angle_nge_fsr31_include_dir = ""
-
-  # Optional runtime-negotiated OpenXR device and swapchain path.
-  angle_enable_nge_openxr = false
 }
 
 config("angle_vulkan_backend_config") {

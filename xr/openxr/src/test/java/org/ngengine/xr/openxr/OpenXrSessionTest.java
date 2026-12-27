@@ -835,6 +835,10 @@ class OpenXrSessionTest {
         }
     }
 
+    @Test void systemEglCannotLoadTheDesktopVulkanBridge() {
+        assertNull(OpenXrVulkan.prepare(new XrInstance(1), 2, 0));
+    }
+
     @Test void vulkanFormatsPreserveLinearGammaAndExplicitRequests() {
         long[] formats = {37, 43, 97};
         assertEquals(0x881A, OpenXrVulkan.selectColor(OpenXrLayerColorFormat.AUTO, formats, true));

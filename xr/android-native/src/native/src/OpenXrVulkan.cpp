@@ -7,7 +7,7 @@
 #include <new>
 
 // The same thread initializes EGL, negotiates the XR device, renders and releases images.
-// The Android system EGL loader must never be mixed with a private ANGLE dispatch.
+// Resolve every procedure from the same EGL library used to initialize the PCVR display.
 namespace {
 struct Graphics {
     XrInstance instance;
@@ -23,6 +23,10 @@ struct Graphics {
     std::unique_ptr<XrSwapchainImageVulkanKHR[]> images;
     uint32_t count;
     bool pending;
+    PFNEGLCREATEOPENXRFSRNGEPROC createFsr;
+    PFNEGLSCALEOPENXRFSRNGEPROC scaleFsr;
+    PFNEGLDESTROYOPENXRFSRNGEPROC destroyFsr;
+    void *fsr;
 };
 
 template<typename F>
@@ -80,9 +84,6 @@ extern "C" JNIEXPORT jlong JNICALL
 Java_org_ngengine_xr_openxr_OpenXrVulkan_nPrepare(JNIEnv *, jclass, jlong address,
                                                   jlong instance, jlong system) {
     auto get = reinterpret_cast<decltype(&eglGetProcAddress)>(address);
-#ifdef __ANDROID__
-    if (!get) get = eglGetProcAddress;
-#endif
     if (!get || !instance || !system) return 0;
     std::unique_ptr<Graphics> g(new (std::nothrow) Graphics{});
     if (!g) return 0;
@@ -91,6 +92,9 @@ Java_org_ngengine_xr_openxr_OpenXrVulkan_nPrepare(JNIEnv *, jclass, jlong addres
     g->prepare = reinterpret_cast<PFNEGLPREPAREOPENXRNGEPROC>(get("eglPrepareOpenXRNGE"));
     g->bind = reinterpret_cast<PFNEGLBINDOPENXRNGEPROC>(get("eglBindOpenXRNGE"));
     g->present = reinterpret_cast<PFNEGLPRESENTOPENXRNGEPROC>(get("eglPresentOpenXRNGE"));
+    g->createFsr = reinterpret_cast<PFNEGLCREATEOPENXRFSRNGEPROC>(get("eglCreateOpenXRFsrNGE"));
+    g->scaleFsr = reinterpret_cast<PFNEGLSCALEOPENXRFSRNGEPROC>(get("eglScaleOpenXRFsrNGE"));
+    g->destroyFsr = reinterpret_cast<PFNEGLDESTROYOPENXRFSRNGEPROC>(get("eglDestroyOpenXRFsrNGE"));
     PFN_xrGetVulkanGraphicsRequirements2KHR requirements = nullptr;
     if (!g->prepare || !g->bind || !g->present ||
         !resolve(g->instance, "xrGetVulkanGraphicsRequirements2KHR", requirements) ||
@@ -161,8 +165,29 @@ Java_org_ngengine_xr_openxr_OpenXrVulkan_nPresent(JNIEnv *, jclass, jlong handle
     return g.present(&g.projection) ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_ngengine_xr_openxr_OpenXrVulkan_nEnableFsr(JNIEnv *, jclass, jlong handle) {
+    auto &g = *reinterpret_cast<Graphics *>(handle);
+    if (!g.fsr && g.createFsr && g.scaleFsr && g.destroyFsr) g.fsr = g.createFsr();
+    return g.fsr ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_ngengine_xr_openxr_OpenXrVulkan_nScale(JNIEnv *, jclass, jlong handle, jint eye,
+        jint color, jint depth, jint motion, jint output, jint width, jint height,
+        jfloat jitterX, jfloat jitterY, jfloat ms, jfloat nearPlane, jfloat farPlane,
+        jfloat fov, jfloat sharpness, jboolean reset) {
+    auto &g = *reinterpret_cast<Graphics *>(handle);
+    if (!g.fsr || !g.images || eye < 0 || eye >= 2 || g.projection.layers != 2) return JNI_FALSE;
+    const EGLXrFsrFrameNGE frame{uint32_t(eye), uint32_t(color), uint32_t(depth), uint32_t(motion),
+        uint32_t(output), uint32_t(width), uint32_t(height), g.projection.width, g.projection.height,
+        jitterX, jitterY, ms, nearPlane, farPlane, fov, sharpness, EGLBoolean(reset)};
+    return g.scaleFsr(g.fsr, &frame) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_org_ngengine_xr_openxr_OpenXrVulkan_nClose(JNIEnv *, jclass, jlong handle) {
     std::unique_ptr<Graphics> g(reinterpret_cast<Graphics *>(handle));
+    if (g && g->fsr) g->destroyFsr(g->fsr);
     if (g && g->pending) g->prepare(nullptr);
 }

@@ -11,16 +11,19 @@ import java.util.Arrays;
  * instance, session, swapchain and single-sampled GLES array used as the render target.
  * Keep this object alive until the last frame has ended, then close it on the EGL thread.
  */
-public final class OpenXrVulkan implements AutoCloseable {
+public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSession.TemporalUpscaler {
     private final Thread owner = Thread.currentThread();
     private long handle;
     private XrSession session;
+    private boolean fsr;
     private XrSwapchain swapchain;
 
     private OpenXrVulkan(long handle) { this.handle = handle; }
 
-    /** Call before eglInitialize. Pass the renderer's eglGetProcAddress, or zero for Android system EGL. */
+    /** PCVR only. Pass the renderer's eglGetProcAddress before eglInitialize. */
     public static OpenXrVulkan prepare(XrInstance instance, long systemId, long eglGetProcAddress) {
+        // The Android JNI library provides GLES presentation only.
+        if (eglGetProcAddress == 0 || "Dalvik".equals(System.getProperty("java.vm.name"))) return null;
         long handle = nPrepare(eglGetProcAddress, instance.getRawHandle(), systemId);
         return handle == 0 ? null : new OpenXrVulkan(handle);
     }
@@ -31,7 +34,9 @@ public final class OpenXrVulkan implements AutoCloseable {
         if (session != null) throw new IllegalStateException("Session already created");
         long value = nCreateSession(handle);
         if (value == 0) throw new IllegalStateException("OpenXR rejected the ANGLE Vulkan device or queue");
-        return session = new XrSession(value);
+        session = new XrSession(value);
+        fsr = nEnableFsr(handle);
+        return session;
     }
 
     public static int vulkanFormat(long glFormat) {
@@ -66,6 +71,21 @@ public final class OpenXrVulkan implements AutoCloseable {
         return projections;
     }
 
+    org.ngengine.xr.XrSession.TemporalUpscaler upscaler() {
+        checkThread();
+        return fsr ? this : null;
+    }
+
+    @Override public boolean scale(int eye, int color, int depth, int motion, int output, int width, int height,
+            float jitterX, float jitterY, float milliseconds, float nearPlane, float farPlane,
+            float verticalFov, float sharpness, boolean reset) {
+        checkThread();
+        if (!fsr || swapchain == null) return false;
+        fsr = nScale(handle, eye, color, depth, motion, output, width, height, jitterX, jitterY,
+                milliseconds, nearPlane, farPlane, verticalFov, sharpness, reset);
+        return fsr;
+    }
+
     boolean matches(XrSession session, XrSwapchain swapchain) {
         checkThread();
         return session.equals(this.session) && swapchain.equals(this.swapchain);
@@ -93,5 +113,9 @@ public final class OpenXrVulkan implements AutoCloseable {
     private static native int nAttach(long handle, long chain, int format, int width, int height, int layers,
                                       int texture, boolean flipY);
     private static native boolean nPresent(long handle, int index);
+    private static native boolean nEnableFsr(long handle);
+    private static native boolean nScale(long handle, int eye, int color, int depth, int motion, int output,
+            int width, int height, float jitterX, float jitterY, float milliseconds, float nearPlane,
+            float farPlane, float verticalFov, float sharpness, boolean reset);
     private static native void nClose(long handle);
 }

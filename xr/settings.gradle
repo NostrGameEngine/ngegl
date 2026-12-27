@@ -58,6 +58,7 @@ if (providers.gradleProperty('stbImageDir').isPresent()) {
 }
 
 include 'openxr', 'android-native'
+if (providers.gradleProperty('ngeEngineDir').isPresent()) include 'pcvr'
 
 // Standalone binding checks only need the portable Java contracts.
 if (!providers.gradleProperty('ngeEngineDir').isPresent()) {
@@ -68,6 +69,8 @@ if (!providers.gradleProperty('ngeEngineDir').isPresent()) {
         dependencySubstitution {
             substitute module('org.ngengine:nge-xr-api') using project(':nge-xr-api')
             substitute module('org.ngengine:nge-xr') using project(':nge-xr')
+            substitute module('org.ngengine:jme3-lwjgl3') using project(':jme3-lwjgl3')
+            substitute module('org.ngengine:jme3-pipeline') using project(':jme3-pipeline')
             substitute module('org.ngengine:jme3-android') using project(':jme3-android')
             substitute module('org.ngengine:jme3-plugins') using project(':jme3-plugins')
             substitute module('org.ngengine:jme3-jogg') using project(':jme3-jogg')

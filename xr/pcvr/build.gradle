@@ -1,0 +1,31 @@
+plugins {
+    id 'java-library'
+}
+
+repositories { mavenCentral() }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+
+dependencies {
+    api project(':openxr')
+    api 'org.ngengine:nge-xr:0'
+    api 'org.ngengine:jme3-lwjgl3:0'
+    testImplementation 'org.ngengine:jme3-pipeline:0'
+    testRuntimeOnly 'org.ngengine:jme3-plugins:0'
+}
+
+tasks.register('stereoSmoke', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.ngengine.xr.openxr.StereoSmoke'
+    if (providers.gradleProperty('rendererDir').isPresent()) {
+        def directory = file(providers.gradleProperty('rendererDir').get()).absolutePath
+        systemProperty 'nge.renderer.path', directory
+        systemProperty 'java.library.path', directory
+    }
+}
+
+// Stage just the two renderer-owned jars. Applications supply their matching engine modules.
+tasks.register('stageBindings', Sync) {
+    from tasks.named('jar')
+    from project(':openxr').tasks.named('jar')
+    into layout.buildDirectory.dir('bindings')
+}

@@ -37,6 +37,19 @@ typedef struct EGLXrProjectionNGE {
     VkBool32 flipY;
 } EGLXrProjectionNGE;
 
+// All textures are ordinary 2D textures in the current GLES context. Each eye
+// has independent temporal history. Jitter is in engine pixels (+Y up).
+typedef struct EGLXrFsrFrameNGE {
+    uint32_t eye, color, depth, motion, output;
+    uint32_t renderWidth, renderHeight, displayWidth, displayHeight;
+    float jitterX, jitterY, milliseconds, nearPlane, farPlane, verticalFov, sharpness;
+    EGLBoolean reset;
+} EGLXrFsrFrameNGE;
+
+typedef void *(EGLAPIENTRYP PFNEGLCREATEOPENXRFSRNGEPROC)(void);
+typedef EGLBoolean (EGLAPIENTRYP PFNEGLSCALEOPENXRFSRNGEPROC)(void *, const EGLXrFsrFrameNGE *);
+typedef void (EGLAPIENTRYP PFNEGLDESTROYOPENXRFSRNGEPROC)(void *);
+
 typedef EGLBoolean (EGLAPIENTRYP PFNEGLPREPAREOPENXRNGEPROC)(const EGLXrBootstrapNGE *);
 typedef EGLBoolean (EGLAPIENTRYP PFNEGLBINDOPENXRNGEPROC)(EGLXrBindingNGE *);
 typedef EGLBoolean (EGLAPIENTRYP PFNEGLPRESENTOPENXRNGEPROC)(const EGLXrProjectionNGE *);
