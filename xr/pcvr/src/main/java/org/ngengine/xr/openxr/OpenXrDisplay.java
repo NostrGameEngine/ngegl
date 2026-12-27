@@ -37,6 +37,7 @@ public final class OpenXrDisplay extends LwjglDisplay {
     private OpenGlXrRenderBackend backend;
     private RenderManager manager;
     private XrRenderDriver driver;
+    private OpenXrControllerInput controllers;
     private String reportedMode;
 
     @Override protected void createContext(AppSettings settings) {
@@ -130,6 +131,14 @@ public final class OpenXrDisplay extends LwjglDisplay {
         return true;
     }
 
+    public XrRenderDriver getDriver() { return driver; }
+
+    /** Attach actions on the render thread before the first session poll. */
+    public OpenXrControllerInput controllers() {
+        if (controllers == null) controllers = new OpenXrControllerInput(instance, session, space);
+        return controllers;
+    }
+
     public OpenXrSession getSession() { return frames; }
 
     @Override protected boolean useBlitFramebuffer() { return false; }
@@ -154,6 +163,7 @@ public final class OpenXrDisplay extends LwjglDisplay {
 
     @Override protected void destroyContext() {
         try {
+            if (controllers != null) controllers.close();
             if (driver != null) driver.close();
             else if (backend != null) backend.close();
             if (manager != null) manager.getRenderer().setOutputCompositor(null);
