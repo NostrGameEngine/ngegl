@@ -774,9 +774,42 @@ class OpenXrSessionTest {
             api.when(() -> XR10.xrDestroyFoveationProfileFB(any())).thenReturn(XrResult.SUCCESS);
             try (var projection = OpenXrProjection.gles(new XrSession(1), 128, 120, 0x8058, 2)) {
                 assertEquals(1, projection.imageCount());
-                api.verify(() -> XR10.xrUpdateSwapchainFB(any(), any()));
-                api.verify(() -> XR10.xrDestroyFoveationProfileFB(any()));
+                assertEquals(OpenXrProjection.Foveation.OFF, projection.setAdaptiveVrs(true));
+                api.verify(() -> XR10.xrUpdateSwapchainFB(any(), any()), Mockito.times(2));
+                api.verify(() -> XR10.xrDestroyFoveationProfileFB(any()), Mockito.times(2));
             }
+        }
+    }
+
+    @Test void adaptiveVrsChangesOnlyOnTransitionsAndFallsBackToFixed() {
+        try (MockedStatic<XR10> api = mockRuntime(2)) {
+            mockPanels(api);
+            var modes = new ArrayList<XrFoveationDynamicFB>();
+            api.when(() -> XR10.xrCreateFoveationProfileFB(any(), any(), any())).thenAnswer(call -> {
+                var info = (XrFoveationProfileCreateInfoFB) call.getArgument(1);
+                var level = XrFoveationLevelProfileCreateInfoFB.create(info.next());
+                modes.add(level.dynamic());
+                assertEquals(XrFoveationLevelFB.fromValue(modes.size() == 3 ? 0 : 2), level.level());
+                if (modes.size() == 1) return XrResult.ERROR_FEATURE_UNSUPPORTED;
+                ((com.onemillionworlds.tamarin.openxrbindings.handles.XrFoveationProfileFB.HandleBuffer)
+                        call.getArgument(2)).set(0, 71);
+                return XrResult.SUCCESS;
+            });
+            api.when(() -> XR10.xrUpdateSwapchainFB(any(), any())).thenReturn(XrResult.SUCCESS);
+            api.when(() -> XR10.xrDestroyFoveationProfileFB(any())).thenReturn(XrResult.SUCCESS);
+            var projection = OpenXrProjection.gles(new XrSession(1), 128, 120, 0x8058, 2, false);
+            try (projection) {
+                assertEquals(OpenXrProjection.Foveation.OFF, projection.setAdaptiveVrs(false));
+                assertEquals(OpenXrProjection.Foveation.FIXED, projection.setAdaptiveVrs(true));
+                assertEquals(OpenXrProjection.Foveation.FIXED, projection.setAdaptiveVrs(true));
+                assertEquals(OpenXrProjection.Foveation.OFF, projection.setAdaptiveVrs(false));
+                assertEquals(OpenXrProjection.Foveation.DYNAMIC, projection.setAdaptiveVrs(true));
+                var dynamic = XrFoveationDynamicFB.FOVEATION_DYNAMIC_LEVEL_ENABLED_FB;
+                var fixed = XrFoveationDynamicFB.FOVEATION_DYNAMIC_DISABLED_FB;
+                assertEquals(List.of(dynamic, fixed, fixed, dynamic), modes);
+                api.verify(() -> XR10.xrDestroyFoveationProfileFB(any()), Mockito.times(3));
+            }
+            assertThrows(IllegalStateException.class, () -> projection.setAdaptiveVrs(false));
         }
     }
 

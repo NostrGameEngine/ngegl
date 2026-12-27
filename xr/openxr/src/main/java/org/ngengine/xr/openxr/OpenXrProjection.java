@@ -18,6 +18,10 @@ public final class OpenXrProjection implements AutoCloseable {
     private final int width, height;
     private XrSwapchain chain;
     private final long[] images;
+    private int foveationLevel;
+    private boolean adaptiveRequested;
+    public enum Foveation { UNAVAILABLE, OFF, FIXED, DYNAMIC }
+    private Foveation foveationMode = Foveation.UNAVAILABLE;
 
     /** Call after querying GLES requirements and making the Android context current. */
     public static XrSession createGlesSession(XrInstance instance, long system, long display,
@@ -35,18 +39,24 @@ public final class OpenXrProjection implements AutoCloseable {
 
     /** Foveation levels 1..3 require the FB extensions and GL_QCOM_texture_foveated. Zero disables it. */
     public static OpenXrProjection gles(XrSession session, int width, int height, long format, int foveation) {
+        return gles(session, width, height, format, foveation, true);
+    }
+
+    /** Negotiate support at creation so changing the setting never requires a new swapchain. */
+    public static OpenXrProjection gles(XrSession session, int width, int height, long format,
+                                        int foveation, boolean enabled) {
         if (foveation < 0 || foveation > 3) throw new IllegalArgumentException("Invalid foveation level");
-        return new OpenXrProjection(session, width, height, format, foveation, null, 0, false);
+        return new OpenXrProjection(session, width, height, format, foveation, enabled, null, 0, false);
     }
 
     public static OpenXrProjection vulkan(XrSession session, int width, int height, long format,
                                            OpenXrVulkan bridge, int texture, boolean flipY) {
         if (bridge == null || texture == 0) throw new IllegalArgumentException("Missing Vulkan projection source");
-        return new OpenXrProjection(session, width, height, format, 0, bridge, texture, flipY);
+        return new OpenXrProjection(session, width, height, format, 0, false, bridge, texture, flipY);
     }
 
     private OpenXrProjection(XrSession session, int width, int height, long format, int foveation,
-                             OpenXrVulkan vulkan, int texture, boolean flipY) {
+                             boolean enabled, OpenXrVulkan vulkan, int texture, boolean flipY) {
         this.session = session;
         this.width = width;
         this.height = height;
@@ -74,7 +84,11 @@ public final class OpenXrProjection implements AutoCloseable {
             if (vulkan != null) {
                 images = vulkan.attach(chain, format, width, height, 2, texture, flipY);
             } else {
-                if (foveation > 0) applyFoveation(stack, foveation);
+                if (foveation > 0) {
+                    foveationLevel = foveation;
+                    foveationMode = Foveation.OFF;
+                    setAdaptiveVrs(enabled);
+                }
                 var count = stack.callocInt(1);
                 check(XR10.xrEnumerateSwapchainImages(chain, 0, count, null), "count GLES images");
                 if (count.get(0) <= 0) throw new IllegalStateException("Empty projection swapchain");
@@ -93,9 +107,28 @@ public final class OpenXrProjection implements AutoCloseable {
         }
     }
 
-    private void applyFoveation(MemoryStack stack, int level) {
+    /** Call on the session thread outside the acquire/release interval. */
+    public Foveation setAdaptiveVrs(boolean enabled) {
+        if (chain == null) throw new IllegalStateException("Projection has been closed");
+        if (foveationLevel == 0 || adaptiveRequested == enabled) return foveationMode;
+        adaptiveRequested = enabled;
+        try (MemoryStack stack = new MemoryStack().push()) {
+            if (enabled && applyFoveation(stack, foveationLevel, true) == XrResult.SUCCESS) {
+                foveationMode = Foveation.DYNAMIC;
+            } else {
+                XrResult result = applyFoveation(stack, enabled ? foveationLevel : 0, false);
+                if (result == XrResult.SUCCESS) foveationMode = enabled ? Foveation.FIXED : Foveation.OFF;
+                else Logger.getLogger(getClass().getName()).warning("Foveation update rejected: " + result);
+            }
+            return foveationMode;
+        }
+    }
+
+    private XrResult applyFoveation(MemoryStack stack, int level, boolean dynamic) {
         var settings = XrFoveationLevelProfileCreateInfoFB.calloc(stack).type$Default()
-                .level(XrFoveationLevelFB.fromValue(level)).dynamic(XrFoveationDynamicFB.FOVEATION_DYNAMIC_DISABLED_FB);
+                .level(XrFoveationLevelFB.fromValue(level)).dynamic(dynamic
+                        ? XrFoveationDynamicFB.FOVEATION_DYNAMIC_LEVEL_ENABLED_FB
+                        : XrFoveationDynamicFB.FOVEATION_DYNAMIC_DISABLED_FB);
         var info = XrFoveationProfileCreateInfoFB.calloc(stack).type$Default().next(settings.address());
         var profiles = XrFoveationProfileFB.create(1, stack);
         var result = XR10.xrCreateFoveationProfileFB(session, info, profiles);
@@ -108,7 +141,7 @@ public final class OpenXrProjection implements AutoCloseable {
                 check(XR10.xrDestroyFoveationProfileFB(profile), "destroy foveation profile");
             }
         }
-        if (result != XrResult.SUCCESS) Logger.getLogger(getClass().getName()).warning("Foveation unavailable: " + result);
+        return result;
     }
 
     public int imageCount() { return images.length; }
