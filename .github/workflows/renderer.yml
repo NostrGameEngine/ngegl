@@ -1,0 +1,83 @@
+name: NGEGL native bundles
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Bundle version (build only)
+        type: string
+        required: true
+        default: 0.0.0-SNAPSHOT
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 builder/test_build.py
+
+  desktop:
+    if: github.event_name == 'workflow_dispatch'
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, cpu: x64, classifier: natives-linux}
+          - {runner: ubuntu-24.04, cpu: arm64, classifier: natives-linux-arm64}
+          - {runner: macos-15, cpu: x64, classifier: natives-macos}
+          - {runner: macos-15, cpu: arm64, classifier: natives-macos-arm64}
+          - {runner: windows-2025, cpu: x64, classifier: natives-windows}
+          - {runner: windows-2025, cpu: arm64, classifier: natives-windows-arm64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev wayland-protocols libx11-dev libxext-dev libxkbcommon-dev
+      - name: Set up Chromium tools
+        shell: bash
+        run: |
+          git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
+          echo "$RUNNER_TEMP/depot_tools" >> "$GITHUB_PATH"
+      - run: python builder/build.py sync
+      - name: Install Windows SDK if needed
+        if: runner.os == 'Windows'
+        run: ./builder/setup-windows-sdk.ps1 -AngleDir "$env:GITHUB_WORKSPACE"
+      - run: python builder/build.py desktop --arch ${{ matrix.cpu }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.classifier }}
+          path: out/builder/artifacts/${{ matrix.classifier }}/
+          if-no-files-found: error
+
+  package:
+    needs: desktop
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: natives-*
+          path: out/builder/artifacts
+      - run: python3 builder/build.py package --require-all "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ngegl-natives
+          path: out/builder/dist/*/*.jar
+          if-no-files-found: error

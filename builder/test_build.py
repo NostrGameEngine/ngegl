@@ -1,0 +1,150 @@
+"""Contract checks for the build driver. No toolchains or network required."""
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import build
+
+
+class BuilderTests(unittest.TestCase):
+    def setUp(self):
+        tree = tempfile.TemporaryDirectory()
+        self.addCleanup(tree.cleanup)
+        self.output = Path(tree.name)
+        self.artifacts = self.output / 'artifacts'
+        self.engine = self.output / 'ngengine-pipe'
+        (self.engine / 'nge-xr-api').mkdir(parents=True)
+        for key, value in [('OUTPUT', self.output), ('HOST', 'linux'), ('CPU', 'x64'), ('ROOT', self.output / 'renderer')]:
+            override = patch.object(build, key, value)
+            override.start()
+            self.addCleanup(override.stop)
+
+    def invoke(self, *args):
+        with patch('sys.argv', ['build.py', *args]):
+            build.main()
+
+    def test_native_uses_current_source_and_isolates_pcvr(self):
+        with patch.object(build, 'run') as command, patch.object(Path, 'is_file', return_value=True):
+            for target in ('desktop', 'pcvr'):
+                self.invoke(target, '--generate-only')
+            self.assertEqual(len(command.call_args_list), 2)
+            for call in command.call_args_list:
+                self.assertEqual(call.args[0], build.ROOT / 'buildtools/linux64/gn')
+                self.assertEqual(call.args[1], 'gen')
+        desktop, pcvr = [(self.output / (name + '-linux-x64/args.gn')).read_text()
+                         for name in ('desktop', 'pcvr')]
+        self.assertNotIn('angle_enable_nge_openxr', desktop)
+        self.assertIn('angle_shared_libvulkan = false', desktop)
+        self.assertIn('angle_enable_nge_openxr = true', pcvr)
+        self.assertIn('angle_shared_libvulkan = true', pcvr)
+        self.assertNotIn('angle_shared_libvulkan = false', pcvr)
+        self.assertIn('angle_use_custom_libvulkan = false', pcvr)
+
+    def test_quest_uses_local_gles_bindings_only(self):
+        with patch.object(build, 'run') as run:
+            self.invoke('quest', '--offline')
+            run.assert_called_once_with('bash', build.XR / 'gradlew', '--offline',
+                                        ':openxr:jar', ':android-native:assembleDebug', cwd=build.XR)
+
+    def test_pcvr_builds_bindings_before_jni(self):
+        with patch.object(build, 'run') as command, patch.object(Path, 'is_file', return_value=True):
+            self.invoke('pcvr', '--engine', str(self.engine))
+        commands = [call.args for call in command.call_args_list]
+        self.assertIn(':pcvr:stageBindings', commands[2])
+        self.assertIn('-PngeEngineDir=' + str(self.engine.resolve()), commands[2])
+        self.assertIn('openxrjni', commands[-1])
+
+    def test_pcvr_rejects_stale_private_loader(self):
+        out = self.output / 'pcvr-linux-x64'
+        out.mkdir()
+        loader = out / 'libvulkan.so.1'
+        loader.touch()
+        with patch.object(build, 'run'), patch.object(Path, 'is_file', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'Private Vulkan loader'):
+                self.invoke('pcvr', '--engine', str(self.engine))
+        self.assertTrue(loader.exists())
+
+    def stage(self, system, cpu, revision='abc'):
+        name, folder = build.layout(system, cpu)
+        path = self.artifacts / name / folder
+        path.mkdir(parents=True)
+        (path / 'LICENSE.ANGLE').write_text('License')
+        (path / 'excluded.txt').write_text('private')
+        hashes = {}
+        for lib in ('libEGL', 'libGLESv2'):
+            file = path / (lib + '.' + build.EXTENSIONS[system])
+            file.write_bytes(lib.encode())
+            hashes[file.name] = hashlib.sha256(file.read_bytes()).hexdigest()
+        (path / 'ANGLE_BUILD_MANIFEST.json').write_text(json.dumps({
+            'sha256': hashes, 'classifier': name, 'revision': revision, 'metal': 'gles31'}))
+        return path
+
+    def test_existing_dependency_configuration_is_preserved(self):
+        build.ROOT.mkdir()
+        config = build.ROOT / '.gclient'
+        config.write_text('# local settings')
+        with patch.object(build, 'run') as command:
+            self.invoke('sync')
+            command.assert_called_once_with('gclient', 'sync', '--no-history')
+        self.assertEqual(config.read_text(), '# local settings')
+
+    def test_apple_profiles_cannot_be_mixed(self):
+        self.stage('osx', 'arm64')
+        path = self.stage('osx', 'x64') / 'ANGLE_BUILD_MANIFEST.json'
+        path.write_text(path.read_text().replace('gles31', 'gles30'))
+        with self.assertRaisesRegex(ValueError, 'Metal profile'):
+            self.invoke('package', '1.0')
+
+    def test_native_and_combined_jars_keep_runtime_paths(self):
+        for system in build.EXTENSIONS:
+            for cpu in ('arm64', 'x64'):
+                self.stage(system, cpu)
+        self.invoke('package', '1.0', '--require-all')
+        jars = self.output / 'dist/1.0'
+        self.assertEqual(len(list(jars.glob('*.jar'))), 7)
+        with zipfile.ZipFile(jars / 'ngegl-natives-1.0.jar') as jar:
+            self.assertEqual(len(jar.namelist()), 24)
+            self.assertIn('native/angle/osx/arm64/libEGL.dylib', jar.namelist())
+            self.assertIn('native/angle/linux/x86_64/libGLESv2.so', jar.namelist())
+        with zipfile.ZipFile(jars / 'ngegl-natives-1.0-natives-windows.jar') as jar:
+            self.assertEqual(len(jar.namelist()), 4)
+            self.assertIn('native/angle/windows/x86_64/libEGL.dll', jar.namelist())
+
+    def test_optional_libraries_are_platform_specific(self):
+        for system, valid, unexpected in [('linux', 'libEGL.so.1', 'dxcompiler.dll'),
+                                          ('windows', 'dxil.dll', 'libGLESv2.so.2')]:
+            stage = self.stage(system, 'x64')
+            manifest = stage / 'ANGLE_BUILD_MANIFEST.json'
+            data = json.loads(manifest.read_text())
+            for name in (valid, unexpected):
+                (stage / name).write_bytes(b'optional')
+                data['sha256'][name] = hashlib.sha256(b'optional').hexdigest()
+                manifest.write_text(json.dumps(data))
+                if name == valid:
+                    self.invoke('package', '1.0')
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Unexpected library'):
+                        self.invoke('package', '1.0')
+                    del data['sha256'][name]
+                    manifest.write_text(json.dumps(data))
+
+    def test_mixed_or_modified_artifacts_fail(self):
+        first = self.stage('linux', 'x64')
+        with self.assertRaises(FileNotFoundError):
+            self.invoke('package', '1.0', '--require-all')
+        self.stage('osx', 'arm64', revision='different')
+        with self.assertRaisesRegex(ValueError, 'one renderer revision'):
+            self.invoke('package', '1.0')
+        (first / 'libEGL.so').write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'changed since staging'):
+            self.invoke('package', '1.0')
+        self.assertFalse((self.output / 'dist').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

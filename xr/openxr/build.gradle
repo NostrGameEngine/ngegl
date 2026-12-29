@@ -58,6 +58,10 @@ tasks.register('compileTestMemoryJni', Exec) {
 
 test {
     useJUnitPlatform()
+    // Mockito's Byte Buddy cannot instrument JDK 25 classes. Use the PCVR toolchain.
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
     dependsOn 'compileTestMemoryJni'
     onlyIf { !hostIsWindows }
     systemProperty 'java.library.path', testNativeDir.get().asFile.absolutePath

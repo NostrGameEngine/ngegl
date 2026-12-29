@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+# Copyright 2026 Nostr Game Engine contributors. See ../LICENSE.
+"""Build NGEGL and its OpenXR targets. No upstream patch step."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+BUILDER = Path(__file__).resolve().parent
+ROOT = BUILDER.parent
+OUTPUT = ROOT / 'out' / 'builder'
+XR = ROOT / 'xr'
+HOST = {'Darwin': 'osx', 'Windows': 'windows', 'Linux': 'linux'}.get(platform.system())
+CPU = 'arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'x64'
+EXTENSIONS = {'osx': 'dylib', 'windows': 'dll', 'linux': 'so'}
+
+
+def run(*command, cwd=ROOT):
+    print('+', subprocess.list2cmdline([str(arg) for arg in command]), flush=True)
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def bindings(args):
+    command = [XR / 'gradlew.bat'] if HOST == 'windows' else ['bash', XR / 'gradlew']
+    if args.offline:
+        command.append('--offline')
+    if args.engine:
+        command.extend(['-PincludeXr=true', '-PngeEngineDir=' + str(args.engine)])
+    if args.target == 'quest':
+        variant = 'Release' if args.release else 'Debug'
+        run(*command, ':openxr:jar', ':android-native:assemble' + variant, cwd=XR)
+        print(XR / 'android-native/build/outputs/aar')
+        print(XR / 'openxr/build/libs')
+    elif args.target == 'xr-test':
+        if not args.engine:
+            command.append(':nge-xr-api:test')
+        run(*command, ':openxr:test', cwd=XR)
+    else:
+        run(*command, ':pcvr:stageBindings', cwd=XR)
+        print(XR / 'pcvr/build/bindings')
+
+
+def native_profile(args):
+    ios = args.target.startswith('ios-')
+    if ios and (HOST != 'osx' or args.arch != 'arm64'):
+        raise ValueError('iOS requires macOS and arm64')
+    if args.target == 'pcvr' and (HOST != 'linux' or args.arch != CPU):
+        raise ValueError('PCVR needs a native Linux build with OpenXR 1.1')
+    if args.fsr and (HOST != 'linux' or args.arch != 'x64'):
+        raise ValueError('The bundled FSR build script targets Linux x64')
+    name = args.target if ios else HOST
+    profile = BUILDER / 'profiles' / f'release-{name}-{args.arch}.gn'
+    flags = profile.read_text().rstrip() + '\n'
+    if args.target == 'pcvr':
+        if flags.count('angle_shared_libvulkan = false') != 1:
+            raise ValueError(f'Check the Vulkan loader policy in {profile.name}')
+        flags = flags.replace('angle_shared_libvulkan = false', 'angle_shared_libvulkan = true')
+        flags += 'angle_enable_nge_openxr = true\nangle_use_custom_libvulkan = false\n'
+    if HOST == 'osx' and args.metal == 'gles31':
+        flags += 'angle_metal_enable_gles31 = true\n'
+    if args.fsr:
+        include = args.fsr.resolve() / 'sdk/include'
+        if not include.is_dir():
+            raise ValueError(f'No FidelityFX headers in {include}')
+        flags += 'angle_nge_fsr31_include_dir = ' + json.dumps(str(include)) + '\n'
+    if ios:
+        metal = subprocess.check_output(['xcrun', '--find', 'metal'], text=True).strip()
+        flags += 'angle_metal_toolchain_dir = ' + json.dumps(str(Path(metal).parent)) + '\n'
+    return flags
+
+
+def native(args):
+    flags = native_profile(args)
+    ios = args.target.startswith('ios-')
+    name = f'{args.target}-{HOST}-{args.arch}'
+    if HOST == 'osx':
+        name += '-' + args.metal
+    if args.fsr:
+        name += '-fsr'
+    out = OUTPUT / name
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'args.gn').write_text(flags)
+    if HOST == 'windows':
+        os.environ.setdefault('DEPOT_TOOLS_WIN_TOOLCHAIN', '0')
+    if HOST == 'linux' and args.arch != CPU:
+        run(sys.executable, 'build/linux/sysroot_scripts/install-sysroot.py', '--arch=' + args.arch)
+    tools = {'linux': 'linux64/gn', 'windows': 'win/gn.exe', 'osx': 'mac/gn'}
+    gn = ROOT / 'buildtools' / tools[HOST]
+    if not gn.is_file():
+        raise ValueError('Missing GN. Run the sync command with depot_tools on PATH first.')
+    run(gn, 'gen', out, '--fail-on-unused-args')
+    if args.generate_only:
+        return
+    if HOST == 'osx':
+        check_metal_profile(gn, out, args.metal)
+    ninja = ROOT / 'third_party/ninja' / ('ninja.exe' if HOST == 'windows' else 'ninja')
+    run(ninja, '-C', out, '-j', str(args.jobs), 'libEGL', 'libGLESv2')
+    if ios:
+        for lib in ('libEGL', 'libGLESv2'):
+            binary = out / (lib + '.framework') / lib
+            run('lipo', binary, '-verify_arch', 'arm64')
+            info = subprocess.check_output(['xcrun', 'vtool', '-show-build', binary], text=True)
+            expected = 'IOS' if args.target == 'ios-device' else 'IOSSIMULATOR'
+            if not re.search(r'platform\s+' + expected + r'\s*$', info, re.MULTILINE):
+                raise ValueError(f'Expected {expected} for {binary}')
+        print(out)
+        return
+    if args.target == 'pcvr':
+        # Older build directories may still shadow the runtime's Vulkan loader.
+        if any(out.glob('libvulkan.so*')):
+            raise ValueError(f'Private Vulkan loader in {out}. Use a clean PCVR output directory.')
+        bindings(args)
+        run('cmake', '-S', XR / 'android-native/src/native', '-B', out / 'jni',
+            '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=' + str(out))
+        run('cmake', '--build', out / 'jni', '--parallel', str(args.jobs), '--target', 'openxrjni')
+        if not (out / 'libopenxrjni.so').is_file():
+            raise ValueError('Missing native OpenXR bindings')
+    if args.fsr:
+        shutil.copy2(args.fsr_library, out / 'libffx_backend_vk_x64.so')
+    if args.target == 'desktop' and not args.fsr:
+        stage_desktop(out, args.arch, args.metal)
+    print(f'NGEGL_PATH={out}')
+
+
+def check_metal_profile(gn, out, profile):
+    # Check resolved GN arguments, including any settings inherited through imports.
+    for flag, required in [('angle_metal_enable_compute_tests', 'false'),
+                           ('angle_metal_enable_gles31', 'true' if profile == 'gles31' else 'false')]:
+        value = subprocess.check_output([gn, 'args', out, '--list=' + flag, '--short'],
+                                        cwd=ROOT, text=True).strip()
+        if value != f'{flag} = {required}':
+            raise ValueError('Unexpected Metal profile: ' + value)
+
+
+def layout(os_name, arch):
+    classifier = 'natives-' + ('macos' if os_name == 'osx' else os_name)
+    if arch == 'arm64':
+        classifier += '-arm64'
+    return classifier, Path('native/angle') / os_name / ('x86_64' if arch == 'x64' else arch)
+
+
+def library_digest(file):
+    digest = hashlib.sha256()
+    with file.open('rb') as binary:
+        for chunk in iter(lambda: binary.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def stage_desktop(out, arch, profile):
+    classifier, folder = layout(HOST, arch)
+    stage = OUTPUT / 'artifacts' / classifier / folder
+    files = [out / (base + '.' + EXTENSIONS[HOST]) for base in ('libEGL', 'libGLESv2')]
+    if HOST == 'windows':
+        for pattern in ('d3dcompiler*.dll', 'dxcompiler*.dll', 'dxil*.dll'):
+            files.extend(out.glob(pattern))
+    if HOST == 'linux':
+        for pattern in ('libEGL.so.*', 'libGLESv2.so.*'):
+            files.extend(out.glob(pattern))
+    for file in files:
+        if not file.is_file() or file.stat().st_size == 0:
+            raise ValueError(f'Missing runtime library {file}')
+        if HOST == 'osx':
+            run('lipo', file, '-verify_arch', folder.name)
+    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    manifest = {'revision': source, 'classifier': classifier, 'gn_args': (out / 'args.gn').read_text(),
+                'sha256': {f.name: library_digest(f) for f in files}}
+    if HOST == 'osx':
+        manifest['metal'] = profile
+    stage.mkdir(exist_ok=True, parents=True)
+    for file in files:
+        shutil.copy2(file, stage)
+    shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE.ANGLE')
+    (stage / 'ANGLE_BUILD_MANIFEST.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    print(stage)
+
+
+def package(args):
+    # Read only approved native libraries. Never package out/ or SDK files wholesale.
+    entries = {}
+    revisions = set()
+    profiles = set()
+    for system, extension in EXTENSIONS.items():
+        for arch in ('x64', 'arm64'):
+            classifier, folder = layout(system, arch)
+            stage = args.input / classifier / folder
+            if not stage.is_dir() and not args.require_all:
+                continue
+            manifest = stage / 'ANGLE_BUILD_MANIFEST.json'
+            data = json.loads(manifest.read_text())
+            if data['classifier'] != classifier:
+                raise ValueError(f'Wrong classifier for {manifest}')
+            revisions.add(data['revision'])
+            if system == 'osx':
+                profiles.add(data['metal'])
+            required = {'libEGL.' + extension, 'libGLESv2.' + extension}
+            if not required.issubset(data['sha256']):
+                raise ValueError(f'Missing EGL or GLES library in {manifest}')
+            files = [manifest, stage / 'LICENSE.ANGLE']
+            for name, digest in data['sha256'].items():
+                file = stage / name
+                linux_alias = system == 'linux' and re.fullmatch(r'lib(?:EGL|GLESv2)\.so(?:\.\d+)+', name)
+                compiler = system == 'windows' and re.fullmatch(r'(?:d3dcompiler|dxcompiler|dxil)[\w.-]*\.dll', name)
+                if name not in required and not linux_alias and not compiler:
+                    raise ValueError(f'Unexpected library {name}')
+                if library_digest(file) != digest:
+                    raise ValueError(f'Native library changed since staging: {file}')
+                files.append(file)
+            entries[classifier] = [(file, folder / file.name) for file in files]
+    if len(profiles) > 1:
+        raise ValueError('Both macOS classifiers must use the same Metal profile')
+    if not entries or len(revisions) != 1:
+        raise ValueError('Expected native artifacts from exactly one renderer revision')
+    if not all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', val) for val in (args.artifact, args.version)):
+        raise ValueError('Invalid Maven artifact or version')
+    dest = OUTPUT / 'dist' / args.version
+    dest.mkdir(parents=True, exist_ok=True)
+    prefix = f'{args.artifact}-{args.version}'
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        entries[''] = [file for files in entries.values() for file in files]
+        for classifier, files in entries.items():
+            suffix = '-' + classifier if classifier else ''
+            with zipfile.ZipFile(Path(tmp) / (prefix + suffix + '.jar'), 'w', zipfile.ZIP_DEFLATED) as jar:
+                for file, location in files:
+                    jar.write(file, location)
+        for old in dest.glob(prefix + '-natives-*.jar'):
+            old.unlink()
+        for jar in Path(tmp).iterdir():
+            jar.replace(dest / jar.name)
+    print(dest)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    targets = parser.add_subparsers(dest='target', required=True)
+    for name, description in (
+            ('bindings', 'Generate PCVR binding JARs without a native build'),
+            ('quest', 'Build the standalone Android GLES AAR and the OpenXR API JAR'),
+            ('xr-test', 'Run host-side OpenXR binding tests'),
+            ('pcvr', 'Build Linux Vulkan, OpenXR JNI and PCVR bindings')):
+        target = targets.add_parser(name, help=description)
+        target.add_argument('--engine', type=Path, help='Engine checkout, defaults to ../ngengine-pipe')
+        target.add_argument('--offline', action='store_true', help='Use the Gradle cache only')
+        if name == 'quest':
+            target.add_argument('--release', action='store_true')
+        if name == 'pcvr':
+            pcvr = target
+    desktop = targets.add_parser('desktop', help='Build and stage the native desktop renderer')
+    device = targets.add_parser('ios-device', help='Build iOS frameworks')
+    simulator = targets.add_parser('ios-simulator', help='Build arm64 simulator frameworks')
+    for target in (desktop, pcvr, device, simulator):
+        target.add_argument('--arch', choices=('arm64', 'x64'), default=CPU)
+        target.add_argument('-j', '--jobs', type=int, default=4)
+        target.add_argument('--generate-only', action='store_true', help='Validate GN and stop before compilation')
+        target.set_defaults(fsr=None, metal='gles31')
+        if target != pcvr:
+            target.add_argument('--metal', choices=('gles30', 'gles31'), default='gles31')
+        if target in (desktop, pcvr):
+            target.add_argument('--fsr', type=Path, help='FidelityFX checkout containing sdk/include')
+            target.add_argument('--fsr-library', type=Path, help='Matching libffx_backend_vk_x64.so')
+    targets.add_parser('sync', help='Use depot_tools to fetch the dependencies of this checkout')
+    bundle = targets.add_parser('package', help='Package staged native libraries for Maven')
+    bundle.add_argument('version')
+    bundle.add_argument('--artifact', default='ngegl-natives')
+    bundle.add_argument('--input', type=Path, default=OUTPUT / 'artifacts')
+    bundle.add_argument('--require-all', action='store_true', help='Require all six desktop classifiers')
+    args = parser.parse_args()
+    if hasattr(args, 'engine') and not getattr(args, 'generate_only', False):
+        engine = (args.engine or ROOT.parent / 'ngengine-pipe').resolve()
+        if not (engine / 'nge-xr-api').is_dir():
+            parser.error('Specify --engine pointing at the engine with nge-xr-api')
+        if args.engine or args.target in ('bindings', 'pcvr'):
+            args.engine = engine
+    if args.target == 'package':
+        package(args)
+    elif args.target == 'sync':
+        if not (ROOT / '.gclient').is_file():
+            # The root is our fork. Only its DEPS are managed by gclient.
+            remote = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=ROOT,
+                                    capture_output=True, text=True).stdout.strip() or str(ROOT)
+            (ROOT / '.gclient').write_text('solutions = ' + repr([{
+                'name': '.', 'url': remote, 'deps_file': 'DEPS', 'managed': False,
+                'custom_vars': {'checkout_angle_cl_deps': False, 'checkout_angle_dawn_deps': False}
+            }]) + '\n')
+        run('gclient.bat' if HOST == 'windows' else 'gclient', 'sync', '--no-history')
+    elif args.target in ('bindings', 'quest', 'xr-test'):
+        bindings(args)
+    else:
+        if HOST != 'osx' and args.metal != 'gles31':
+            parser.error('--metal is specific to Apple targets')
+        if not HOST or args.jobs < 1:
+            parser.error('Choose a supported build host and a positive job count')
+        if bool(args.fsr) != bool(getattr(args, 'fsr_library', None)):
+            parser.error('Pass --fsr and --fsr-library together')
+        if args.fsr and not args.fsr_library.is_file():
+            parser.error('Missing FSR backend library')
+        native(args)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

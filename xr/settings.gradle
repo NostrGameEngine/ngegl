@@ -24,7 +24,7 @@ plugins {
     id 'org.gradle.toolchains.foojay-resolver-convention' version '0.7.0'
 }
 
-rootProject.name = 'NgeRendererXR'
+rootProject.name = 'NGEGL-XR'
 
 if (providers.gradleProperty('teavmDir').isPresent()) {
     includeBuild(providers.gradleProperty('teavmDir').get()) {

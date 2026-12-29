@@ -1,0 +1,24 @@
+is_component_build = false
+target_cpu = "x64"
+is_debug = false
+angle_assert_always_on = false
+clang_use_chrome_plugins = false
+angle_use_x11 = true
+angle_use_wayland = true
+ozone_platform_x11 = true
+ozone_platform_wayland = true
+angle_use_vulkan_display = false
+angle_enable_vulkan = true
+angle_enable_gl = false
+angle_enable_null = false
+angle_shared_libvulkan = false
+
+# Share the caller/toolkit Wayland ABI; do not bundle a private client copy.
+angle_use_system_wayland = true
+
+# Runtime bundles only need EGL, GLES and the Vulkan backend.
+symbol_level = 0
+angle_build_all = false
+angle_enable_wgpu = false
+angle_enable_swiftshader = false
+angle_enable_vulkan_validation_layers = false
