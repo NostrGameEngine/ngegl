@@ -115,6 +115,21 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(len(jar.namelist()), 4)
             self.assertIn('native/angle/windows/x86_64/libEGL.dll', jar.namelist())
 
+    def test_linux_staging_skips_linker_files_and_private_loader(self):
+        out = self.output / 'renderer'
+        out.mkdir()
+        (out / 'LICENSE').write_text('License')
+        (out / 'args.gn').write_text('target_cpu = "x64"')
+        libraries = {'libEGL.so', 'libGLESv2.so', 'libEGL.so.1', 'libGLESv2.so.2.0'}
+        for name in libraries | {'libEGL.so.TOC', 'libGLESv2.so.2.TOC', 'libvulkan.so.1'}:
+            (out / name).write_bytes(b'runtime')
+        with patch.object(build.subprocess, 'check_output', return_value='abc'):
+            build.stage_desktop(out, 'x64', 'gles31')
+        self.invoke('package', '1.0')
+        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-natives-1.0.jar') as jar:
+            names = {Path(path).name for path in jar.namelist()}
+            self.assertEqual(names, libraries | {'LICENSE.ANGLE', 'ANGLE_BUILD_MANIFEST.json'})
+
     def test_optional_libraries_are_platform_specific(self):
         for system, valid, unexpected in [('linux', 'libEGL.so.1', 'dxcompiler.dll'),
                                           ('windows', 'dxil.dll', 'libGLESv2.so.2')]:

@@ -22,6 +22,7 @@ XR = ROOT / 'xr'
 HOST = {'Darwin': 'osx', 'Windows': 'windows', 'Linux': 'linux'}.get(platform.system())
 CPU = 'arm64' if platform.machine().lower() in ('aarch64', 'arm64') else 'x64'
 EXTENSIONS = {'osx': 'dylib', 'windows': 'dll', 'linux': 'so'}
+LINUX_SONAME = re.compile(r'lib(?:EGL|GLESv2)\.so(?:\.\d+)+')
 
 
 def run(*command, cwd=ROOT):
@@ -164,8 +165,8 @@ def stage_desktop(out, arch, profile):
         for pattern in ('d3dcompiler*.dll', 'dxcompiler*.dll', 'dxil*.dll'):
             files.extend(out.glob(pattern))
     if HOST == 'linux':
-        for pattern in ('libEGL.so.*', 'libGLESv2.so.*'):
-            files.extend(out.glob(pattern))
+        # GN also emits .so.TOC files for incremental linking.
+        files.extend(sorted(f for f in out.glob('lib*.so.*') if LINUX_SONAME.fullmatch(f.name)))
     for file in files:
         if not file.is_file() or file.stat().st_size == 0:
             raise ValueError(f'Missing runtime library {file}')
@@ -208,7 +209,7 @@ def package(args):
             files = [manifest, stage / 'LICENSE.ANGLE']
             for name, digest in data['sha256'].items():
                 file = stage / name
-                linux_alias = system == 'linux' and re.fullmatch(r'lib(?:EGL|GLESv2)\.so(?:\.\d+)+', name)
+                linux_alias = system == 'linux' and LINUX_SONAME.fullmatch(name)
                 compiler = system == 'windows' and re.fullmatch(r'(?:d3dcompiler|dxcompiler|dxil)[\w.-]*\.dll', name)
                 if name not in required and not linux_alias and not compiler:
                     raise ValueError(f'Unexpected library {name}')
