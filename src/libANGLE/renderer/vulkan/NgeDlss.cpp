@@ -101,7 +101,7 @@ void *Create(const Device &d) try
         return nullptr;
     namespace fs = std::filesystem;
     auto cache = (base && *base == '/' ? fs::path(base) : fs::path(home ? home : "") / ".cache") /
-                 "nge-renderer" / "ngx";
+                 "ngegl" / "ngx";
     if (!cache.is_absolute())
         return nullptr;
     fs::create_directories(cache);

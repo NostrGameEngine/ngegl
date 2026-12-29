@@ -59,8 +59,8 @@ public final class OpenXrDisplay extends LwjglDisplay {
             extensions.set(0, stack.utf8(VULKAN, true).address());
             var info = XrInstanceCreateInfo.calloc(stack).type$Default()
                     .enabledExtensionCount(1).enabledExtensionNames(extensions.address());
-            info.applicationInfo().applicationName(stack.utf8("NGE PCVR", true))
-                    .engineName(stack.utf8("NGE Renderer", true)).apiVersion(1L << 48);
+            info.applicationInfo().applicationName(stack.utf8("NGEGL PCVR", true))
+                    .engineName(stack.utf8("NGEGL", true)).apiVersion(1L << 48);
             var instances = XrInstance.create(1, stack);
             check(XR10.xrCreateInstance(info, instances), "create Vulkan OpenXR instance");
             instance = instances.getByIndex(0);
