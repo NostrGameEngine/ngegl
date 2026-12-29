@@ -130,7 +130,9 @@ if (angle_enable_vulkan) {
       if (!angle_use_vulkan_null_display) {
         public_deps += [ "//third_party/fuchsia-sdk/sdk/pkg/vulkan_layers:VkLayer_image_pipe_swapchain" ]
       }
-    } else if (!is_android) {
+    } else if (!is_android && !angle_enable_nge_openxr) {
+      # OpenXR and ANGLE must resolve the same system loader. Even a data
+      # dependency puts a private libvulkan next to the PCVR runtime.
       if (angle_shared_libvulkan) {
         data_deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
       } else {
