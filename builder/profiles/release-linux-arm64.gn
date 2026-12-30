@@ -23,3 +23,4 @@ angle_build_all = false
 angle_enable_wgpu = false
 angle_enable_swiftshader = false
 angle_enable_vulkan_validation_layers = false
+angle_enable_gl_desktop_backend = false

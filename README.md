@@ -21,6 +21,10 @@ or [use the Maven bundles](builder/README.md#maven-bundles).
 | Linux x64 and ARM64 | Vulkan | X11 and Wayland |
 | macOS Intel and Apple silicon | Metal | GLES 3.1 by default, MetalFX on supported systems |
 | iOS ARM64 | Metal | Device and simulator builds |
+| Android ARM64 | Vulkan | App-local EGL and GLES libraries in `ngegl-android` |
+| Meta Quest | Native OpenGL ES | OpenXR and JNI in `xr-android` |
+
+OpenGL ES is the application API. The release profiles exclude the desktop OpenGL and WebGPU backends. D3D11 is an explicit Windows compatibility option.
 
 ## What NGEGL adds
 

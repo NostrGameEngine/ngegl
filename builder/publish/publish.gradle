@@ -25,9 +25,10 @@ def sonatypeSnapshotsUrl = System.getenv('SONATYPE_SNAPSHOTS_URL') ?: 'https://c
 if (!(versionValue ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/) || !(artifactValue ==~ /[A-Za-z0-9][A-Za-z0-9._-]*/)) {
     throw new GradleException('Invalid native artifact or version')
 }
-def mainJar = file("${distDir}/${artifactValue}-${versionValue}.jar")
-if (!mainJar.exists()) {
-    throw new GradleException("Missing main jar: ${mainJar}")
+def extension = artifactValue == 'ngegl-android' ? 'aar' : 'jar'
+def mainArtifact = file("${distDir}/${artifactValue}-${versionValue}.${extension}")
+if (!mainArtifact.exists()) {
+    throw new GradleException("Missing main artifact: ${mainArtifact}")
 }
 
 def metaDir = file("${buildDir}/central-meta")
@@ -58,6 +59,7 @@ def emptyJavadocJar = tasks.register('emptyJavadocJar', Jar) {
 Map<String, String> descriptions = [
     'ngegl-natives': 'NGEGL desktop runtime bundles',
     'ngegl-pcvr-natives': 'NGEGL Vulkan and OpenXR JNI runtime bundles',
+    'ngegl-android': 'NGEGL Vulkan runtime for Android ARM64',
     'ngegl-ios': 'NGEGL Metal XCFrameworks for iOS and the simulator'
 ]
 
@@ -73,7 +75,7 @@ publishing {
             artifactId = artifactValue
             version = versionValue
 
-            artifact(mainJar)
+            artifact(mainArtifact)
             artifact(emptySourcesJar)
             artifact(emptyJavadocJar)
             extraJars.each { jarFile ->

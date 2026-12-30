@@ -32,6 +32,25 @@ See [FSR builds](../doc/EGL_NGE_compositor.md#building-the-vulkan-effects) and
 [optional NVIDIA reconstruction](../doc/EGL_NGE_compositor.md#optional-nvidia-reconstruction).
 Local SDK builds only enter the Maven bundle when you add `--bundle-fsr`.
 
+## Android Vulkan
+
+On a Linux x64 build host with depot_tools, use a dedicated checkout. For an
+existing `.gclient`, include `android` in `target_os` before syncing.
+
+```sh
+python3 builder/build.py sync --android
+python3 builder/build.py android --version 0.0.0-SNAPSHOT
+```
+
+Add `implementation 'org.ngengine:ngegl-android:0.0.0-SNAPSHOT'` to an Android
+application targeting ARM64 and API 29 or later. This AAR supplies
+`libGLESv2_angle.so` and `libEGL_angle.so`. Load the bundled libraries from
+native code and resolve EGL and GLES entry points from them. Adding the AAR
+alone leaves system EGL calls unchanged. Vulkan uses the Android system loader.
+
+For Meta Quest use `xr-android` instead. It uses the device GLES driver and
+the OpenXR runtime without the Vulkan AAR.
+
 ## OpenXR
 
 The [OpenXR module](../xr/README.md) contains the Java bindings, JNI sources,
@@ -72,6 +91,7 @@ to use an extracted repository.
 | --- | --- |
 | `org.ngengine:ngegl-natives` | EGL and GLES for Windows, Linux and macOS, each x64 and arm64 |
 | `org.ngengine:ngegl-pcvr-natives` | OpenXR-enabled EGL, GLES and JNI for Windows and Linux x64 |
+| `org.ngengine:ngegl-android` | Vulkan EGL and GLES AAR for Android ARM64 |
 | `org.ngengine:ngegl-ios` | iOS 18 Metal GLES 3.1 XCFrameworks for arm64 devices and simulators |
 | `org.ngengine:nge-xr-api` | Portable Java 11 contracts |
 | `org.ngengine.xr:xr-openxr` | Java bindings and session management, depends on `nge-xr-api` |
@@ -137,7 +157,7 @@ ARTIFACT_ID=ngegl-natives bash xr/gradlew -p builder/publish publishAllPublicati
 bash xr/gradlew -p xr -Pversion="$VERSION" publishAllPublicationsToBundleRepository
 ```
 
-Repeat the first command with `ngegl-pcvr-natives` or `ngegl-ios` for those modules.
+Repeat the first command with `ngegl-pcvr-natives`, `ngegl-android` or `ngegl-ios` for those modules.
 Native artifacts go to `out/builder/maven` and XR artifacts to `xr/build/maven`.
 CI merges these repositories and checks the contents with `builder/verify_maven.py`.
 Remote publication is a separate, explicit operation. A CI build never deploys

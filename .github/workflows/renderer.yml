@@ -97,6 +97,7 @@ jobs:
           - {runner: ubuntu-24.04, cpu: x64, target: pcvr, classifier: natives-linux}
           - {runner: windows-2025, cpu: x64, target: pcvr, classifier: natives-windows}
           - {runner: macos-15, cpu: arm64, target: ios, classifier: xcframeworks}
+          - {runner: ubuntu-24.04, cpu: arm64, target: android, classifier: arm64-v8a}
     runs-on: ${{ matrix.runner }}
     env:
       DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
@@ -119,7 +120,8 @@ jobs:
       - name: Install Metal compiler if needed
         if: runner.os == 'macOS'
         run: xcrun --find metal || xcodebuild -downloadComponent MetalToolchain
-      - run: python builder/build.py sync
+      - name: Sync native dependencies
+        run: python builder/build.py sync ${{ matrix.target == 'android' && '--android' || '' }}
       - name: Install Windows SDK if needed
         if: runner.os == 'Windows'
         run: ./builder/setup-windows-sdk.ps1 -AngleDir "$env:GITHUB_WORKSPACE"
@@ -170,7 +172,7 @@ jobs:
           lfs: true
           path: out/dlss
       - name: Build renderer and selected Vulkan effects
-        if: matrix.target != 'ios'
+        if: matrix.target == 'desktop' || matrix.target == 'pcvr'
         shell: bash
         env:
           CMAKE_PREFIX_PATH: ${{ github.workspace }}/out/openxr
@@ -193,6 +195,19 @@ jobs:
         run: |
           cat xr/LICENSE out/openxr-sdk/LICENSE out/openxr-sdk/COPYING.adoc out/openxr-sdk/LICENSES/*.txt \
             > out/builder/pcvr/${{ matrix.classifier }}/native/angle/${{ runner.os == 'Windows' && 'windows' || 'linux' }}/x86_64/LICENSE.OpenXR
+      - name: Build Android Vulkan libraries
+        if: matrix.target == 'android'
+        run: |
+          python builder/build.py android --version "$VERSION"
+          for name in libEGL_angle.so libGLESv2_angle.so; do
+            readelf -d "out/builder/android-linux-arm64/$name" | grep NEEDED
+          done
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'android'
+        with:
+          name: android-vulkan
+          path: out/builder/dist/${{ env.VERSION }}/ngegl-android-*.aar
+          if-no-files-found: error
       - name: Build iOS XCFrameworks
         if: matrix.target == 'ios'
         run: |
@@ -200,7 +215,7 @@ jobs:
           python builder/build.py ios-simulator --arch arm64
           python builder/ios.py "$VERSION"
       - uses: actions/upload-artifact@v4
-        if: matrix.target != 'ios'
+        if: matrix.target == 'desktop' || matrix.target == 'pcvr'
         with:
           name: ${{ matrix.target }}-bundle-${{ matrix.classifier }}
           path: out/builder/${{ matrix.target == 'pcvr' && 'pcvr' || 'artifacts' }}/
@@ -234,6 +249,10 @@ jobs:
           path: out/builder/pcvr/
       - uses: actions/download-artifact@v4
         with:
+          name: android-vulkan
+          path: out/builder/dist/${{ env.VERSION }}/
+      - uses: actions/download-artifact@v4
+        with:
           name: ios-xcframeworks
           path: out/builder/dist/${{ env.VERSION }}/
       - uses: actions/download-artifact@v4
@@ -244,7 +263,7 @@ jobs:
         run: |
           python3 builder/build.py package --require-all "$VERSION"
           python3 builder/build.py package --pcvr --require-all "$VERSION"
-          for id in ngegl-natives ngegl-pcvr-natives ngegl-ios; do
+          for id in ngegl-natives ngegl-pcvr-natives ngegl-ios ngegl-android; do
             ARTIFACT_ID="$id" bash xr/gradlew -p builder/publish publishAllPublicationsToBundleRepository
           done
           python3 builder/verify_maven.py "$VERSION"

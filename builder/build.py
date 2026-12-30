@@ -4,6 +4,7 @@
 
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,8 @@ def bindings(args):
 
 def native_profile(args):
     ios = args.target.startswith('ios-')
+    if args.target == 'android' and (HOST != 'linux' or CPU != 'x64' or args.arch != 'arm64'):
+        raise ValueError('Android ARM64 builds require a Linux x64 host')
     if ios and (HOST != 'osx' or args.arch != 'arm64'):
         raise ValueError('iOS requires macOS and arm64')
     if args.target == 'pcvr' and (args.arch != CPU or
@@ -59,7 +62,7 @@ def native_profile(args):
         raise ValueError('PCVR requires native Linux or Windows x64 with OpenXR 1.1')
     if args.fsr and (HOST not in ('linux', 'windows') or args.arch != 'x64'):
         raise ValueError('The FidelityFX Vulkan backend requires Linux or Windows x64')
-    name = args.target if ios else HOST
+    name = args.target if ios or args.target == 'android' else HOST
     profile = BUILDER / 'profiles' / f'release-{name}-{args.arch}.gn'
     flags = profile.read_text().rstrip() + '\n'
     if args.target == 'pcvr':
@@ -115,7 +118,7 @@ def native(args):
     (out / 'args.gn').write_text(flags)
     if HOST == 'windows':
         os.environ.setdefault('DEPOT_TOOLS_WIN_TOOLCHAIN', '0')
-    if HOST == 'linux' and args.arch != CPU:
+    if HOST == 'linux' and args.arch != CPU and args.target != 'android':
         run(sys.executable, 'build/linux/sysroot_scripts/install-sysroot.py', '--arch=' + args.arch)
     tools = {'linux': 'linux64/gn', 'windows': 'win/gn.exe', 'osx': 'mac/gn'}
     gn = ROOT / 'buildtools' / tools[HOST]
@@ -131,6 +134,9 @@ def native(args):
     if ios:
         libraries.append('libfeature_support')
     run(ninja, '-C', out, '-j', str(args.jobs), *libraries)
+    if args.target == 'android':
+        package_android(out, args.version)
+        return
     if ios:
         for lib in libraries:
             binary = out / (lib + '.framework') / lib
@@ -239,6 +245,39 @@ def stage_desktop(out, arch, profile, pcvr=False, effects='base'):
     print(stage)
 
 
+def package_android(out, version):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', version):
+        raise ValueError('Invalid Android bundle version')
+    # Retain ANGLE's suffix. System EGL and the headset compositor must remain independent.
+    files = [out / 'libEGL_angle.so', out / 'libGLESv2_angle.so']
+    for path in files:
+        with path.open('rb') as binary:
+            header = binary.read(20)
+        if header[:6] != b'\x7fELF\x02\x01' or header[16:20] != b'\x03\x00\xb7\x00':
+            raise ValueError(f'Expected an AArch64 shared library: {path}')
+    manifest = {'revision': revision(), 'backend': 'vulkan', 'abi': 'arm64-v8a',
+                'sha256': {path.name: library_digest(path) for path in files}}
+    destination = OUTPUT / 'dist' / version
+    destination.mkdir(parents=True, exist_ok=True)
+    artifact = destination / f'ngegl-android-{version}.aar'
+    classes = io.BytesIO()
+    with zipfile.ZipFile(classes, 'w') as jar:
+        jar.writestr('META-INF/MANIFEST.MF', 'Manifest-Version: 1.0\r\n\r\n')
+    with tempfile.TemporaryDirectory(dir=destination) as tmp:
+        temp = Path(tmp) / artifact.name
+        with zipfile.ZipFile(temp, 'w', zipfile.ZIP_DEFLATED) as aar:
+            aar.writestr('AndroidManifest.xml',
+                         '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
+                         'package="org.ngengine.ngegl"><uses-sdk android:minSdkVersion="29"/></manifest>')
+            aar.writestr('classes.jar', classes.getvalue())
+            aar.write(ROOT / 'LICENSE', 'META-INF/LICENSE.ANGLE')
+            aar.writestr('META-INF/ngegl.json', json.dumps(manifest, indent=2) + '\n')
+            for path in files:
+                aar.write(path, 'jni/arm64-v8a/' + path.name)
+        temp.replace(artifact)
+    print(artifact)
+
+
 def package(args):
     # Read only approved native libraries. Never package out/ or SDK files wholesale.
     if args.artifact is None:
@@ -330,19 +369,24 @@ def main():
     desktop = targets.add_parser('desktop', help='Build and stage the native desktop renderer')
     device = targets.add_parser('ios-device', help='Build iOS frameworks')
     simulator = targets.add_parser('ios-simulator', help='Build arm64 simulator frameworks')
-    for target in (desktop, pcvr, device, simulator):
-        target.add_argument('--arch', choices=('arm64', 'x64'), default=CPU)
+    android = targets.add_parser('android', help='Build the Android ARM64 Vulkan AAR on Linux')
+    android.add_argument('--version', default='0.0.0-SNAPSHOT')
+    android.set_defaults(arch='arm64')
+    for target in (desktop, pcvr, device, simulator, android):
+        if target != android:
+            target.add_argument('--arch', choices=('arm64', 'x64'), default=CPU)
         target.add_argument('-j', '--jobs', type=int, default=4)
         target.add_argument('--generate-only', action='store_true', help='Validate GN and stop before compilation')
         target.set_defaults(fsr=None, metal='gles31')
-        if target != pcvr:
+        if target not in (pcvr, android):
             target.add_argument('--metal', choices=('gles30', 'gles31'), default='gles31')
         if target in (desktop, pcvr):
             target.add_argument('--bundle-fsr', action='store_true', help='Stage the FSR backend and license')
             target.add_argument('--dlss-sdk', type=Path, help='Build and stage the optional DLSS SDK plugin')
             target.add_argument('--fsr', type=Path, help='FidelityFX checkout containing sdk/include')
             target.add_argument('--fsr-library', type=Path, help='Matching Vulkan backend .so or .dll')
-    targets.add_parser('sync', help='Use depot_tools to fetch the dependencies of this checkout')
+    sync = targets.add_parser('sync', help='Use depot_tools to fetch the dependencies of this checkout')
+    sync.add_argument('--android', action='store_true', help='Include Android toolchains on Linux x64')
     bundle = targets.add_parser('package', help='Package staged native libraries for Maven')
     bundle.add_argument('version')
     bundle.add_argument('--artifact')
@@ -359,14 +403,20 @@ def main():
     if args.target == 'package':
         package(args)
     elif args.target == 'sync':
-        if not (ROOT / '.gclient').is_file():
+        config = ROOT / '.gclient'
+        if args.android and (HOST, CPU) != ('linux', 'x64'):
+            parser.error('Sync Android dependencies on Linux x64')
+        if not config.is_file():
             # The root is our fork. Only its DEPS are managed by gclient.
             remote = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=ROOT,
                                     capture_output=True, text=True).stdout.strip() or str(ROOT)
-            (ROOT / '.gclient').write_text('solutions = ' + repr([{
+            platforms = "target_os = ['android']\n" if args.android else ''
+            config.write_text(platforms + 'solutions = ' + repr([{
                 'name': '.', 'url': remote, 'deps_file': 'DEPS', 'managed': False,
                 'custom_vars': {'checkout_angle_cl_deps': False, 'checkout_angle_dawn_deps': False}
             }]) + '\n')
+        elif args.android and not re.search(r'''(?m)^\s*target_os\s*=\s*\[[^\]]*['"]android['"]''', config.read_text()):
+            parser.error("Add 'android' to target_os in your existing .gclient before syncing")
         run('gclient.bat' if HOST == 'windows' else 'gclient', 'sync', '--no-history')
     elif args.target in ('bindings', 'quest', 'xr-test'):
         bindings(args)

@@ -30,7 +30,7 @@ def publication(repo, group, artifact, version, dependencies=()):
         actual.add(gav)
     if not set(dependencies).issubset(actual):
         raise ValueError(f'Missing dependency in {pom}: {set(dependencies) - actual}')
-    extension = 'aar' if artifact == 'xr-android' else 'jar'
+    extension = 'aar' if artifact in ('xr-android', 'ngegl-android') else 'jar'
     if project.findtext('{*}packaging', 'jar') != extension:
         raise ValueError(f'Unexpected packaging in {pom}')
     if version.endswith('-SNAPSHOT') and not (folder / 'maven-metadata.xml').is_file():
@@ -51,12 +51,26 @@ def verify(repo, version, host):
     with zipfile.ZipFile(android) as archive:
         archive.getinfo('jni/arm64-v8a/libopenxrjni.so')
         archive.getinfo('classes.jar')
+        if any(name.endswith('_angle.so') for name in archive.namelist()):
+            raise ValueError('Quest must use native GLES')
         if 'jni/arm64-v8a/libopenxr_loader.so' in archive.namelist():
             raise ValueError('The Maven AAR must not duplicate the Khronos loader')
     if host:
         publication(repo, XR, 'xr-pcvr', version, [(XR, 'xr-openxr', version),
                     (GROUP, 'nge-xr', host), (GROUP, 'jme3-lwjgl3', host)])
-    revisions = set()
+    with zipfile.ZipFile(publication(repo, GROUP, 'ngegl-android', version)) as mobile:
+        info = json.loads(mobile.read('META-INF/ngegl.json'))
+        mobile.getinfo('AndroidManifest.xml')
+        mobile.getinfo('classes.jar')
+        revisions = {info['revision']}
+        expected = {'libEGL_angle.so', 'libGLESv2_angle.so'}
+        if info['backend'] != 'vulkan' or info['abi'] != 'arm64-v8a' or set(info['sha256']) != expected:
+            raise ValueError('Unexpected Android target')
+        if {path for path in mobile.namelist() if path.startswith('jni/')} != {'jni/arm64-v8a/' + n for n in expected}:
+            raise ValueError('Invalid Android native payload')
+        for lib in expected:
+            if hashlib.sha256(mobile.read('jni/arm64-v8a/' + lib)).hexdigest() != info['sha256'][lib]:
+                raise ValueError(f'Invalid Android library: {lib}')
     for pcvr in (False, True):
         module = 'ngegl-pcvr-natives' if pcvr else 'ngegl-natives'
         main = publication(repo, GROUP, module, version)

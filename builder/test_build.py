@@ -45,6 +45,51 @@ class BuilderTests(unittest.TestCase):
         self.assertNotIn('angle_shared_libvulkan = false', pcvr)
         self.assertIn('angle_use_custom_libvulkan = false', pcvr)
 
+    def test_platform_profiles(self):
+        for profile in (build.BUILDER / 'profiles').glob('release-*.gn'):
+            with self.subTest(profile=profile.name):
+                flags = profile.read_text().splitlines()
+                self.assertIn('angle_enable_gl = false', flags)
+                self.assertIn('angle_enable_gl_desktop_backend = false', flags)
+                self.assertIn('angle_enable_wgpu = false', flags)
+                self.assertNotIn('angle_enable_d3d9 = true', flags)
+                if profile.name.startswith(('release-osx-', 'release-ios-')):
+                    self.assertIn('angle_enable_metal = true', flags)
+                    self.assertIn('angle_enable_vulkan = false', flags)
+                else:
+                    self.assertIn('angle_enable_vulkan = true', flags)
+                self.assertEqual('angle_enable_d3d11 = true' in flags, 'windows' in profile.name)
+
+    def test_android_vulkan_is_independent_of_quest(self):
+        build.ROOT.mkdir()
+        (build.ROOT / 'LICENSE').write_text('license')
+        with patch.object(build, 'run'), patch.object(build.subprocess, 'run') as git:
+            git.return_value.stdout = 'origin'
+            self.invoke('sync', '--android')
+            self.assertIn("target_os = ['android']", (build.ROOT / '.gclient').read_text())
+        out = self.output / 'android-linux-arm64'
+        out.mkdir()
+        binaries = ['libGLESv2_angle.so', 'libEGL_angle.so']
+        for name in binaries:
+            (out / name).write_bytes(b'\x7fELF\x02\x01' + bytes(10) + b'\x03\x00\xb7\x00')
+        (out / 'libopenxrjni.so').write_bytes(b'not for this target')
+        tool = build.ROOT / 'buildtools/linux64/gn'
+        tool.parent.mkdir(parents=True)
+        tool.touch()
+        with patch.object(build, 'run') as command, patch.object(build, 'revision', return_value='abc'):
+            self.invoke('android', '--version', '2.0')
+            self.assertEqual(command.call_count, 2)
+            self.assertIn('target_os = "android"', (out / 'args.gn').read_text())
+            self.assertIn('angle_enable_vulkan = true', (out / 'args.gn').read_text())
+            with zipfile.ZipFile(self.output / 'dist/2.0/ngegl-android-2.0.aar') as aar:
+                self.assertEqual(sorted(n for n in aar.namelist() if n.startswith('jni/')),
+                                 sorted('jni/arm64-v8a/' + n for n in binaries))
+                self.assertIn(b'minSdkVersion="29"', aar.read('AndroidManifest.xml'))
+                self.assertEqual(json.loads(aar.read('META-INF/ngegl.json'))['backend'], 'vulkan')
+            (out / binaries[0]).write_bytes(b'not a shared object')
+            with self.assertRaisesRegex(ValueError, 'AArch64'):
+                self.invoke('android')
+
     def test_quest_uses_local_gles_bindings_only(self):
         with patch.object(build, 'run') as run:
             self.invoke('quest', '--offline')
