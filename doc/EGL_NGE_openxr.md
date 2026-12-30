@@ -5,7 +5,7 @@ Linux and Windows x64. OpenXR controls timing, swapchain ownership and final
 presentation. A window compositor is unnecessary for the headset.
 
 Build with `angle_enable_nge_openxr=true` and a shared system Vulkan loader.
-See the [build and session guide](../xr/README.md#pcvr-vulkan-projection)
+See the [build and session guide](../xr/README.md#pcxr-vulkan-projection)
 and [eglext_nge_openxr.h](../include/EGL/eglext_nge_openxr.h).
 
 ## Negotiate the device before initializing EGL

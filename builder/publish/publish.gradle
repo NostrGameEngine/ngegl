@@ -58,7 +58,7 @@ def emptyJavadocJar = tasks.register('emptyJavadocJar', Jar) {
 
 Map<String, String> descriptions = [
     'ngegl-natives': 'NGEGL desktop runtime bundles',
-    'ngegl-pcvr-natives': 'NGEGL Vulkan and OpenXR JNI runtime bundles',
+    'ngegl-pcxr-natives': 'NGEGL Vulkan and OpenXR JNI runtime bundles',
     'ngegl-android': 'NGEGL Vulkan runtime for Android ARM64',
     'ngegl-ios': 'NGEGL Metal XCFrameworks for iOS and the simulator'
 ]

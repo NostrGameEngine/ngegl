@@ -28,6 +28,9 @@ def publication(repo, group, artifact, version, dependencies=()):
         if gav[2] in (None, '', '0', 'unspecified'):
             raise ValueError(f'Unresolved dependency in {pom}: {gav}')
         actual.add(gav)
+    if artifact in ('xr-openxr', 'xr-android') and any(
+            group == GROUP or group == XR and name != 'xr-openxr' for group, name, _ in actual):
+        raise ValueError(f'Unexpected host dependency in {pom}')
     if not set(dependencies).issubset(actual):
         raise ValueError(f'Missing dependency in {pom}: {set(dependencies) - actual}')
     extension = 'aar' if artifact in ('xr-android', 'ngegl-android') else 'jar'
@@ -43,9 +46,13 @@ def publication(repo, group, artifact, version, dependencies=()):
     return main
 
 
-def verify(repo, version, host):
-    publication(repo, GROUP, 'nge-xr-api', version)
-    publication(repo, XR, 'xr-openxr', version, [(GROUP, 'nge-xr-api', version)])
+def verify(repo, version):
+    with zipfile.ZipFile(publication(repo, XR, 'xr-openxr', version)) as bindings:
+        bindings.getinfo('org/ngengine/xr/openxr/OpenXrVulkan.class')
+        bindings.getinfo('com/onemillionworlds/tamarin/openxrbindings/XR10.class')
+        if any(name.endswith(('/OpenXrDisplay.class', '/OpenXrSession.class', '/xr/XrSession.class'))
+               for name in bindings.namelist()):
+            raise ValueError('The binding JAR must not include host adapters')
     android = publication(repo, XR, 'xr-android', version, [
         (XR, 'xr-openxr', version), ('org.khronos.openxr', 'openxr_loader_for_android', '1.1.63')])
     with zipfile.ZipFile(android) as archive:
@@ -55,9 +62,6 @@ def verify(repo, version, host):
             raise ValueError('Quest must use native GLES')
         if 'jni/arm64-v8a/libopenxr_loader.so' in archive.namelist():
             raise ValueError('The Maven AAR must not duplicate the Khronos loader')
-    if host:
-        publication(repo, XR, 'xr-pcvr', version, [(XR, 'xr-openxr', version),
-                    (GROUP, 'nge-xr', host), (GROUP, 'jme3-lwjgl3', host)])
     with zipfile.ZipFile(publication(repo, GROUP, 'ngegl-android', version)) as mobile:
         info = json.loads(mobile.read('META-INF/ngegl.json'))
         mobile.getinfo('AndroidManifest.xml')
@@ -71,12 +75,12 @@ def verify(repo, version, host):
         for lib in expected:
             if hashlib.sha256(mobile.read('jni/arm64-v8a/' + lib)).hexdigest() != info['sha256'][lib]:
                 raise ValueError(f'Invalid Android library: {lib}')
-    for pcvr in (False, True):
-        module = 'ngegl-pcvr-natives' if pcvr else 'ngegl-natives'
+    for pcxr in (False, True):
+        module = 'ngegl-pcxr-natives' if pcxr else 'ngegl-natives'
         main = publication(repo, GROUP, module, version)
         with zipfile.ZipFile(main) as combined:
-            for system in (['linux', 'windows'] if pcvr else ['linux', 'windows', 'osx']):
-                for cpu in (['x64'] if pcvr else ['x64', 'arm64']):
+            for system in (['linux', 'windows'] if pcxr else ['linux', 'windows', 'osx']):
+                for cpu in (['x64'] if pcxr else ['x64', 'arm64']):
                     classifier, folder = layout(system, cpu)
                     part = main.with_name(f'{main.stem}-{classifier}.jar')
                     with zipfile.ZipFile(part) as jar:
@@ -102,4 +106,4 @@ def verify(repo, version, host):
 
 
 if __name__ == '__main__':
-    verify(OUTPUT / 'maven', sys.argv[1], os.getenv('XR_HOST_VERSION'))
+    verify(OUTPUT / 'maven', sys.argv[1])

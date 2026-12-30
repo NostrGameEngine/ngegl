@@ -7,7 +7,7 @@
 #include <new>
 
 // The same thread initializes EGL, negotiates the XR device, renders and releases images.
-// Resolve every procedure from the same EGL library used to initialize the PCVR display.
+// Resolve every procedure from the same EGL library used to initialize the PCXR display.
 namespace {
 struct Graphics {
     XrInstance instance;

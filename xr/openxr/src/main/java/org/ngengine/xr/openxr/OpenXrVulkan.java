@@ -11,7 +11,7 @@ import java.util.Arrays;
  * instance, session, swapchain and single-sampled GLES array used as the render target.
  * Keep this object alive until the last frame has ended, then close it on the EGL thread.
  */
-public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSession.TemporalUpscaler {
+public final class OpenXrVulkan implements AutoCloseable {
     private final Thread owner = Thread.currentThread();
     private long handle;
     private XrSession session;
@@ -23,7 +23,7 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
     }
 
     /**
-     * PCVR only. Pass the renderer's eglGetProcAddress before eglInitialize.
+     * PCXR only. Pass the renderer's eglGetProcAddress before eglInitialize.
      */
     public static OpenXrVulkan prepare(XrInstance instance, long systemId, long eglGetProcAddress) {
         // The Android JNI library provides GLES presentation only.
@@ -97,12 +97,17 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
         return projections;
     }
 
-    org.ngengine.xr.XrSession.TemporalUpscaler upscaler() {
+    /**
+     * Returns whether the current swapchain can still reconstruct both eyes.
+     */
+    public boolean isUpscalingAvailable() {
         checkThread();
-        return fsr ? this : null;
+        return fsr;
     }
 
-    @Override
+    /**
+     * Reconstruct one eye. On failure, use spatial presentation for both eyes.
+     */
     public boolean scale(int eye, int color, int depth, int motion, int output, int width, int height,
             float jitterX, float jitterY, float milliseconds, float nearPlane, float farPlane,
             float verticalFov, float sharpness, boolean reset) {
@@ -115,12 +120,18 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
         return fsr;
     }
 
-    boolean matches(XrSession session, XrSwapchain swapchain) {
+    /**
+     * Check that the supplied session and swapchain are attached to this bridge.
+     */
+    public boolean matches(XrSession session, XrSwapchain swapchain) {
         checkThread();
         return session.equals(this.session) && swapchain.equals(this.swapchain);
     }
 
-    boolean present(int index) {
+    /**
+     * Transfer both eyes to an acquired image before releasing it to the runtime.
+     */
+    public boolean present(int index) {
         checkThread();
         return nPresent(handle, index);
     }

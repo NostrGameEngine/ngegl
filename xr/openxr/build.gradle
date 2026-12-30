@@ -25,46 +25,12 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 dependencies {
-    if (findProject(':nge-xr-api') != null) {
-        api project(':nge-xr-api')
-    } else {
-        api 'org.ngengine:nge-xr-api:0'
-    }
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
-    testImplementation 'org.mockito:mockito-core:5.14.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
-}
-
-// Tests use real generated struct/memory JNI with mocked OpenXR calls, not a headset runtime.
-def testNativeDir = layout.buildDirectory.dir('test-native')
-def hostIsMac = System.getProperty('os.name').toLowerCase().contains('mac')
-def hostIsWindows = System.getProperty('os.name').toLowerCase().contains('windows')
-def testMemoryLibrary = testNativeDir.map { it.file(hostIsMac ? 'libopenxrjni.dylib' : 'libopenxrjni.so') }
-tasks.register('compileTestMemoryJni', Exec) {
-    onlyIf { !hostIsWindows }
-    inputs.file '../android-native/src/native/src/com_onemillionworlds_tamarin_openxrbindings_memory_MemoryUtil.c'
-    inputs.file '../sim/stub/android/log.h'
-    outputs.file testMemoryLibrary
-    doFirst {
-        testNativeDir.get().asFile.mkdirs()
-        commandLine 'cc', hostIsMac ? '-dynamiclib' : '-shared', '-fPIC',
-                "-I${System.getProperty('java.home')}/include",
-                "-I${System.getProperty('java.home')}/include/${hostIsMac ? 'darwin' : 'linux'}",
-                '-I../sim/stub',
-                '../android-native/src/native/src/com_onemillionworlds_tamarin_openxrbindings_memory_MemoryUtil.c',
-                '-o', testMemoryLibrary.get().asFile.absolutePath
-    }
 }
 
 test {
     useJUnitPlatform()
-    // Mockito's Byte Buddy cannot instrument JDK 25 classes. Use the PCVR toolchain.
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
-    dependsOn 'compileTestMemoryJni'
-    onlyIf { !hostIsWindows }
-    systemProperty 'java.library.path', testNativeDir.get().asFile.absolutePath
 }
 
 publishing {
@@ -80,10 +46,14 @@ tasks.named('jar') {
     from('../LICENSE') { into 'META-INF/licenses/openxr' }
 }
 
-// An application can compile the display adapter against its own compatible host modules.
-tasks.register('pcvrSources', Jar) {
-    archiveClassifier = 'pcvr-sources'
-    from '../pcvr/src/main/java'
-    from('../LICENSE') { into 'META-INF/licenses/openxr' }
+// Allow consumers to run binding tests without an OpenXR runtime or headset.
+tasks.named('sourcesJar', Jar) {
+    from('../android-native/src/native/src') {
+        include 'com_onemillionworlds_tamarin_openxrbindings_memory_MemoryUtil.c'
+        into 'native'
+    }
+    from('../sim/stub') {
+        include 'android/log.h'
+        into 'native'
+    }
 }
-publishing.publications.mavenJava.artifact(tasks.named('pcvrSources'))

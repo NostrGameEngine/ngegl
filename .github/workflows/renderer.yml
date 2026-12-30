@@ -27,7 +27,6 @@ concurrency:
 env:
   VERSION: ${{ inputs.version || '0.0.0-SNAPSHOT' }}
   EFFECTS: ${{ inputs.effects || 'fsr' }}
-  XR_HOST_VERSION: ${{ vars.NGEGL_XR_HOST_VERSION }}
 
 jobs:
   verify:
@@ -65,19 +64,10 @@ jobs:
             'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - name: Test generators and build OpenXR publications
         working-directory: xr
-        env:
-          XR_HOST_REPOSITORY: ${{ vars.NGEGL_XR_HOST_REPOSITORY }}
         run: |
           bash gradlew -p buildSrc test
-          host=()
-          if [[ -n "$XR_HOST_VERSION" ]]; then
-            host+=("-PxrHostVersion=$XR_HOST_VERSION")
-            if [[ -n "$XR_HOST_REPOSITORY" ]]; then host+=("-PxrHostRepository=$XR_HOST_REPOSITORY"); fi
-          else
-            echo "PCVR JNI included. OpenXrDisplay source only until host modules are available." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          bash gradlew -Pversion="$VERSION" "${host[@]}" :nge-xr-api:test :openxr:test \
-            :android-native:testDebugUnitTest publishAllPublicationsToBundleRepository
+          bash gradlew -Pversion="$VERSION" :openxr:test :android-native:testDebugUnitTest \
+            publishAllPublicationsToBundleRepository
       - uses: actions/upload-artifact@v4
         with:
           name: xr-maven
@@ -103,8 +93,8 @@ jobs:
           - {runner: macos-15, cpu: arm64, target: desktop, classifier: natives-macos-arm64}
           - {runner: windows-2025, cpu: x64, target: desktop, classifier: natives-windows}
           - {runner: windows-2025, cpu: arm64, target: desktop, classifier: natives-windows-arm64}
-          - {runner: ubuntu-24.04, cpu: x64, target: pcvr, classifier: natives-linux}
-          - {runner: windows-2025, cpu: x64, target: pcvr, classifier: natives-windows}
+          - {runner: ubuntu-24.04, cpu: x64, target: pcxr, classifier: natives-linux}
+          - {runner: windows-2025, cpu: x64, target: pcxr, classifier: natives-windows}
           - {runner: macos-15, cpu: arm64, target: ios, classifier: xcframeworks}
           - {runner: ubuntu-24.04, cpu: arm64, target: android, classifier: arm64-v8a}
     runs-on: ${{ matrix.runner }}
@@ -141,23 +131,23 @@ jobs:
         if: runner.os == 'Windows'
         run: ./builder/setup-windows-sdk.ps1 -AngleDir "$env:GITHUB_WORKSPACE"
       - uses: actions/setup-java@v4
-        if: matrix.target == 'pcvr'
+        if: matrix.target == 'pcxr'
         with:
           distribution: temurin
           java-version: '21'
       - uses: actions/download-artifact@v4
-        if: matrix.target == 'pcvr'
+        if: matrix.target == 'pcxr'
         with:
           name: xr-jni
           path: xr/android-native/src/main/generated/native/src/
       - uses: actions/checkout@v4
-        if: matrix.target == 'pcvr'
+        if: matrix.target == 'pcxr'
         with:
           repository: KhronosGroup/OpenXR-SDK
           ref: f2448a8797c85814aa892efc1ab8707900fbcc78 # 1.1.63
           path: out/openxr-sdk
       - name: Build OpenXR loader
-        if: matrix.target == 'pcvr'
+        if: matrix.target == 'pcxr'
         run: |
           cmake -S out/openxr-sdk -B out/loader -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDYNAMIC_LOADER=OFF -DBUILD_WITH_SYSTEM_JSONCPP=OFF
           cmake --build out/loader --config Release
@@ -187,7 +177,7 @@ jobs:
           lfs: true
           path: out/dlss
       - name: Build renderer and selected Vulkan effects
-        if: matrix.target == 'desktop' || matrix.target == 'pcvr'
+        if: matrix.target == 'desktop' || matrix.target == 'pcxr'
         shell: bash
         env:
           CMAKE_PREFIX_PATH: ${{ github.workspace }}/out/openxr
@@ -195,7 +185,7 @@ jobs:
           CPU: ${{ matrix.cpu }}
         run: |
           options=()
-          if [[ "$TARGET" == pcvr ]]; then options+=(--prepared-jni); fi
+          if [[ "$TARGET" == pcxr ]]; then options+=(--prepared-jni); fi
           if [[ "$RUNNER_OS" != macOS && "$CPU" == x64 && "$EFFECTS" != base ]]; then
             python scripts/build_nge_fsr31.py out/fidelityfx out/ffx-build -- -DCMAKE_POLICY_VERSION_MINIMUM=3.5
             lib=out/ffx-build/src/backends/vk/libffx_backend_vk_x64.so
@@ -205,11 +195,11 @@ jobs:
           fi
           python builder/build.py "$TARGET" --arch "$CPU" "${options[@]}"
       - name: Include loader and binding notices
-        if: matrix.target == 'pcvr'
+        if: matrix.target == 'pcxr'
         shell: bash
         run: |
           cat xr/LICENSE out/openxr-sdk/LICENSE out/openxr-sdk/COPYING.adoc out/openxr-sdk/LICENSES/*.txt \
-            > out/builder/pcvr/${{ matrix.classifier }}/native/angle/${{ runner.os == 'Windows' && 'windows' || 'linux' }}/x86_64/LICENSE.OpenXR
+            > out/builder/pcxr/${{ matrix.classifier }}/native/angle/${{ runner.os == 'Windows' && 'windows' || 'linux' }}/x86_64/LICENSE.OpenXR
       - name: Build Android Vulkan libraries
         if: matrix.target == 'android'
         run: |
@@ -230,10 +220,10 @@ jobs:
           python builder/build.py ios-simulator --arch arm64
           python builder/ios.py "$VERSION"
       - uses: actions/upload-artifact@v4
-        if: matrix.target == 'desktop' || matrix.target == 'pcvr'
+        if: matrix.target == 'desktop' || matrix.target == 'pcxr'
         with:
           name: ${{ matrix.target }}-bundle-${{ matrix.classifier }}
-          path: out/builder/${{ matrix.target == 'pcvr' && 'pcvr' || 'artifacts' }}/
+          path: out/builder/${{ matrix.target == 'pcxr' && 'pcxr' || 'artifacts' }}/
           if-no-files-found: error
           retention-days: 2
       - uses: actions/upload-artifact@v4
@@ -259,9 +249,9 @@ jobs:
           path: out/builder/artifacts/
       - uses: actions/download-artifact@v4
         with:
-          pattern: pcvr-bundle-*
+          pattern: pcxr-bundle-*
           merge-multiple: true
-          path: out/builder/pcvr/
+          path: out/builder/pcxr/
       - uses: actions/download-artifact@v4
         with:
           name: android-vulkan
@@ -277,8 +267,8 @@ jobs:
       - name: Assemble and verify the Maven repository
         run: |
           python3 builder/build.py package --require-all "$VERSION"
-          python3 builder/build.py package --pcvr --require-all "$VERSION"
-          for id in ngegl-natives ngegl-pcvr-natives ngegl-ios ngegl-android; do
+          python3 builder/build.py package --pcxr --require-all "$VERSION"
+          for id in ngegl-natives ngegl-pcxr-natives ngegl-ios ngegl-android; do
             ARTIFACT_ID="$id" bash xr/gradlew -p builder/publish publishAllPublicationsToBundleRepository
           done
           python3 builder/verify_maven.py "$VERSION"

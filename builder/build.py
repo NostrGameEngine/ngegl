@@ -35,20 +35,16 @@ def bindings(args):
     command = [XR / 'gradlew.bat'] if HOST == 'windows' else ['bash', XR / 'gradlew']
     if args.offline:
         command.append('--offline')
-    if args.engine:
-        command.extend(['-PincludeXr=true', '-PngeEngineDir=' + str(args.engine)])
     if args.target == 'quest':
         variant = 'Release' if args.release else 'Debug'
         run(*command, '-PstandaloneAar=true', ':openxr:jar', ':android-native:assemble' + variant, cwd=XR)
         print(XR / 'android-native/build/outputs/aar')
         print(XR / 'openxr/build/libs')
     elif args.target == 'xr-test':
-        if not args.engine:
-            command.append(':nge-xr-api:test')
         run(*command, ':openxr:test', cwd=XR)
     else:
-        run(*command, ':pcvr:stageBindings', cwd=XR)
-        print(XR / 'pcvr/build/bindings')
+        run(*command, ':openxr:jar', cwd=XR)
+        print(XR / 'openxr/build/libs')
 
 
 def native_profile(args):
@@ -57,20 +53,20 @@ def native_profile(args):
         raise ValueError('Android ARM64 builds require a Linux x64 host')
     if ios and (HOST != 'osx' or args.arch != 'arm64'):
         raise ValueError('iOS requires macOS and arm64')
-    if args.target == 'pcvr' and (args.arch != CPU or
+    if args.target == 'pcxr' and (args.arch != CPU or
                                   (HOST != 'linux' and (HOST, CPU) != ('windows', 'x64'))):
-        raise ValueError('PCVR requires native Linux or Windows x64 with OpenXR 1.1')
+        raise ValueError('PCXR requires native Linux or Windows x64 with OpenXR 1.1')
     if args.fsr and (HOST not in ('linux', 'windows') or args.arch != 'x64'):
         raise ValueError('The FidelityFX Vulkan backend requires Linux or Windows x64')
     name = args.target if ios or args.target == 'android' else HOST
     profile = BUILDER / 'profiles' / f'release-{name}-{args.arch}.gn'
     flags = profile.read_text().rstrip() + '\n'
-    if args.target == 'pcvr':
+    if args.target == 'pcxr':
         if len(re.findall(r'^angle_shared_libvulkan = (true|false)$', flags, re.MULTILINE)) != 1:
             raise ValueError(f'Check the Vulkan loader policy in {profile.name}')
         flags = flags.replace('angle_shared_libvulkan = false', 'angle_shared_libvulkan = true')
         flags += 'angle_enable_nge_openxr = true\n'
-    if HOST == 'windows' or args.target == 'pcvr':
+    if HOST == 'windows' or args.target == 'pcxr':
         # Windows bundles do not include a private Vulkan loader.
         flags += 'angle_use_custom_libvulkan = false\n'
     if HOST == 'osx' and args.metal == 'gles31':
@@ -148,10 +144,10 @@ def native(args):
         (out / 'NGEGL_REVISION').write_text(revision() + '\n')
         print(out)
         return
-    if args.target == 'pcvr':
+    if args.target == 'pcxr':
         # Older build directories may still shadow the runtime's Vulkan loader.
         if (out / 'vulkan-1.dll').exists() or any(out.glob('libvulkan.so*')):
-            raise ValueError(f'Private Vulkan loader in {out}. Use a clean PCVR output directory.')
+            raise ValueError(f'Private Vulkan loader in {out}. Use a clean PCXR output directory.')
         if args.prepared_jni:
             native_dir = XR / 'android-native/src'
             dispatch = native_dir / 'main/generated/native/src/com_onemillionworlds_tamarin_openxrbindings_XR10.c'
@@ -177,9 +173,9 @@ def native(args):
             if args.dlss_sdk:
                 run(sys.executable, ROOT / 'scripts/build_nge_dlss.py', args.dlss_sdk, out)
             profile = 'fsr-dlss' if args.dlss_sdk else 'fsr'
-            stage_desktop(out, args.arch, args.metal, args.target == 'pcvr', profile)
+            stage_desktop(out, args.arch, args.metal, args.target == 'pcxr', profile)
     else:
-        stage_desktop(out, args.arch, args.metal, args.target == 'pcvr')
+        stage_desktop(out, args.arch, args.metal, args.target == 'pcxr')
     print(f'NGEGL_PATH={out}')
 
 
@@ -212,12 +208,12 @@ def revision():
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
 
-def stage_desktop(out, arch, profile, pcvr=False, effects='base'):
+def stage_desktop(out, arch, profile, pcxr=False, effects='base'):
     classifier, folder = layout(HOST, arch)
-    stage = OUTPUT / ('pcvr' if pcvr else 'artifacts') / classifier / folder
+    stage = OUTPUT / ('pcxr' if pcxr else 'artifacts') / classifier / folder
     files = [out / (base + '.' + EXTENSIONS[HOST]) for base in ('libEGL', 'libGLESv2')]
     files.extend(out / name for name in sorted(effect_files(HOST, effects)))
-    if pcvr:
+    if pcxr:
         files.append(out / ('openxrjni.dll' if HOST == 'windows' else 'libopenxrjni.so'))
         if HOST == 'windows' and (out / 'openxr_loader.dll').is_file():
             files.append(out / 'openxr_loader.dll')
@@ -281,14 +277,14 @@ def package_android(out, version):
 def package(args):
     # Read only approved native libraries. Never package out/ or SDK files wholesale.
     if args.artifact is None:
-        args.artifact = 'ngegl-pcvr-natives' if args.pcvr else 'ngegl-natives'
-    base = args.input or OUTPUT / ('pcvr' if args.pcvr else 'artifacts')
+        args.artifact = 'ngegl-pcxr-natives' if args.pcxr else 'ngegl-natives'
+    base = args.input or OUTPUT / ('pcxr' if args.pcxr else 'artifacts')
     entries = {}
     revisions = set()
     profiles = set()
     for system, extension in EXTENSIONS.items():
         for arch in ('x64', 'arm64'):
-            if args.pcvr and (system == 'osx' or arch != 'x64'):
+            if args.pcxr and (system == 'osx' or arch != 'x64'):
                 continue
             classifier, folder = layout(system, arch)
             stage = base / classifier / folder
@@ -306,20 +302,20 @@ def package(args):
             if effects != 'base' and (arch != 'x64' or 'angle_nge_fsr31_include_dir =' not in data['gn_args']):
                 raise ValueError(f'Invalid Vulkan effects configuration in {manifest}')
             required.update(effect_files(system, effects))
-            if args.pcvr:
+            if args.pcxr:
                 required.add('openxrjni.dll' if system == 'windows' else 'libopenxrjni.so')
                 if 'angle_enable_nge_openxr = true' not in data['gn_args'].splitlines():
                     raise ValueError(f'OpenXR was not enabled in {manifest}')
             if not required.issubset(data['sha256']):
                 raise ValueError(f'Missing required runtime file in {manifest}')
             files = [manifest, stage / 'LICENSE.ANGLE']
-            if args.pcvr and (stage / 'LICENSE.OpenXR').is_file():
+            if args.pcxr and (stage / 'LICENSE.OpenXR').is_file():
                 files.append(stage / 'LICENSE.OpenXR')
             for name, digest in data['sha256'].items():
                 file = stage / name
                 linux_alias = system == 'linux' and LINUX_SONAME.fullmatch(name)
                 compiler = system == 'windows' and re.fullmatch(r'(?:d3dcompiler|dxcompiler|dxil)[\w.-]*\.dll', name)
-                loader = args.pcvr and system == 'windows' and name == 'openxr_loader.dll'
+                loader = args.pcxr and system == 'windows' and name == 'openxr_loader.dll'
                 if name not in required and not linux_alias and not compiler and not loader:
                     raise ValueError(f'Unexpected library {name}')
                 if library_digest(file) != digest:
@@ -353,17 +349,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     targets = parser.add_subparsers(dest='target', required=True)
     for name, description in (
-            ('bindings', 'Generate PCVR binding JARs without a native build'),
+            ('bindings', 'Generate the OpenXR binding JAR without a native build'),
             ('quest', 'Build the standalone Android GLES AAR and the OpenXR API JAR'),
             ('xr-test', 'Run host-side OpenXR binding tests'),
-            ('pcvr', 'Build Vulkan, OpenXR JNI and PCVR bindings on Linux or Windows x64')):
-        target = targets.add_parser(name, help=description)
-        target.add_argument('--engine', type=Path, help='Source checkout containing the nge-xr-api module')
+            ('pcxr', 'Build Vulkan, OpenXR JNI and PCXR bindings on Linux or Windows x64')):
+        target = targets.add_parser(name, aliases=['pcvr'] if name == 'pcxr' else [], help=description)
+        target.set_defaults(target=name)
         target.add_argument('--offline', action='store_true', help='Use the Gradle cache only')
         if name == 'quest':
             target.add_argument('--release', action='store_true')
-        if name == 'pcvr':
-            pcvr = target
+        if name == 'pcxr':
+            pcxr = target
             target.add_argument('--prepared-jni', action='store_true',
                                 help='Reuse generated JNI sources from the XR build')
     desktop = targets.add_parser('desktop', help='Build and stage the native desktop renderer')
@@ -372,15 +368,15 @@ def main():
     android = targets.add_parser('android', help='Build the Android ARM64 Vulkan AAR on Linux')
     android.add_argument('--version', default='0.0.0-SNAPSHOT')
     android.set_defaults(arch='arm64')
-    for target in (desktop, pcvr, device, simulator, android):
+    for target in (desktop, pcxr, device, simulator, android):
         if target != android:
             target.add_argument('--arch', choices=('arm64', 'x64'), default=CPU)
         target.add_argument('-j', '--jobs', type=int, default=4)
         target.add_argument('--generate-only', action='store_true', help='Validate GN and stop before compilation')
         target.set_defaults(fsr=None, metal='gles31')
-        if target not in (pcvr, android):
+        if target not in (pcxr, android):
             target.add_argument('--metal', choices=('gles30', 'gles31'), default='gles31')
-        if target in (desktop, pcvr):
+        if target in (desktop, pcxr):
             target.add_argument('--bundle-fsr', action='store_true', help='Stage the FSR backend and license')
             target.add_argument('--dlss-sdk', type=Path, help='Build and stage the optional DLSS SDK plugin')
             target.add_argument('--fsr', type=Path, help='FidelityFX checkout containing sdk/include')
@@ -391,15 +387,9 @@ def main():
     bundle.add_argument('version')
     bundle.add_argument('--artifact')
     bundle.add_argument('--input', type=Path)
-    bundle.add_argument('--pcvr', action='store_true', help='Package only OpenXR-enabled PCVR runtimes')
+    bundle.add_argument('--pcxr', '--pcvr', action='store_true', help='Package only OpenXR-enabled PCXR runtimes')
     bundle.add_argument('--require-all', action='store_true', help='Require every classifier for the selected module')
     args = parser.parse_args()
-    if hasattr(args, 'engine') and not (getattr(args, 'generate_only', False) or getattr(args, 'prepared_jni', False)):
-        engine = (args.engine or ROOT.parent / 'ngengine-pipe').resolve()
-        if (args.engine or args.target in ('bindings', 'pcvr')) and not (engine / 'nge-xr-api').is_dir():
-            parser.error('Specify --engine pointing at a checkout containing nge-xr-api')
-        if args.engine or args.target in ('bindings', 'pcvr'):
-            args.engine = engine
     if args.target == 'package':
         package(args)
     elif args.target == 'sync':

@@ -17,8 +17,6 @@ class BuilderTests(unittest.TestCase):
         self.addCleanup(tree.cleanup)
         self.output = Path(tree.name)
         self.artifacts = self.output / 'artifacts'
-        self.engine = self.output / 'ngengine-pipe'
-        (self.engine / 'nge-xr-api').mkdir(parents=True)
         for key, value in [('OUTPUT', self.output), ('HOST', 'linux'), ('CPU', 'x64'), ('ROOT', self.output / 'renderer')]:
             override = patch.object(build, key, value)
             override.start()
@@ -28,22 +26,22 @@ class BuilderTests(unittest.TestCase):
         with patch('sys.argv', ['build.py', *args]):
             build.main()
 
-    def test_native_uses_current_source_and_isolates_pcvr(self):
+    def test_native_uses_current_source_and_isolates_pcxr(self):
         with patch.object(build, 'run') as command, patch.object(Path, 'is_file', return_value=True):
-            for target in ('desktop', 'pcvr'):
+            for target in ('desktop', 'pcxr'):
                 self.invoke(target, '--generate-only')
             self.assertEqual(len(command.call_args_list), 2)
             for call in command.call_args_list:
                 self.assertEqual(call.args[0], build.ROOT / 'buildtools/linux64/gn')
                 self.assertEqual(call.args[1], 'gen')
-        desktop, pcvr = [(self.output / (name + '-linux-x64/args.gn')).read_text()
-                         for name in ('desktop', 'pcvr')]
+        desktop, pcxr = [(self.output / (name + '-linux-x64/args.gn')).read_text()
+                         for name in ('desktop', 'pcxr')]
         self.assertNotIn('angle_enable_nge_openxr', desktop)
         self.assertIn('angle_shared_libvulkan = false', desktop)
-        self.assertIn('angle_enable_nge_openxr = true', pcvr)
-        self.assertIn('angle_shared_libvulkan = true', pcvr)
-        self.assertNotIn('angle_shared_libvulkan = false', pcvr)
-        self.assertIn('angle_use_custom_libvulkan = false', pcvr)
+        self.assertIn('angle_enable_nge_openxr = true', pcxr)
+        self.assertIn('angle_shared_libvulkan = true', pcxr)
+        self.assertNotIn('angle_shared_libvulkan = false', pcxr)
+        self.assertIn('angle_use_custom_libvulkan = false', pcxr)
 
     def test_platform_profiles(self):
         for profile in (build.BUILDER / 'profiles').glob('release-*.gn'):
@@ -97,16 +95,15 @@ class BuilderTests(unittest.TestCase):
                                         '-PstandaloneAar=true', ':openxr:jar', ':android-native:assembleDebug', cwd=build.XR)
 
     @patch.object(build, 'stage_desktop')
-    def test_pcvr_builds_bindings_before_jni(self, stage):
+    def test_pcxr_builds_bindings_before_jni(self, stage):
         with patch.object(build, 'run') as command, patch.object(Path, 'is_file', return_value=True):
-            self.invoke('pcvr', '--engine', str(self.engine))
+            self.invoke('pcxr')
         commands = [call.args for call in command.call_args_list]
-        self.assertIn(':pcvr:stageBindings', commands[2])
-        self.assertIn('-PngeEngineDir=' + str(self.engine.resolve()), commands[2])
+        self.assertEqual(commands[2], ('bash', build.XR / 'gradlew', ':openxr:jar'))
         self.assertIn('openxrjni', commands[-1])
-        stage.assert_called_once_with(self.output / 'pcvr-linux-x64', 'x64', 'gles31', True)
+        stage.assert_called_once_with(self.output / 'pcxr-linux-x64', 'x64', 'gles31', True)
 
-    def test_pcvr_bundle_requires_a_matching_renderer_and_jni(self):
+    def test_pcxr_bundle_requires_a_matching_renderer_and_jni(self):
         for host, extension, binding in [('linux', 'so', 'libopenxrjni.so'),
                                          ('windows', 'dll', 'openxrjni.dll')]:
             out = self.output / host
@@ -119,25 +116,25 @@ class BuilderTests(unittest.TestCase):
             (build.ROOT / 'LICENSE').write_text('license')
             with patch.object(build, 'HOST', host), patch.object(build, 'revision', return_value='abc'):
                 build.stage_desktop(out, 'x64', 'gles31', True)
-        self.invoke('package', '--pcvr', '--require-all', '1.0')
-        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-pcvr-natives-1.0.jar') as jar:
+        self.invoke('package', '--pcxr', '--require-all', '1.0')
+        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-pcxr-natives-1.0.jar') as jar:
             self.assertIn('native/angle/linux/x86_64/libopenxrjni.so', jar.namelist())
             self.assertIn('native/angle/windows/x86_64/openxrjni.dll', jar.namelist())
             self.assertNotIn('vulkan-1.dll', ' '.join(jar.namelist()))
         self.assertFalse(self.artifacts.exists())
-        jni = next((self.output / 'pcvr').rglob('libopenxrjni.so'))
+        jni = next((self.output / 'pcxr').rglob('libopenxrjni.so'))
         jni.write_bytes(b'broken')
         with self.assertRaisesRegex(ValueError, 'changed since staging'):
-            self.invoke('package', '--pcvr', '1.0')
+            self.invoke('package', '--pcxr', '1.0')
 
-    def test_pcvr_rejects_stale_private_loader(self):
-        out = self.output / 'pcvr-linux-x64'
+    def test_pcxr_rejects_stale_private_loader(self):
+        out = self.output / 'pcxr-linux-x64'
         out.mkdir()
         loader = out / 'libvulkan.so.1'
         loader.touch()
         with patch.object(build, 'run'), patch.object(Path, 'is_file', return_value=True):
             with self.assertRaisesRegex(ValueError, 'Private Vulkan loader'):
-                self.invoke('pcvr', '--engine', str(self.engine))
+                self.invoke('pcxr')
         self.assertTrue(loader.exists())
 
     def test_windows_fsr_and_openxr_staging(self):
@@ -148,32 +145,32 @@ class BuilderTests(unittest.TestCase):
         gn = build.ROOT / 'buildtools/win/gn.exe'
         gn.parent.mkdir(parents=True)
         gn.touch()
-        pcvr = self.output / 'pcvr-windows-x64-fsr'
-        pcvr.mkdir()
+        pcxr = self.output / 'pcxr-windows-x64-fsr'
+        pcxr.mkdir()
         with patch.object(build, 'HOST', 'windows'), patch.object(build, 'run') as command:
             options = ['--fsr', str(sdk), '--fsr-library', str(dll)]
             self.invoke('desktop', *options)
             desktop = self.output / 'desktop-windows-x64-fsr'
             self.assertNotIn('angle_enable_nge_openxr', (desktop / 'args.gn').read_text())
-            loader = pcvr / 'vulkan-1.dll'
+            loader = pcxr / 'vulkan-1.dll'
             loader.touch()
             with self.assertRaisesRegex(ValueError, 'Private Vulkan loader'):
-                self.invoke('pcvr', '--engine', str(self.engine), *options)
+                self.invoke('pcxr', *options)
             loader.unlink()
             with self.assertRaisesRegex(ValueError, 'Missing native OpenXR'):
-                self.invoke('pcvr', '--engine', str(self.engine), *options)
-            (pcvr / 'openxrjni.dll').touch()
-            self.invoke('pcvr', '--engine', str(self.engine), *options)
+                self.invoke('pcxr', *options)
+            (pcxr / 'openxrjni.dll').touch()
+            self.invoke('pcxr', *options)
             commands = [call.args for call in command.call_args_list]
             self.assertEqual(commands[-4][0], build.ROOT / 'third_party/ninja/ninja.exe')
             self.assertEqual(commands[-3][0], build.XR / 'gradlew.bat')
-            self.assertIn('-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=' + pcvr.as_posix(), commands[-2])
+            self.assertIn('-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=' + pcxr.as_posix(), commands[-2])
             self.assertIn('Release', commands[-1])
-        flags = (pcvr / 'args.gn').read_text()
+        flags = (pcxr / 'args.gn').read_text()
         self.assertIn('angle_enable_nge_openxr = true', flags)
         self.assertIn('angle_use_custom_libvulkan = false', flags)
         self.assertEqual(flags.count('angle_shared_libvulkan = true'), 1)
-        for out in (pcvr, desktop):
+        for out in (pcxr, desktop):
             self.assertIn(r'AMD \$SDK/sdk/include', (out / 'args.gn').read_text())
             self.assertIn('angle_use_custom_libvulkan = false', (out / 'args.gn').read_text())
             self.assertEqual((out / 'ffx_backend_vk_x64.dll').read_bytes(), dll.read_bytes())
@@ -202,14 +199,14 @@ class BuilderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Missing'):
             self.invoke('package', '1.0')
 
-    def test_prepared_pcvr_skips_composite_build(self):
+    def test_prepared_pcxr_skips_composite_build(self):
         xr = self.output / 'xr'
         dispatch = xr / 'android-native/src/main/generated/native/src'
         dispatch.mkdir(parents=True)
         (dispatch / 'com_onemillionworlds_tamarin_openxrbindings_XR10.c').write_text('/* test */')
         with patch.object(build, 'XR', xr), patch.object(build, 'run') as command, \
                 patch.object(build, 'stage_desktop'), patch.object(Path, 'is_file', return_value=True):
-            self.invoke('pcvr', '--prepared-jni')
+            self.invoke('pcxr', '--prepared-jni')
         self.assertIn('openxrjni', command.call_args_list[-1].args)
         self.assertNotIn('gradlew', str(command.call_args_list))
 
@@ -237,17 +234,17 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual((out / 'libffx_backend_vk_x64.so').read_bytes(), library.read_bytes())
         self.assertIn('angle_shared_libvulkan = false', (out / 'args.gn').read_text())
 
-    def test_windows_refuses_foreign_fsr_and_cross_pcvr(self):
+    def test_windows_refuses_foreign_fsr_and_cross_pcxr(self):
         (self.output / 'sdk/include').mkdir(parents=True)
         wrong_backend = self.output / 'backend.so'
         wrong_backend.touch()
         with patch.object(build, 'HOST', 'windows'):
             with self.assertRaisesRegex(ValueError, 'FidelityFX .dll'):
                 self.invoke('desktop', '--fsr', str(self.output), '--fsr-library', str(wrong_backend))
-            with self.assertRaisesRegex(ValueError, 'PCVR requires'):
-                self.invoke('pcvr', '--arch', 'arm64', '--generate-only')
-            with patch.object(build, 'CPU', 'arm64'), self.assertRaisesRegex(ValueError, 'PCVR requires'):
-                self.invoke('pcvr', '--generate-only')
+            with self.assertRaisesRegex(ValueError, 'PCXR requires'):
+                self.invoke('pcxr', '--arch', 'arm64', '--generate-only')
+            with patch.object(build, 'CPU', 'arm64'), self.assertRaisesRegex(ValueError, 'PCXR requires'):
+                self.invoke('pcxr', '--generate-only')
 
     def stage(self, system, cpu, revision='abc'):
         name, folder = build.layout(system, cpu)
