@@ -20,6 +20,9 @@ tasks.register('stereoSmoke', JavaExec) {
         def directory = file(providers.gradleProperty('rendererDir').get()).absolutePath
         systemProperty 'nge.renderer.path', directory
         systemProperty 'java.library.path', directory
+        if (File.separator == '\\') {
+            environment 'PATH', directory + File.pathSeparator + System.getenv('PATH')
+        }
     }
 }
 

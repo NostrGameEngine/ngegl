@@ -69,6 +69,80 @@ class BuilderTests(unittest.TestCase):
                 self.invoke('pcvr', '--engine', str(self.engine))
         self.assertTrue(loader.exists())
 
+    def test_windows_fsr_and_openxr_staging(self):
+        sdk = self.output / 'AMD $SDK'
+        (sdk / 'sdk/include').mkdir(parents=True)
+        dll = sdk / 'backend.dll'
+        dll.write_bytes(b'ffx')
+        gn = build.ROOT / 'buildtools/win/gn.exe'
+        gn.parent.mkdir(parents=True)
+        gn.touch()
+        pcvr = self.output / 'pcvr-windows-x64-fsr'
+        pcvr.mkdir()
+        with patch.object(build, 'HOST', 'windows'), patch.object(build, 'run') as command:
+            options = ['--fsr', str(sdk), '--fsr-library', str(dll)]
+            self.invoke('desktop', *options)
+            desktop = self.output / 'desktop-windows-x64-fsr'
+            self.assertNotIn('angle_enable_nge_openxr', (desktop / 'args.gn').read_text())
+            loader = pcvr / 'vulkan-1.dll'
+            loader.touch()
+            with self.assertRaisesRegex(ValueError, 'Private Vulkan loader'):
+                self.invoke('pcvr', '--engine', str(self.engine), *options)
+            loader.unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing native OpenXR'):
+                self.invoke('pcvr', '--engine', str(self.engine), *options)
+            (pcvr / 'openxrjni.dll').touch()
+            self.invoke('pcvr', '--engine', str(self.engine), *options)
+            commands = [call.args for call in command.call_args_list]
+            self.assertEqual(commands[-4][0], build.ROOT / 'third_party/ninja/ninja.exe')
+            self.assertEqual(commands[-3][0], build.XR / 'gradlew.bat')
+            self.assertIn('-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=' + pcvr.as_posix(), commands[-2])
+            self.assertIn('Release', commands[-1])
+        flags = (pcvr / 'args.gn').read_text()
+        self.assertIn('angle_enable_nge_openxr = true', flags)
+        self.assertIn('angle_use_custom_libvulkan = false', flags)
+        self.assertEqual(flags.count('angle_shared_libvulkan = true'), 1)
+        for out in (pcvr, desktop):
+            self.assertIn(r'AMD \$SDK/sdk/include', (out / 'args.gn').read_text())
+            self.assertIn('angle_use_custom_libvulkan = false', (out / 'args.gn').read_text())
+            self.assertEqual((out / 'ffx_backend_vk_x64.dll').read_bytes(), dll.read_bytes())
+        self.assertFalse(self.artifacts.exists())
+
+    def test_windows_desktop_uses_system_loader_without_optional_effects(self):
+        with patch.object(build, 'HOST', 'windows'), patch.object(build, 'run'), \
+                patch.object(Path, 'is_file', return_value=True):
+            for arch in ('x64', 'arm64'):
+                self.invoke('desktop', '--arch', arch, '--generate-only')
+                flags = (self.output / f'desktop-windows-{arch}/args.gn').read_text()
+                self.assertIn('angle_enable_vulkan = true', flags)
+                self.assertIn('angle_use_custom_libvulkan = false', flags)
+                self.assertNotIn('angle_enable_nge_openxr', flags)
+                self.assertNotIn('angle_nge_fsr31_include_dir', flags)
+
+    def test_linux_fsr_accepts_versioned_shared_libraries(self):
+        (self.output / 'sdk/include').mkdir(parents=True)
+        library = self.output / 'backend.so.1.1.4'
+        library.write_bytes(b'ffx')
+        (build.ROOT / 'buildtools/linux64').mkdir(parents=True)
+        (build.ROOT / 'buildtools/linux64/gn').touch()
+        with patch.object(build, 'run'):
+            self.invoke('desktop', '--fsr', str(self.output), '--fsr-library', str(library))
+        out = self.output / 'desktop-linux-x64-fsr'
+        self.assertEqual((out / 'libffx_backend_vk_x64.so').read_bytes(), library.read_bytes())
+        self.assertIn('angle_shared_libvulkan = false', (out / 'args.gn').read_text())
+
+    def test_windows_refuses_foreign_fsr_and_cross_pcvr(self):
+        (self.output / 'sdk/include').mkdir(parents=True)
+        wrong_backend = self.output / 'backend.so'
+        wrong_backend.touch()
+        with patch.object(build, 'HOST', 'windows'):
+            with self.assertRaisesRegex(ValueError, 'FidelityFX .dll'):
+                self.invoke('desktop', '--fsr', str(self.output), '--fsr-library', str(wrong_backend))
+            with self.assertRaisesRegex(ValueError, 'PCVR requires'):
+                self.invoke('pcvr', '--arch', 'arm64', '--generate-only')
+            with patch.object(build, 'CPU', 'arm64'), self.assertRaisesRegex(ValueError, 'PCVR requires'):
+                self.invoke('pcvr', '--generate-only')
+
     def stage(self, system, cpu, revision='abc'):
         name, folder = build.layout(system, cpu)
         path = self.artifacts / name / folder

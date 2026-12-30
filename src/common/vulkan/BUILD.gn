@@ -10,7 +10,8 @@ if (angle_use_wayland) {
 }
 
 declare_args() {
-  angle_use_custom_libvulkan = !is_android && !is_fuchsia && !angle_enable_nge_openxr
+  angle_use_custom_libvulkan =
+      !is_android && !is_fuchsia && !angle_enable_nge_openxr
 
   # On real CrOS devices, we should use the system Vulkan loader. On the
   # ChromeOS-for-Linux build, we should use the built libvulkan because the
@@ -24,8 +25,9 @@ declare_args() {
 # The runtime can enumerate devices itself. Passing handles between two
 # independent Vulkan loaders crashes before session creation on Linux.
 if (angle_enable_nge_openxr && (is_linux || is_win)) {
-  assert(angle_shared_libvulkan && !angle_use_custom_libvulkan,
-         "PCVR requires angle_shared_libvulkan=true and angle_use_custom_libvulkan=false")
+  assert(
+      angle_shared_libvulkan && !angle_use_custom_libvulkan,
+      "PCVR requires angle_shared_libvulkan=true and angle_use_custom_libvulkan=false")
 }
 
 config("angle_libvulkan_config") {
@@ -131,10 +133,12 @@ if (angle_enable_vulkan) {
         public_deps += [ "//third_party/fuchsia-sdk/sdk/pkg/vulkan_layers:VkLayer_image_pipe_swapchain" ]
       }
     } else if (!is_android && !angle_enable_nge_openxr) {
-      # OpenXR and ANGLE must resolve the same system loader. Even a data
-      # dependency puts a private libvulkan next to the PCVR runtime.
+      # A private DLL beside the renderer can override the system loader
+      # imported by the Windows FidelityFX backend.
       if (angle_shared_libvulkan) {
-        data_deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
+        if (!is_win || angle_use_custom_libvulkan) {
+          data_deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
+        }
       } else {
         deps = [ "$angle_vulkan_loader_dir:libvulkan" ]
       }

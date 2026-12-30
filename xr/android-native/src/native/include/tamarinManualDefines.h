@@ -4,6 +4,12 @@
  * are not available to the generated code. Keep this lightweight and isolated.
  */
 
+#if defined(_WIN32)
+/* The generated OpenXR dispatch declares both D3D bindings on Windows. */
+#include <d3d11.h>
+#include <d3d12.h>
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif

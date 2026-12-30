@@ -43,6 +43,17 @@ constexpr char kFsrLibrary[] = "ffx_backend_vk_x64";
 constexpr char kFsrLibrary[] = "libffx_backend_vk_x64";
 #endif
 
+VkDeviceContext MakeFsrDeviceContext(rx::vk::Renderer *renderer)
+{
+#if defined(ANGLE_PLATFORM_WINDOWS)
+    // The Windows SDK links the system Vulkan loader for instance commands.
+    return {renderer->getDevice(), renderer->getPhysicalDevice(), vkGetDeviceProcAddr};
+#else
+    return {renderer->getDevice(), renderer->getPhysicalDevice(), vkGetDeviceProcAddr,
+            vkGetInstanceProcAddr, renderer->getInstance()};
+#endif
+}
+
 class Fsr31Api
 {
   public:
@@ -56,7 +67,7 @@ class Fsr31Api
     Member = reinterpret_cast<decltype(Member)>(library->getSymbol(#Function))
         NGE_FFX_LOAD(scratchSize, ffxGetScratchMemorySizeVK);
         NGE_FFX_LOAD(device, ffxGetDeviceVK);
-        NGE_FFX_LOAD(interface, ffxGetInterfaceVK);
+        NGE_FFX_LOAD(getInterface, ffxGetInterfaceVK);
         NGE_FFX_LOAD(commandList, ffxGetCommandListVK);
         NGE_FFX_LOAD(description, ffxGetImageResourceDescriptionVK);
         NGE_FFX_LOAD(resource, ffxGetResourceVK);
@@ -85,14 +96,14 @@ class Fsr31Api
 
     bool valid() const
     {
-        return scratchSize && device && interface && commandList && description && resource &&
+        return scratchSize && device && getInterface && commandList && description && resource &&
                create && dispatch && destroy && upscalerResources;
     }
 
     std::unique_ptr<angle::Library> library;
     decltype(&ffxGetScratchMemorySizeVK) scratchSize                                     = nullptr;
     decltype(&ffxGetDeviceVK) device                                                     = nullptr;
-    decltype(&ffxGetInterfaceVK) interface                                               = nullptr;
+    decltype(&ffxGetInterfaceVK) getInterface                                            = nullptr;
     decltype(&ffxGetCommandListVK) commandList                                           = nullptr;
     decltype(&ffxGetImageResourceDescriptionVK) description                              = nullptr;
     decltype(&ffxGetResourceVK) resource                                                 = nullptr;
@@ -691,8 +702,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
         mQueue    = mRenderer->getQueue(worker->getPriority());
         constexpr unsigned kContexts =
             1 + FFX_FRAMEINTERPOLATION_CONTEXT_COUNT + FFX_OPTICALFLOW_CONTEXT_COUNT;
-        mDevice = {mRenderer->getDevice(), mRenderer->getPhysicalDevice(), vkGetDeviceProcAddr,
-                   vkGetInstanceProcAddr, mRenderer->getInstance()};
+        mDevice = MakeFsrDeviceContext(mRenderer);
         const FfxDevice device = mApi.device(&mDevice);
         const size_t size      = mApi.scratchSize(mRenderer->getPhysicalDevice(), kContexts);
         auto failed = [&](const char *stage, FfxErrorCode status) {
@@ -711,7 +721,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
         mInterpolationScratch.resize((size + sizeof(std::max_align_t) - 1) /
                                      sizeof(std::max_align_t));
         FfxErrorCode status =
-            mApi.interface(&mSharedBackend, device, mInterpolationScratch.data(), size, kContexts);
+            mApi.getInterface(&mSharedBackend, device, mInterpolationScratch.data(), size, kContexts);
         if (status != FFX_OK)
         {
             return failed("Vulkan interface", status);
@@ -847,8 +857,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
     {
         auto *renderer               = worker->getRenderer();
         constexpr unsigned kContexts = 1 + FFX_FSR3UPSCALER_CONTEXT_COUNT;
-        mDevice = {renderer->getDevice(), renderer->getPhysicalDevice(), vkGetDeviceProcAddr,
-                   vkGetInstanceProcAddr, renderer->getInstance()};
+        mDevice = MakeFsrDeviceContext(renderer);
         const FfxDevice device = mApi.device(&mDevice);
         const size_t size      = mApi.scratchSize(renderer->getPhysicalDevice(), kContexts);
         if (size == 0)
@@ -858,7 +867,7 @@ class VulkanFsr31Scaler final : public TemporalScaler
         mScratch.resize((size + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
         FfxFsr3UpscalerContextDescription description{};
         FfxErrorCode status =
-            mApi.interface(&mUpscaleBackend, device, mScratch.data(), size, kContexts);
+            mApi.getInterface(&mUpscaleBackend, device, mScratch.data(), size, kContexts);
         if (status != FFX_OK ||
             mUpscaleBackend.fpCreateBackendContext(&mUpscaleBackend, FFX_EFFECT_SHAREDRESOURCES,
                                                    nullptr, &mUpscaleSharedId) != FFX_OK)

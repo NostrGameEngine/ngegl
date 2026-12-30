@@ -4100,7 +4100,8 @@ void Renderer::queryDeviceExtensionFeatures(const vk::ExtensionNameList &deviceE
 //
 void Renderer::enableDeviceExtensionsNotPromoted(const vk::ExtensionNameList &deviceExtensionNames)
 {
-#if defined(ANGLE_PLATFORM_LINUX) && defined(__x86_64__)
+#if (defined(ANGLE_PLATFORM_LINUX) && defined(__x86_64__)) || \
+    (defined(ANGLE_PLATFORM_WINDOWS) && defined(_M_X64) && defined(ANGLE_ENABLE_NGE_FSR31))
     // Optional NGX kernels. The compositor checks the driver requirements before dispatch.
     if (IsNvidia(mPhysicalDeviceProperties.vendorID))
     {

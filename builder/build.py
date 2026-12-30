@@ -54,25 +54,34 @@ def native_profile(args):
     ios = args.target.startswith('ios-')
     if ios and (HOST != 'osx' or args.arch != 'arm64'):
         raise ValueError('iOS requires macOS and arm64')
-    if args.target == 'pcvr' and (HOST != 'linux' or args.arch != CPU):
-        raise ValueError('PCVR needs a native Linux build with OpenXR 1.1')
-    if args.fsr and (HOST != 'linux' or args.arch != 'x64'):
-        raise ValueError('The bundled FSR build script targets Linux x64')
+    if args.target == 'pcvr' and (args.arch != CPU or
+                                  (HOST != 'linux' and (HOST, CPU) != ('windows', 'x64'))):
+        raise ValueError('PCVR requires native Linux or Windows x64 with OpenXR 1.1')
+    if args.fsr and (HOST not in ('linux', 'windows') or args.arch != 'x64'):
+        raise ValueError('The FidelityFX Vulkan backend requires Linux or Windows x64')
     name = args.target if ios else HOST
     profile = BUILDER / 'profiles' / f'release-{name}-{args.arch}.gn'
     flags = profile.read_text().rstrip() + '\n'
     if args.target == 'pcvr':
-        if flags.count('angle_shared_libvulkan = false') != 1:
+        if len(re.findall(r'^angle_shared_libvulkan = (true|false)$', flags, re.MULTILINE)) != 1:
             raise ValueError(f'Check the Vulkan loader policy in {profile.name}')
         flags = flags.replace('angle_shared_libvulkan = false', 'angle_shared_libvulkan = true')
-        flags += 'angle_enable_nge_openxr = true\nangle_use_custom_libvulkan = false\n'
+        flags += 'angle_enable_nge_openxr = true\n'
+    if HOST == 'windows' or args.target == 'pcvr':
+        # Windows bundles do not include a private Vulkan loader.
+        flags += 'angle_use_custom_libvulkan = false\n'
     if HOST == 'osx' and args.metal == 'gles31':
         flags += 'angle_metal_enable_gles31 = true\n'
     if args.fsr:
         include = args.fsr.resolve() / 'sdk/include'
         if not include.is_dir():
             raise ValueError(f'No FidelityFX headers in {include}')
-        flags += 'angle_nge_fsr31_include_dir = ' + json.dumps(str(include)) + '\n'
+        if HOST == 'windows' and args.fsr_library.suffix.lower() != '.dll':
+            raise ValueError('Expected a FidelityFX .dll for Windows')
+        if HOST == 'linux' and not re.search(r'\.so(?:\.\d+)*$', args.fsr_library.name):
+            raise ValueError('Expected a FidelityFX .so for Linux')
+        path = json.dumps(include.as_posix(), ensure_ascii=False).replace('$', '\\$')
+        flags += f'angle_nge_fsr31_include_dir = {path}\n'
     if ios:
         metal = subprocess.check_output(['xcrun', '--find', 'metal'], text=True).strip()
         flags += 'angle_metal_toolchain_dir = ' + json.dumps(str(Path(metal).parent)) + '\n'
@@ -117,16 +126,22 @@ def native(args):
         return
     if args.target == 'pcvr':
         # Older build directories may still shadow the runtime's Vulkan loader.
-        if any(out.glob('libvulkan.so*')):
+        if (out / 'vulkan-1.dll').exists() or any(out.glob('libvulkan.so*')):
             raise ValueError(f'Private Vulkan loader in {out}. Use a clean PCVR output directory.')
         bindings(args)
+        # Multi-configuration generators normally put DLLs in a Release subdirectory.
+        config = ['-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=' + out.as_posix()] if HOST == 'windows' else []
         run('cmake', '-S', XR / 'android-native/src/native', '-B', out / 'jni',
-            '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=' + str(out))
-        run('cmake', '--build', out / 'jni', '--parallel', str(args.jobs), '--target', 'openxrjni')
-        if not (out / 'libopenxrjni.so').is_file():
-            raise ValueError('Missing native OpenXR bindings')
+            '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=' + str(out), *config)
+        run('cmake', '--build', out / 'jni', '--config', 'Release', '--parallel', str(args.jobs),
+            '--target', 'openxrjni')
+        jni = out / ('openxrjni.dll' if HOST == 'windows' else 'libopenxrjni.so')
+        if not jni.is_file():
+            raise ValueError(f'Missing native OpenXR bindings at {jni}')
     if args.fsr:
-        shutil.copy2(args.fsr_library, out / 'libffx_backend_vk_x64.so')
+        library = 'ffx_backend_vk_x64.dll' if HOST == 'windows' else 'libffx_backend_vk_x64.so'
+        if args.fsr_library.resolve() != (out / library).resolve():
+            shutil.copy2(args.fsr_library, out / library)
     if args.target == 'desktop' and not args.fsr:
         stage_desktop(out, args.arch, args.metal)
     print(f'NGEGL_PATH={out}')
@@ -247,7 +262,7 @@ def main():
             ('bindings', 'Generate PCVR binding JARs without a native build'),
             ('quest', 'Build the standalone Android GLES AAR and the OpenXR API JAR'),
             ('xr-test', 'Run host-side OpenXR binding tests'),
-            ('pcvr', 'Build Linux Vulkan, OpenXR JNI and PCVR bindings')):
+            ('pcvr', 'Build Vulkan, OpenXR JNI and PCVR bindings on Linux or Windows x64')):
         target = targets.add_parser(name, help=description)
         target.add_argument('--engine', type=Path, help='Engine checkout, defaults to ../ngengine-pipe')
         target.add_argument('--offline', action='store_true', help='Use the Gradle cache only')
@@ -267,7 +282,7 @@ def main():
             target.add_argument('--metal', choices=('gles30', 'gles31'), default='gles31')
         if target in (desktop, pcvr):
             target.add_argument('--fsr', type=Path, help='FidelityFX checkout containing sdk/include')
-            target.add_argument('--fsr-library', type=Path, help='Matching libffx_backend_vk_x64.so')
+            target.add_argument('--fsr-library', type=Path, help='Matching Vulkan backend .so or .dll')
     targets.add_parser('sync', help='Use depot_tools to fetch the dependencies of this checkout')
     bundle = targets.add_parser('package', help='Package staged native libraries for Maven')
     bundle.add_argument('version')

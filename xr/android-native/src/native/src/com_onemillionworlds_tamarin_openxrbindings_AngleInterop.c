@@ -8,7 +8,11 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -42,7 +46,11 @@ typedef struct EGLJmeNativeHandles {
 typedef void *(*eglGetProcAddress_fn)(const char *);
 
 static eglGetProcAddress_fn load_eglGetProcAddress(void) {
-#ifdef __ANDROID__
+#ifdef _WIN32
+    /* Query the same EGL instance that created the renderer's context. */
+    HMODULE egl = GetModuleHandleW(L"libEGL.dll");
+    return egl ? (eglGetProcAddress_fn)GetProcAddress(egl, "eglGetProcAddress") : NULL;
+#elif defined(__ANDROID__)
     /* On Android libEGL is always present; direct link is fine, but keep the
      * dynamic path for symmetry and testability. */
     void *lib = dlopen("libEGL.so", RTLD_NOW | RTLD_LOCAL);

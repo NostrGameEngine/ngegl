@@ -51,17 +51,27 @@ if (ANDROID)
     target_link_libraries(openxrjni PRIVATE android log GLESv3 EGL ${CMAKE_DL_LIBS})
 else()
     enable_language(CXX)
-    target_sources(openxrjni PRIVATE src/OpenXrVulkan.cpp)
+    target_sources(openxrjni PRIVATE src/OpenXrVulkan.cpp
+        src/com_onemillionworlds_tamarin_openxrbindings_AngleInterop.c)
     target_compile_features(openxrjni PRIVATE cxx_std_17)
     find_package(JNI REQUIRED)
-    find_path(VULKAN_HEADERS vulkan/vulkan_core.h REQUIRED)
+    find_path(VULKAN_HEADERS vulkan/vulkan_core.h
+        HINTS "$ENV{VULKAN_SDK}/Include" "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/vulkan-headers/src/include"
+        REQUIRED)
     # The generated dispatch uses Android logging even on desktop.
     target_include_directories(openxrjni PRIVATE ${JNI_INCLUDE_DIRS} ${VULKAN_HEADERS}
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../../include
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../sim/stub)
     if (UNIX)
-        target_sources(openxrjni PRIVATE src/com_onemillionworlds_tamarin_openxrbindings_AngleInterop.c)
         target_link_libraries(openxrjni PRIVATE ${CMAKE_DL_LIBS})
+    elseif (WIN32)
+        get_target_property(loader_type OpenXR::openxr_loader TYPE)
+        if (loader_type STREQUAL "SHARED_LIBRARY")
+            add_custom_command(TARGET openxrjni POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    $<TARGET_FILE:OpenXR::openxr_loader> $<TARGET_FILE_DIR:openxrjni>
+                VERBATIM)
+        endif()
     endif()
 endif()
 

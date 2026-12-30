@@ -7,7 +7,7 @@
 
 namespace nge
 {
-// Pinned Linux NGX 310.9.16 requirements shared by SR and Ray Reconstruction.
+// Pinned NGX 310.9.16 requirements shared by SR and Ray Reconstruction.
 // Vulkan 1.2 provides properties2 and buffer device address. ANGLE checks the feature bit.
 inline constexpr const char *kNgxDeviceExtensions[] = {
     "VK_NVX_binary_import", "VK_NVX_image_view_handle", VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME};

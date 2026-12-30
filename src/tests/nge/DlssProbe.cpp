@@ -4,16 +4,35 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <dlfcn.h>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
     if (argc != 2)
     {
-        fprintf(stderr, "Usage: nge-dlss-probe /path/to/libnge_dlss.so\n");
+        fprintf(stderr, "Usage: nge-dlss-probe <path to NGX module>\n");
         return 2;
     }
+#ifdef _WIN32
+    HMODULE lib = LoadLibraryW(argv[1]);
+    auto entry = lib ? reinterpret_cast<decltype(&ngeDlssV1)>(GetProcAddress(lib, "ngeDlssV1"))
+                     : nullptr;
+    if (!entry)
+    {
+        fprintf(stderr, "NGE probe: cannot load NGX module or entry point (Win32 %lu)\n",
+                GetLastError());
+        return 2;
+    }
+#else
     void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
     auto entry = lib ? reinterpret_cast<decltype(&ngeDlssV1)>(dlsym(lib, "ngeDlssV1")) : nullptr;
     if (!entry)
@@ -21,6 +40,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "NGE probe: %s\n", dlerror());
         return 2;
     }
+#endif
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = "NGE DLSS probe";
     app.apiVersion = VK_API_VERSION_1_2;
@@ -93,7 +113,11 @@ int main(int argc, char **argv)
             break;
     }
     vkDestroyInstance(instance, nullptr);
+#ifdef _WIN32
+    FreeLibrary(lib);
+#else
     dlclose(lib);
+#endif
     fprintf(stderr, "NGE probe: %s\n", status ? "NGX unavailable" : "initialization and shutdown OK");
     return status;
 }

@@ -1,11 +1,18 @@
 // Copyright 2026 Nostr Game Engine contributors. BSD-style license, see LICENSE.
-// Optional Linux NGX module. No dependency on libvulkan or NGX in ANGLE itself.
+// Optional NGX module. No dependency on libvulkan or NGX in ANGLE itself.
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 #include "NgeDlss.h"
 
 #include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_helpers_vk.h>
 #include <nvsdk_ngx_helpers_dlssd_vk.h>
-#include <dlfcn.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -94,18 +101,35 @@ void *Create(const Device &d) try
         fprintf(stderr, "NGE NGX checking Vulkan extensions\n");
     if ((gUsers && gDevice != d.device) || !RequiredExtensions(d))
         return nullptr;
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    HMODULE module = nullptr;
+    const wchar_t *base = _wgetenv(L"LOCALAPPDATA");
+    if (!base || !fs::path(base).is_absolute() ||
+        !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&ngeDlssV1), &module))
+        return nullptr;
+    std::wstring filename(32768, L'\0');
+    DWORD length = GetModuleFileNameW(module, filename.data(), static_cast<DWORD>(filename.size()));
+    if (!length || length >= filename.size())
+        return nullptr;
+    filename.resize(length);
+    auto directory = fs::path(filename).parent_path().wstring();
+    auto cache = fs::path(base) / "ngegl" / "ngx";
+#else
     Dl_info module{};
     const char *base = getenv("XDG_CACHE_HOME");
     const char *home = getenv("HOME");
     if ((!base && !home) || !dladdr(reinterpret_cast<void *>(&ngeDlssV1), &module))
         return nullptr;
-    namespace fs = std::filesystem;
+    auto directory = fs::canonical(module.dli_fname).parent_path().wstring();
     auto cache = (base && *base == '/' ? fs::path(base) : fs::path(home ? home : "") / ".cache") /
                  "ngegl" / "ngx";
     if (!cache.is_absolute())
         return nullptr;
+#endif
     fs::create_directories(cache);
-    auto directory = fs::canonical(module.dli_fname).parent_path().wstring();
     auto data = cache.wstring();
     auto path = directory.c_str();
     NVSDK_NGX_FeatureCommonInfo common{};
@@ -365,7 +389,11 @@ int Record(void *opaque, VkCommandBuffer cmd, const Frame &f)
 }  // namespace
 }  // namespace nge
 
-extern "C" __attribute__((visibility("default"))) const nge::Dlss *ngeDlssV1()
+extern "C"
+#ifndef _WIN32
+__attribute__((visibility("default")))
+#endif
+const nge::Dlss *ngeDlssV1()
 {
     static const nge::Dlss api{nge::Create,
         [](void *p) { return static_cast<nge::Session *>(p)->rr; }, nge::Record,
