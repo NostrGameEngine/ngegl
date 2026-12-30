@@ -50,8 +50,10 @@ jobs:
             11
             21
       - uses: gradle/actions/setup-gradle@v4
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Install Android build dependencies
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - name: Test generators and build OpenXR publications
         working-directory: xr
         env:
