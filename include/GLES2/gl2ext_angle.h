@@ -615,6 +615,15 @@ GL_APICALL void GL_APIENTRY glGetFramebufferPixelLocalStorageParameteruivANGLE (
 #endif /* GL_ANGLE_shader_pixel_local_storage */
 
 
+// These entry points are exported directly rather than through the generated .def file.
+// On Windows the first declaration must carry the same export attribute as the definition.
+#if defined(_WIN32) && defined(LIBGLESV2_IMPLEMENTATION)
+#    include <export.h>
+#    define GL_NGE_APICALL ANGLE_EXPORT
+#else
+#    define GL_NGE_APICALL GL_APICALL
+#endif
+
 #ifndef GL_NGE_adaptive_shading_rate
 #define GL_NGE_adaptive_shading_rate 1
 #define GL_SHADING_RATE_MOTION_ZW_BIT_NGE 0x00000001
@@ -622,8 +631,8 @@ GL_APICALL void GL_APIENTRY glGetFramebufferPixelLocalStorageParameteruivANGLE (
 typedef void (GL_APIENTRYP PFNGLGENERATEADAPTIVESHADINGRATENGEPROC)(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight);
 typedef void (GL_APIENTRYP PFNGLGENERATEADAPTIVESHADINGRATEGUIDEDNGEPROC)(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight, GLuint depth, GLuint normals, GLuint materials, GLbitfield flags);
 #ifdef GL_GLEXT_PROTOTYPES
-GL_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight);
-GL_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateGuidedNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight, GLuint depth, GLuint normals, GLuint materials, GLbitfield flags);
+GL_NGE_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight);
+GL_NGE_APICALL void GL_APIENTRY glGenerateAdaptiveShadingRateGuidedNGE(GLuint previousColor, GLuint motion, GLuint outputRate, GLsizei tileWidth, GLsizei tileHeight, GLuint depth, GLuint normals, GLuint materials, GLbitfield flags);
 #endif
 #endif
 
@@ -646,12 +655,12 @@ typedef void (GL_APIENTRYP PFNGLGETMESHPROGRAMIVNGEPROC)(GLuint pipeline, GLenum
 typedef void (GL_APIENTRYP PFNGLDRAWMESHTASKSNGEPROC)(GLuint pipeline, GLuint x, GLuint y, GLuint z);
 typedef void (GL_APIENTRYP PFNGLDRAWMESHTASKSINDIRECTNGEPROC)(GLuint pipeline, GLintptr offset, GLuint maxGroups);
 #ifdef GL_GLEXT_PROTOTYPES
-GL_APICALL GLuint GL_APIENTRY glCreateMeshProgramNGE(const GLchar *taskSource, const GLchar *meshSource, const GLchar *fragmentSource, GLuint maxMeshGroupsPerTask, GLsizei logSize, GLchar *log);
-GL_APICALL void GL_APIENTRY glDeleteMeshProgramNGE(GLuint pipeline);
-GL_APICALL GLuint GL_APIENTRY glGetMeshProgramStageNGE(GLuint pipeline, GLenum stage);
-GL_APICALL void GL_APIENTRY glGetMeshProgramivNGE(GLuint pipeline, GLenum pname, GLint *value);
-GL_APICALL void GL_APIENTRY glDrawMeshTasksNGE(GLuint pipeline, GLuint x, GLuint y, GLuint z);
-GL_APICALL void GL_APIENTRY glDrawMeshTasksIndirectNGE(GLuint pipeline, GLintptr offset, GLuint maxGroups);
+GL_NGE_APICALL GLuint GL_APIENTRY glCreateMeshProgramNGE(const GLchar *taskSource, const GLchar *meshSource, const GLchar *fragmentSource, GLuint maxMeshGroupsPerTask, GLsizei logSize, GLchar *log);
+GL_NGE_APICALL void GL_APIENTRY glDeleteMeshProgramNGE(GLuint pipeline);
+GL_NGE_APICALL GLuint GL_APIENTRY glGetMeshProgramStageNGE(GLuint pipeline, GLenum stage);
+GL_NGE_APICALL void GL_APIENTRY glGetMeshProgramivNGE(GLuint pipeline, GLenum pname, GLint *value);
+GL_NGE_APICALL void GL_APIENTRY glDrawMeshTasksNGE(GLuint pipeline, GLuint x, GLuint y, GLuint z);
+GL_NGE_APICALL void GL_APIENTRY glDrawMeshTasksIndirectNGE(GLuint pipeline, GLintptr offset, GLuint maxGroups);
 #endif
 #endif
 
@@ -659,7 +668,7 @@ GL_APICALL void GL_APIENTRY glDrawMeshTasksIndirectNGE(GLuint pipeline, GLintptr
 #define GL_NGE_hierarchical_depth 1
 typedef void (GL_APIENTRYP PFNGLGENERATEHIZNGEPROC)(GLuint source, GLuint destination, GLenum reduction);
 #ifdef GL_GLEXT_PROTOTYPES
-GL_APICALL void GL_APIENTRY glGenerateHiZNGE(GLuint source, GLuint destination, GLenum reduction);
+GL_NGE_APICALL void GL_APIENTRY glGenerateHiZNGE(GLuint source, GLuint destination, GLenum reduction);
 #endif
 #endif
 
@@ -680,10 +689,10 @@ typedef GLuint (GL_APIENTRYP PFNGLCREATEDENOISERNGEPROC)(void);
 typedef void (GL_APIENTRYP PFNGLDELETEDENOISERNGEPROC)(GLuint handle);
 typedef GLboolean (GL_APIENTRYP PFNGLDENOISEREFLECTIONSNGEPROC)(GLuint handle, const GLReflectionInputsNGE *inputs);
 #ifdef GL_GLEXT_PROTOTYPES
-GL_APICALL GLuint GL_APIENTRY glCreateDenoiserNGE(void);
-GL_APICALL void GL_APIENTRY glDeleteDenoiserNGE(GLuint handle);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseNGE(const GLDiffuseInputsNGE *inputs);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionInputsNGE *inputs);
+GL_NGE_APICALL GLuint GL_APIENTRY glCreateDenoiserNGE(void);
+GL_NGE_APICALL void GL_APIENTRY glDeleteDenoiserNGE(GLuint handle);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseNGE(const GLDiffuseInputsNGE *inputs);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsNGE(GLuint handle, const GLReflectionInputsNGE *inputs);
 #endif
 #endif
 

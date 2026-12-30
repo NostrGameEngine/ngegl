@@ -44,11 +44,11 @@ typedef GLboolean (GL_APIENTRYP PFNGLDENOISEDIFFUSEWITHSMOOTHINGNGEPROC)(const G
 typedef GLboolean (GL_APIENTRYP PFNGLDENOISEDIFFUSEWITHHISTORYNGEPROC)(const GLDiffuseHistoryNGE *settings);
 typedef GLboolean (GL_APIENTRYP PFNGLDENOISEMERGEDREFLECTIONSNGEPROC)(GLuint handle, const GLMergedReflectionFilterNGE *settings);
 #ifdef GL_GLEXT_PROTOTYPES
-GL_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithSmoothingNGE(const GLDiffuseFilterNGE *settings);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithHistoryNGE(const GLDiffuseHistoryNGE *settings);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseMergedReflectionsNGE(GLuint handle, const GLMergedReflectionFilterNGE *settings);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithStrengthNGE(const GLDiffuseSettingsNGE *settings);
-GL_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsWithStrengthNGE(GLuint handle, const GLReflectionSettingsNGE *settings);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithSmoothingNGE(const GLDiffuseFilterNGE *settings);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithHistoryNGE(const GLDiffuseHistoryNGE *settings);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseMergedReflectionsNGE(GLuint handle, const GLMergedReflectionFilterNGE *settings);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseDiffuseWithStrengthNGE(const GLDiffuseSettingsNGE *settings);
+GL_NGE_APICALL GLboolean GL_APIENTRY glDenoiseReflectionsWithStrengthNGE(GLuint handle, const GLReflectionSettingsNGE *settings);
 #endif
 #ifdef __cplusplus
 }

@@ -37,6 +37,15 @@ jobs:
       - run: |
           [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
           python3 builder/test_build.py
+      - name: Check Windows GL export declarations before building the SDKs
+        run: |
+          for arch in x86_64 aarch64; do
+            clang++ -target "$arch-pc-windows-msvc" -ffreestanding -Werror -fsyntax-only -x c++ \
+              -Iinclude -Isrc -DGL_GLEXT_PROTOTYPES -DGL_APICALL= -DGL_API= \
+              -DLIBANGLE_IMPLEMENTATION -DLIBGLESV2_IMPLEMENTATION \
+              -include angle_gl.h -include libGLESv2/mesh/MeshShader.h \
+              -include libGLESv2/effects/ImageEffects.h /dev/null
+          done
 
   xr:
     needs: verify
