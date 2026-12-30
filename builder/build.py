@@ -264,7 +264,7 @@ def main():
             ('xr-test', 'Run host-side OpenXR binding tests'),
             ('pcvr', 'Build Vulkan, OpenXR JNI and PCVR bindings on Linux or Windows x64')):
         target = targets.add_parser(name, help=description)
-        target.add_argument('--engine', type=Path, help='Engine checkout, defaults to ../ngengine-pipe')
+        target.add_argument('--engine', type=Path, help='Source checkout containing the nge-xr-api module')
         target.add_argument('--offline', action='store_true', help='Use the Gradle cache only')
         if name == 'quest':
             target.add_argument('--release', action='store_true')
@@ -293,7 +293,7 @@ def main():
     if hasattr(args, 'engine') and not getattr(args, 'generate_only', False):
         engine = (args.engine or ROOT.parent / 'ngengine-pipe').resolve()
         if not (engine / 'nge-xr-api').is_dir():
-            parser.error('Specify --engine pointing at the engine with nge-xr-api')
+            parser.error('Specify --engine pointing at a checkout containing nge-xr-api')
         if args.engine or args.target in ('bindings', 'pcvr'):
             args.engine = engine
     if args.target == 'package':

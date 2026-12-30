@@ -359,12 +359,9 @@ def format_md_gpu_info(gpu_data):
 
 
 def format_md_link(ext_info, link_template):
-    if ext_info['full_name'] in ('GL_NGE_adaptive_shading_rate', 'GL_NGE_denoiser', 'GL_NGE_hierarchical_depth'):
-        return '[%s](GL_NGE_image_effects.md)' % ext_info['full_name']
-    if ext_info['full_name'] == 'GL_NGE_mesh_shader':
-        return '[GL_NGE_mesh_shader](GL_NGE_mesh_shader.md)'
-    if ext_info['full_name'] == 'GL_NGE_bindless_texture':
-        return '[GL_NGE_bindless_texture](GL_NGE_bindless_texture.md)'
+    name = ext_info['full_name']
+    if name.startswith('GL_NGE_'):
+        return '[%s](%s.md)' % (name, name)
     return link_template.format(**ext_info)
 
 
