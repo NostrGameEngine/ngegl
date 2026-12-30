@@ -38,7 +38,7 @@ def bindings(args):
         command.extend(['-PincludeXr=true', '-PngeEngineDir=' + str(args.engine)])
     if args.target == 'quest':
         variant = 'Release' if args.release else 'Debug'
-        run(*command, ':openxr:jar', ':android-native:assemble' + variant, cwd=XR)
+        run(*command, '-PstandaloneAar=true', ':openxr:jar', ':android-native:assemble' + variant, cwd=XR)
         print(XR / 'android-native/build/outputs/aar')
         print(XR / 'openxr/build/libs')
     elif args.target == 'xr-test':
@@ -88,6 +88,20 @@ def native_profile(args):
     return flags
 
 
+def effect_files(system, effects):
+    files = set()
+    if effects not in ('base', 'fsr', 'fsr-dlss') or (effects != 'base' and system not in ('linux', 'windows')):
+        raise ValueError(f'Unsupported effects profile {system}/{effects}')
+    if effects != 'base':
+        files.update(['FidelityFX-LICENSE.txt', 'ffx_backend_vk_x64.dll' if system == 'windows'
+                      else 'libffx_backend_vk_x64.so'])
+    if effects == 'fsr-dlss':
+        files.add('NVIDIA-DLSS-LICENSE.txt')
+        files.update(['libnge_dlss.dll', 'nvngx_dlss.dll', 'nvngx_dlssd.dll'] if system == 'windows' else
+                     ['libnge_dlss.so', 'libnvidia-ngx-dlss.so.310.9.16', 'libnvidia-ngx-dlssd.so.310.9.16'])
+    return files
+
+
 def native(args):
     flags = native_profile(args)
     ios = args.target.startswith('ios-')
@@ -113,22 +127,32 @@ def native(args):
     if HOST == 'osx':
         check_metal_profile(gn, out, args.metal)
     ninja = ROOT / 'third_party/ninja' / ('ninja.exe' if HOST == 'windows' else 'ninja')
-    run(ninja, '-C', out, '-j', str(args.jobs), 'libEGL', 'libGLESv2')
+    libraries = ['libEGL', 'libGLESv2']
     if ios:
-        for lib in ('libEGL', 'libGLESv2'):
+        libraries.append('libfeature_support')
+    run(ninja, '-C', out, '-j', str(args.jobs), *libraries)
+    if ios:
+        for lib in libraries:
             binary = out / (lib + '.framework') / lib
             run('lipo', binary, '-verify_arch', 'arm64')
             info = subprocess.check_output(['xcrun', 'vtool', '-show-build', binary], text=True)
             expected = 'IOS' if args.target == 'ios-device' else 'IOSSIMULATOR'
             if not re.search(r'platform\s+' + expected + r'\s*$', info, re.MULTILINE):
                 raise ValueError(f'Expected {expected} for {binary}')
+        (out / 'NGEGL_REVISION').write_text(revision() + '\n')
         print(out)
         return
     if args.target == 'pcvr':
         # Older build directories may still shadow the runtime's Vulkan loader.
         if (out / 'vulkan-1.dll').exists() or any(out.glob('libvulkan.so*')):
             raise ValueError(f'Private Vulkan loader in {out}. Use a clean PCVR output directory.')
-        bindings(args)
+        if args.prepared_jni:
+            native_dir = XR / 'android-native/src'
+            dispatch = native_dir / 'main/generated/native/src/com_onemillionworlds_tamarin_openxrbindings_XR10.c'
+            if not dispatch.is_file():
+                raise ValueError('Missing generated OpenXR dispatch')
+        else:
+            bindings(args)
         # Multi-configuration generators normally put DLLs in a Release subdirectory.
         config = ['-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE=' + out.as_posix()] if HOST == 'windows' else []
         run('cmake', '-S', XR / 'android-native/src/native', '-B', out / 'jni',
@@ -142,8 +166,14 @@ def native(args):
         library = 'ffx_backend_vk_x64.dll' if HOST == 'windows' else 'libffx_backend_vk_x64.so'
         if args.fsr_library.resolve() != (out / library).resolve():
             shutil.copy2(args.fsr_library, out / library)
-    if args.target == 'desktop' and not args.fsr:
-        stage_desktop(out, args.arch, args.metal)
+        if args.bundle_fsr:
+            shutil.copyfile(args.fsr / 'sdk/LICENSE.txt', out / 'FidelityFX-LICENSE.txt')
+            if args.dlss_sdk:
+                run(sys.executable, ROOT / 'scripts/build_nge_dlss.py', args.dlss_sdk, out)
+            profile = 'fsr-dlss' if args.dlss_sdk else 'fsr'
+            stage_desktop(out, args.arch, args.metal, args.target == 'pcvr', profile)
+    else:
+        stage_desktop(out, args.arch, args.metal, args.target == 'pcvr')
     print(f'NGEGL_PATH={out}')
 
 
@@ -172,10 +202,19 @@ def library_digest(file):
     return digest.hexdigest()
 
 
-def stage_desktop(out, arch, profile):
+def revision():
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+
+
+def stage_desktop(out, arch, profile, pcvr=False, effects='base'):
     classifier, folder = layout(HOST, arch)
-    stage = OUTPUT / 'artifacts' / classifier / folder
+    stage = OUTPUT / ('pcvr' if pcvr else 'artifacts') / classifier / folder
     files = [out / (base + '.' + EXTENSIONS[HOST]) for base in ('libEGL', 'libGLESv2')]
+    files.extend(out / name for name in sorted(effect_files(HOST, effects)))
+    if pcvr:
+        files.append(out / ('openxrjni.dll' if HOST == 'windows' else 'libopenxrjni.so'))
+        if HOST == 'windows' and (out / 'openxr_loader.dll').is_file():
+            files.append(out / 'openxr_loader.dll')
     if HOST == 'windows':
         for pattern in ('d3dcompiler*.dll', 'dxcompiler*.dll', 'dxil*.dll'):
             files.extend(out.glob(pattern))
@@ -187,8 +226,8 @@ def stage_desktop(out, arch, profile):
             raise ValueError(f'Missing runtime library {file}')
         if HOST == 'osx':
             run('lipo', file, '-verify_arch', folder.name)
-    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-    manifest = {'revision': source, 'classifier': classifier, 'gn_args': (out / 'args.gn').read_text(),
+    manifest = {'revision': revision(), 'classifier': classifier, 'effects': effects,
+                'gn_args': (out / 'args.gn').read_text(),
                 'sha256': {f.name: library_digest(f) for f in files}}
     if HOST == 'osx':
         manifest['metal'] = profile
@@ -202,13 +241,18 @@ def stage_desktop(out, arch, profile):
 
 def package(args):
     # Read only approved native libraries. Never package out/ or SDK files wholesale.
+    if args.artifact is None:
+        args.artifact = 'ngegl-pcvr-natives' if args.pcvr else 'ngegl-natives'
+    base = args.input or OUTPUT / ('pcvr' if args.pcvr else 'artifacts')
     entries = {}
     revisions = set()
     profiles = set()
     for system, extension in EXTENSIONS.items():
         for arch in ('x64', 'arm64'):
+            if args.pcvr and (system == 'osx' or arch != 'x64'):
+                continue
             classifier, folder = layout(system, arch)
-            stage = args.input / classifier / folder
+            stage = base / classifier / folder
             if not stage.is_dir() and not args.require_all:
                 continue
             manifest = stage / 'ANGLE_BUILD_MANIFEST.json'
@@ -219,14 +263,25 @@ def package(args):
             if system == 'osx':
                 profiles.add(data['metal'])
             required = {'libEGL.' + extension, 'libGLESv2.' + extension}
+            effects = data.get('effects', 'base')
+            if effects != 'base' and (arch != 'x64' or 'angle_nge_fsr31_include_dir =' not in data['gn_args']):
+                raise ValueError(f'Invalid Vulkan effects configuration in {manifest}')
+            required.update(effect_files(system, effects))
+            if args.pcvr:
+                required.add('openxrjni.dll' if system == 'windows' else 'libopenxrjni.so')
+                if 'angle_enable_nge_openxr = true' not in data['gn_args'].splitlines():
+                    raise ValueError(f'OpenXR was not enabled in {manifest}')
             if not required.issubset(data['sha256']):
-                raise ValueError(f'Missing EGL or GLES library in {manifest}')
+                raise ValueError(f'Missing required runtime file in {manifest}')
             files = [manifest, stage / 'LICENSE.ANGLE']
+            if args.pcvr and (stage / 'LICENSE.OpenXR').is_file():
+                files.append(stage / 'LICENSE.OpenXR')
             for name, digest in data['sha256'].items():
                 file = stage / name
                 linux_alias = system == 'linux' and LINUX_SONAME.fullmatch(name)
                 compiler = system == 'windows' and re.fullmatch(r'(?:d3dcompiler|dxcompiler|dxil)[\w.-]*\.dll', name)
-                if name not in required and not linux_alias and not compiler:
+                loader = args.pcvr and system == 'windows' and name == 'openxr_loader.dll'
+                if name not in required and not linux_alias and not compiler and not loader:
                     raise ValueError(f'Unexpected library {name}')
                 if library_digest(file) != digest:
                     raise ValueError(f'Native library changed since staging: {file}')
@@ -270,6 +325,8 @@ def main():
             target.add_argument('--release', action='store_true')
         if name == 'pcvr':
             pcvr = target
+            target.add_argument('--prepared-jni', action='store_true',
+                                help='Reuse generated JNI sources from the XR build')
     desktop = targets.add_parser('desktop', help='Build and stage the native desktop renderer')
     device = targets.add_parser('ios-device', help='Build iOS frameworks')
     simulator = targets.add_parser('ios-simulator', help='Build arm64 simulator frameworks')
@@ -281,18 +338,21 @@ def main():
         if target != pcvr:
             target.add_argument('--metal', choices=('gles30', 'gles31'), default='gles31')
         if target in (desktop, pcvr):
+            target.add_argument('--bundle-fsr', action='store_true', help='Stage the FSR backend and license')
+            target.add_argument('--dlss-sdk', type=Path, help='Build and stage the optional DLSS SDK plugin')
             target.add_argument('--fsr', type=Path, help='FidelityFX checkout containing sdk/include')
             target.add_argument('--fsr-library', type=Path, help='Matching Vulkan backend .so or .dll')
     targets.add_parser('sync', help='Use depot_tools to fetch the dependencies of this checkout')
     bundle = targets.add_parser('package', help='Package staged native libraries for Maven')
     bundle.add_argument('version')
-    bundle.add_argument('--artifact', default='ngegl-natives')
-    bundle.add_argument('--input', type=Path, default=OUTPUT / 'artifacts')
-    bundle.add_argument('--require-all', action='store_true', help='Require all six desktop classifiers')
+    bundle.add_argument('--artifact')
+    bundle.add_argument('--input', type=Path)
+    bundle.add_argument('--pcvr', action='store_true', help='Package only OpenXR-enabled PCVR runtimes')
+    bundle.add_argument('--require-all', action='store_true', help='Require every classifier for the selected module')
     args = parser.parse_args()
-    if hasattr(args, 'engine') and not getattr(args, 'generate_only', False):
+    if hasattr(args, 'engine') and not (getattr(args, 'generate_only', False) or getattr(args, 'prepared_jni', False)):
         engine = (args.engine or ROOT.parent / 'ngengine-pipe').resolve()
-        if not (engine / 'nge-xr-api').is_dir():
+        if (args.engine or args.target in ('bindings', 'pcvr')) and not (engine / 'nge-xr-api').is_dir():
             parser.error('Specify --engine pointing at a checkout containing nge-xr-api')
         if args.engine or args.target in ('bindings', 'pcvr'):
             args.engine = engine
@@ -317,6 +377,10 @@ def main():
             parser.error('Choose a supported build host and a positive job count')
         if bool(args.fsr) != bool(getattr(args, 'fsr_library', None)):
             parser.error('Pass --fsr and --fsr-library together')
+        if getattr(args, 'bundle_fsr', False) and not args.fsr:
+            parser.error('--bundle-fsr requires --fsr and --fsr-library')
+        if getattr(args, 'dlss_sdk', None) and (not args.bundle_fsr or args.target != 'desktop'):
+            parser.error('--dlss-sdk requires a desktop --bundle-fsr build')
         if args.fsr and not args.fsr_library.is_file():
             parser.error('Missing FSR backend library')
         native(args)

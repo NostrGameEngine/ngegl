@@ -30,21 +30,21 @@ JARs store them under `native/angle/<system>/<cpu>`. On Linux and Windows x64, p
 the SDK checkout and `--fsr-library` with the matching Vulkan backend (`.so` or `.dll`).
 See [FSR builds](../doc/EGL_NGE_compositor.md#building-the-vulkan-effects) and
 [optional NVIDIA reconstruction](../doc/EGL_NGE_compositor.md#optional-nvidia-reconstruction).
-These SDK-specific builds stay outside the generic Maven bundles.
+Local SDK builds only enter the Maven bundle when you add `--bundle-fsr`.
 
 ## OpenXR
 
 The [OpenXR module](../xr/README.md) contains the Java bindings, JNI sources,
 Android GLES implementation and Vulkan bridge. Use a full JDK with a Java 21
 toolchain and an Android SDK. Set `ANDROID_HOME` and install the NDK for
-Android builds. The Java bindings need the `nge-xr-api` contracts. Pass
+Android builds. The portable XR contracts are included. Pass
 `--engine /path/to/checkout` for an explicit source build, including the
 `nge-xr` and `jme3-lwjgl3` modules for PCVR. Use `--offline` with a populated
 Gradle cache.
 
 | Command after `python3 builder/build.py` | Output |
 | --- | --- |
-| `xr-test` | Host binding and portable contract tests with the default checkout |
+| `xr-test` | Host binding and portable contract tests from this checkout |
 | `quest` | OpenXR API JAR under `xr/openxr/build/libs` and arm64 AAR under `xr/android-native/build/outputs/aar` |
 | `quest --release` | Release AAR and the API JAR |
 | `bindings` | PCVR JARs under `xr/pcvr/build/bindings` |
@@ -60,26 +60,87 @@ directory aside before rebuilding. A private loader can override the one used
 by the OpenXR runtime.
 Use the same FSR options as on desktop to enable per-eye FSR.
 
-## Bundles and publishing
+## Maven bundles
 
-`desktop` stages a single classifier at a time in `out/builder/artifacts`.
-`package VERSION` verifies the per-library hashes and renderer revision and
-writes classifier JARs plus a combined JAR to `out/builder/dist/VERSION`.
-Use `--input` for collected classifier directories and `--require-all` to
-require all six desktop targets. The [workflow](../.github/workflows/renderer.yml)
-checks the builder on pull requests and pushes to master. Run it manually to
-build all six bundles without publishing. To check the local publication metadata
-after packaging, run
+[GitHub Actions](../.github/workflows/renderer.yml) checks the builder and XR on pull
+requests. Pushes to `master` and manual runs also build the native matrix. Download
+`ngegl-maven-VERSION` and extract it to a local directory. Its root contains `org/`,
+POMs, Maven metadata, checksums and runtime files. No registry credentials are needed
+to use an extracted repository.
 
-```sh
-VERSION=0.0.0-SNAPSHOT bash xr/gradlew -p builder/publish generatePomFileForRendererNativesPublication
+| Maven module | Contents |
+| --- | --- |
+| `org.ngengine:ngegl-natives` | EGL and GLES for Windows, Linux and macOS, each x64 and arm64 |
+| `org.ngengine:ngegl-pcvr-natives` | OpenXR-enabled EGL, GLES and JNI for Windows and Linux x64 |
+| `org.ngengine:ngegl-ios` | iOS 18 Metal GLES 3.1 XCFrameworks for arm64 devices and simulators |
+| `org.ngengine:nge-xr-api` | Portable Java 11 contracts |
+| `org.ngengine.xr:xr-openxr` | Java bindings and session management, depends on `nge-xr-api` |
+| `org.ngengine.xr:xr-android` | Quest arm64 AAR, depends on `xr-openxr` and the Khronos Android loader |
+| `org.ngengine.xr:xr-pcvr` | Optional Java 21 display adapter, requires compatible host modules |
+
+For example, to load only Linux x64 desktop libraries, use Gradle with
+
+```groovy
+repositories {
+    maven { url = uri('/absolute/path/to/extracted/repository') }
+    mavenCentral()
+}
+dependencies {
+    runtimeOnly 'org.ngengine:ngegl-natives:0.0.0-SNAPSHOT:natives-linux'
+}
 ```
 
-The Gradle publication defaults to `org.ngengine:ngegl-natives`. Pass the
-same value in `package --artifact` and `ARTIFACT_ID` to override the artifact ID.
-The available destinations are staging (`-PreleaseCandidate=true` with a
-final version), the project registry, GitHub Packages and Sonatype.
-Publication is a separate explicit Gradle operation. Review the POM and the
-release contents before publishing.
+Omit the classifier for a single JAR containing all supported architectures.
+The classifiers are `natives-linux`, `natives-windows` and `natives-macos` with
+`-arm64` appended for ARM64. Choose one native module per application. The PCVR
+module uses the system Vulkan loader. Its libraries have the same paths as
+desktop EGL and GLES. Load the JNI library from the same directory.
 
-Run `python3 builder/test_build.py` for the local routing and packaging checks.
+For Quest, add `implementation 'org.ngengine.xr:xr-android:0.0.0-SNAPSHOT'`
+and use the system GLES stack. External dependencies are resolved from the
+POMs. Applications still provide their OpenXR runtime.
+
+The PCVR adapter needs `org.ngengine:nge-xr` and `org.ngengine:jme3-lwjgl3`
+at the same published version. Set the repository variable `NGEGL_XR_HOST_VERSION`
+to include the compiled `xr-pcvr` module. `NGEGL_XR_HOST_REPOSITORY` defaults to
+`https://maven.ngengine.org/snapshots/`. Without that version, the native PCVR
+runtime is still built and the display adapter is available as the
+`pcvr-sources` classifier of `xr-openxr`. For a local source build use
+`bindings --engine /path/to/checkout`.
+
+The default `fsr` profile builds FidelityFX from the pinned SDK on Windows and
+Linux x64, including PCVR. Manual runs also offer `base` without optional SDKs
+and `fsr-dlss` for desktop DLSS. Select the latter only if you accept the SDK
+terms and have distribution rights. Keep the included licenses with the binaries.
+See [Vulkan effects](../doc/EGL_NGE_compositor.md#building-the-vulkan-effects).
+
+## Local packaging
+
+`desktop` and `pcvr` stage runtimes in separate directories. To include FidelityFX
+in a Maven bundle, add `--bundle-fsr` alongside `--fsr` and `--fsr-library`.
+For desktop DLSS also pass `--dlss-sdk /path/to/DLSS`.
+
+```sh
+export VERSION=0.0.0-SNAPSHOT
+python3 builder/build.py package "$VERSION"
+python3 builder/build.py package --pcvr "$VERSION"
+# On macOS after running both ios-device and ios-simulator
+python3 builder/ios.py "$VERSION"
+```
+
+Run only the commands for the desired modules. `--require-all` checks all
+classifiers for a native module. When collecting build outputs from several
+machines, `--input` selects the directory of staged classifiers.
+
+```sh
+ARTIFACT_ID=ngegl-natives bash xr/gradlew -p builder/publish publishAllPublicationsToBundleRepository
+bash xr/gradlew -p xr -Pversion="$VERSION" publishAllPublicationsToBundleRepository
+```
+
+Repeat the first command with `ngegl-pcvr-natives` or `ngegl-ios` for those modules.
+Native artifacts go to `out/builder/maven` and XR artifacts to `xr/build/maven`.
+CI merges these repositories and checks the contents with `builder/verify_maven.py`.
+Remote publication is a separate, explicit operation. A CI build never deploys
+to Maven Central, staging or GitHub Packages.
+
+Run `python3 builder/test_build.py` for local routing and packaging checks.

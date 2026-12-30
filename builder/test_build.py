@@ -49,15 +49,41 @@ class BuilderTests(unittest.TestCase):
         with patch.object(build, 'run') as run:
             self.invoke('quest', '--offline')
             run.assert_called_once_with('bash', build.XR / 'gradlew', '--offline',
-                                        ':openxr:jar', ':android-native:assembleDebug', cwd=build.XR)
+                                        '-PstandaloneAar=true', ':openxr:jar', ':android-native:assembleDebug', cwd=build.XR)
 
-    def test_pcvr_builds_bindings_before_jni(self):
+    @patch.object(build, 'stage_desktop')
+    def test_pcvr_builds_bindings_before_jni(self, stage):
         with patch.object(build, 'run') as command, patch.object(Path, 'is_file', return_value=True):
             self.invoke('pcvr', '--engine', str(self.engine))
         commands = [call.args for call in command.call_args_list]
         self.assertIn(':pcvr:stageBindings', commands[2])
         self.assertIn('-PngeEngineDir=' + str(self.engine.resolve()), commands[2])
         self.assertIn('openxrjni', commands[-1])
+        stage.assert_called_once_with(self.output / 'pcvr-linux-x64', 'x64', 'gles31', True)
+
+    def test_pcvr_bundle_requires_a_matching_renderer_and_jni(self):
+        for host, extension, binding in [('linux', 'so', 'libopenxrjni.so'),
+                                         ('windows', 'dll', 'openxrjni.dll')]:
+            out = self.output / host
+            out.mkdir()
+            (out / 'args.gn').write_text('angle_enable_nge_openxr = true')
+            for name in ('libEGL.' + extension, 'libGLESv2.' + extension, binding):
+                (out / name).write_bytes(b'test')
+            (out / 'vulkan-1.dll').write_bytes(b'wrong loader')
+            build.ROOT.mkdir(exist_ok=True)
+            (build.ROOT / 'LICENSE').write_text('license')
+            with patch.object(build, 'HOST', host), patch.object(build, 'revision', return_value='abc'):
+                build.stage_desktop(out, 'x64', 'gles31', True)
+        self.invoke('package', '--pcvr', '--require-all', '1.0')
+        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-pcvr-natives-1.0.jar') as jar:
+            self.assertIn('native/angle/linux/x86_64/libopenxrjni.so', jar.namelist())
+            self.assertIn('native/angle/windows/x86_64/openxrjni.dll', jar.namelist())
+            self.assertNotIn('vulkan-1.dll', ' '.join(jar.namelist()))
+        self.assertFalse(self.artifacts.exists())
+        jni = next((self.output / 'pcvr').rglob('libopenxrjni.so'))
+        jni.write_bytes(b'broken')
+        with self.assertRaisesRegex(ValueError, 'changed since staging'):
+            self.invoke('package', '--pcvr', '1.0')
 
     def test_pcvr_rejects_stale_private_loader(self):
         out = self.output / 'pcvr-linux-x64'
@@ -107,6 +133,40 @@ class BuilderTests(unittest.TestCase):
             self.assertIn('angle_use_custom_libvulkan = false', (out / 'args.gn').read_text())
             self.assertEqual((out / 'ffx_backend_vk_x64.dll').read_bytes(), dll.read_bytes())
         self.assertFalse(self.artifacts.exists())
+
+    def test_explicit_vulkan_bundle_includes_licenses_and_rejects_missing_effects(self):
+        out = self.output / 'vulkan'
+        out.mkdir()
+        (out / 'args.gn').write_text('angle_nge_fsr31_include_dir = "sdk/include"')
+        build.ROOT.mkdir()
+        (build.ROOT / 'LICENSE').write_text('license')
+        files = build.effect_files('linux', 'fsr-dlss') | {'libEGL.so', 'libGLESv2.so'}
+        for name in files:
+            (out / name).write_bytes(b'test')
+        with patch.object(build, 'revision', return_value='abc'):
+            build.stage_desktop(out, 'x64', 'gles31', effects='fsr-dlss')
+        self.invoke('package', '1.0')
+        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-natives-1.0.jar') as jar:
+            names = {Path(entry).name for entry in jar.namelist()}
+            self.assertTrue({'FidelityFX-LICENSE.txt', 'NVIDIA-DLSS-LICENSE.txt', 'libnge_dlss.so',
+                             'libffx_backend_vk_x64.so'}.issubset(names))
+        manifest = next(self.artifacts.rglob('ANGLE_BUILD_MANIFEST.json'))
+        data = json.loads(manifest.read_text())
+        del data['sha256']['NVIDIA-DLSS-LICENSE.txt']
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'Missing'):
+            self.invoke('package', '1.0')
+
+    def test_prepared_pcvr_skips_composite_build(self):
+        xr = self.output / 'xr'
+        dispatch = xr / 'android-native/src/main/generated/native/src'
+        dispatch.mkdir(parents=True)
+        (dispatch / 'com_onemillionworlds_tamarin_openxrbindings_XR10.c').write_text('/* test */')
+        with patch.object(build, 'XR', xr), patch.object(build, 'run') as command, \
+                patch.object(build, 'stage_desktop'), patch.object(Path, 'is_file', return_value=True):
+            self.invoke('pcvr', '--prepared-jni')
+        self.assertIn('openxrjni', command.call_args_list[-1].args)
+        self.assertNotIn('gradlew', str(command.call_args_list))
 
     def test_windows_desktop_uses_system_loader_without_optional_effects(self):
         with patch.object(build, 'HOST', 'windows'), patch.object(build, 'run'), \

@@ -2,15 +2,26 @@ plugins {
     id 'java-library'
 }
 
-repositories { mavenCentral() }
+version = rootProject.version
+String hostVersion = providers.gradleProperty('xrHostVersion').getOrElse('0')
+repositories {
+    mavenCentral()
+    if (hostVersion != '0') {
+        maven {
+            url = uri(providers.gradleProperty('xrHostRepository')
+                    .getOrElse('https://maven.ngengine.org/snapshots/'))
+            content { includeGroup 'org.ngengine' }
+        }
+    }
+}
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 
 dependencies {
     api project(':openxr')
-    api 'org.ngengine:nge-xr:0'
-    api 'org.ngengine:jme3-lwjgl3:0'
-    testImplementation 'org.ngengine:jme3-pipeline:0'
-    testRuntimeOnly 'org.ngengine:jme3-plugins:0'
+    api "org.ngengine:nge-xr:$hostVersion"
+    api "org.ngengine:jme3-lwjgl3:$hostVersion"
+    testImplementation "org.ngengine:jme3-pipeline:$hostVersion"
+    testRuntimeOnly "org.ngengine:jme3-plugins:$hostVersion"
 }
 
 tasks.register('stereoSmoke', JavaExec) {
@@ -31,4 +42,19 @@ tasks.register('stageBindings', Sync) {
     from tasks.named('jar')
     from project(':openxr').tasks.named('jar')
     into layout.buildDirectory.dir('bindings')
+}
+
+// A local composite uses placeholder versions. Never publish those in a POM.
+if (hostVersion != '0' && findProject(':nge-xr-api') != null) {
+    apply plugin: 'maven-publish'
+    java { withSourcesJar() }
+    publishing {
+        publications {
+            mavenJava(MavenPublication) {
+                groupId = 'org.ngengine.xr'
+                artifactId = 'xr-pcvr'
+                from components.java
+            }
+        }
+    }
 }

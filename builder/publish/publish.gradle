@@ -55,6 +55,12 @@ def emptyJavadocJar = tasks.register('emptyJavadocJar', Jar) {
     }
 }
 
+Map<String, String> descriptions = [
+    'ngegl-natives': 'NGEGL desktop runtime bundles',
+    'ngegl-pcvr-natives': 'NGEGL Vulkan and OpenXR JNI runtime bundles',
+    'ngegl-ios': 'NGEGL Metal XCFrameworks for iOS and the simulator'
+]
+
 def extraPrefix = "${artifactValue}-${versionValue}-"
 def extraJars = fileTree(distDir) {
     include "${extraPrefix}*.jar"
@@ -79,7 +85,7 @@ publishing {
 
             pom {
                 name = artifactValue
-                description = 'NGEGL native runtime bundles'
+                description = descriptions.getOrDefault(artifactValue, 'NGEGL native runtime bundles')
                 url = "https://github.com/${repository}"
                 licenses {
                     license {
@@ -103,6 +109,10 @@ publishing {
     }
 
     repositories {
+        maven {
+            name = 'bundle'
+            url = rootProject.layout.projectDirectory.dir('../../out/builder/maven')
+        }
         if (releaseCandidate) {
             ngeStagingPublication(delegate)
             return

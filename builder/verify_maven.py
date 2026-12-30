@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Check the downloadable Maven repository, including timestamped snapshots."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+import zipfile
+
+from build import OUTPUT, layout
+
+GROUP = 'org.ngengine'
+XR = GROUP + '.xr'
+
+
+def publication(repo, group, artifact, version, dependencies=()):
+    folder = repo / group.replace('.', '/') / artifact / version
+    pom, = folder.glob('*.pom')
+    project = ET.parse(pom)
+    for field, expected in [('groupId', group), ('artifactId', artifact), ('version', version)]:
+        if project.findtext('{*}' + field) != expected:
+            raise ValueError(f'Wrong {field} in {pom}')
+    actual = set()
+    for dep in project.findall('{*}dependencies/{*}dependency'):
+        gav = tuple(dep.findtext('{*}' + key) for key in ('groupId', 'artifactId', 'version'))
+        if gav[2] in (None, '', '0', 'unspecified'):
+            raise ValueError(f'Unresolved dependency in {pom}: {gav}')
+        actual.add(gav)
+    if not set(dependencies).issubset(actual):
+        raise ValueError(f'Missing dependency in {pom}: {set(dependencies) - actual}')
+    extension = 'aar' if artifact == 'xr-android' else 'jar'
+    if project.findtext('{*}packaging', 'jar') != extension:
+        raise ValueError(f'Unexpected packaging in {pom}')
+    if version.endswith('-SNAPSHOT') and not (folder / 'maven-metadata.xml').is_file():
+        raise ValueError(f'Missing snapshot metadata in {folder}')
+    main = pom.with_suffix('.' + extension)
+    with zipfile.ZipFile(main) as archive:
+        if not archive.namelist() or archive.testzip():
+            raise ValueError(f'Empty or damaged archive: {main}')
+    print(f'{group}:{artifact}:{version}')
+    return main
+
+
+def verify(repo, version, host):
+    publication(repo, GROUP, 'nge-xr-api', version)
+    publication(repo, XR, 'xr-openxr', version, [(GROUP, 'nge-xr-api', version)])
+    android = publication(repo, XR, 'xr-android', version, [
+        (XR, 'xr-openxr', version), ('org.khronos.openxr', 'openxr_loader_for_android', '1.1.63')])
+    with zipfile.ZipFile(android) as archive:
+        archive.getinfo('jni/arm64-v8a/libopenxrjni.so')
+        archive.getinfo('classes.jar')
+        if 'jni/arm64-v8a/libopenxr_loader.so' in archive.namelist():
+            raise ValueError('The Maven AAR must not duplicate the Khronos loader')
+    if host:
+        publication(repo, XR, 'xr-pcvr', version, [(XR, 'xr-openxr', version),
+                    (GROUP, 'nge-xr', host), (GROUP, 'jme3-lwjgl3', host)])
+    revisions = set()
+    for pcvr in (False, True):
+        module = 'ngegl-pcvr-natives' if pcvr else 'ngegl-natives'
+        main = publication(repo, GROUP, module, version)
+        with zipfile.ZipFile(main) as combined:
+            for system in (['linux', 'windows'] if pcvr else ['linux', 'windows', 'osx']):
+                for cpu in (['x64'] if pcvr else ['x64', 'arm64']):
+                    classifier, folder = layout(system, cpu)
+                    part = main.with_name(f'{main.stem}-{classifier}.jar')
+                    with zipfile.ZipFile(part) as jar:
+                        path = (folder / 'ANGLE_BUILD_MANIFEST.json').as_posix()
+                        manifest = json.loads(jar.read(path))
+                        revisions.add(manifest['revision'])
+                        if manifest['classifier'] != classifier or jar.read(path) != combined.read(path):
+                            raise ValueError(f'Wrong classifier in {part}')
+                        for name, digest in manifest['sha256'].items():
+                            for archive in (jar, combined):
+                                if hashlib.sha256(archive.read((folder / name).as_posix())).hexdigest() != digest:
+                                    raise ValueError(f'Invalid {name} in {archive.filename}')
+    with zipfile.ZipFile(publication(repo, GROUP, 'ngegl-ios', version)) as ios:
+        info = json.loads(ios.read('lib/ios/ANGLE_IOS_BUILD_MANIFEST.json'))
+        revisions.add(info['revision'])
+        for name in ('libEGL', 'libGLESv2', 'libfeature_support'):
+            for arch in ('ios-arm64', 'ios-arm64-simulator'):
+                path = f'{name}.xcframework/{arch}/{name}.framework/{name}'
+                if hashlib.sha256(ios.read('lib/ios/' + path)).hexdigest() != info['xcframeworks'][path]:
+                    raise ValueError(f'Invalid iOS slice: {path}')
+    if len(revisions) != 1 or (os.getenv('GITHUB_SHA') and os.environ['GITHUB_SHA'] not in revisions):
+        raise ValueError(f'Unexpected native revisions: {revisions}')
+
+
+if __name__ == '__main__':
+    verify(OUTPUT / 'maven', sys.argv[1], os.getenv('XR_HOST_VERSION'))

@@ -79,3 +79,11 @@ publishing {
 tasks.named('jar') {
     from('../LICENSE') { into 'META-INF/licenses/openxr' }
 }
+
+// An application can compile the display adapter against its own compatible host modules.
+tasks.register('pcvrSources', Jar) {
+    archiveClassifier = 'pcvr-sources'
+    from '../pcvr/src/main/java'
+    from('../LICENSE') { into 'META-INF/licenses/openxr' }
+}
+publishing.publications.mavenJava.artifact(tasks.named('pcvrSources'))

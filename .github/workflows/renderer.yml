@@ -1,4 +1,4 @@
-name: NGEGL native bundles
+name: NGEGL Maven bundles
 
 on:
   push:
@@ -6,8 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      effects:
+        description: Optional Vulkan runtimes for x64. DLSS requires NVIDIA redistribution rights.
+        type: choice
+        options: [fsr, base, fsr-dlss]
+        default: fsr
       version:
-        description: Bundle version (build only)
+        description: Maven bundle version (build only)
         type: string
         required: true
         default: 0.0.0-SNAPSHOT
@@ -15,29 +20,85 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ngegl-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  VERSION: ${{ inputs.version || '0.0.0-SNAPSHOT' }}
+  EFFECTS: ${{ inputs.effects || 'fsr' }}
+  XR_HOST_VERSION: ${{ vars.NGEGL_XR_HOST_VERSION }}
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: python3 builder/test_build.py
+      - run: |
+          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          python3 builder/test_build.py
 
-  desktop:
-    if: github.event_name == 'workflow_dispatch'
+  xr:
     needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            11
+            21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Test generators and build OpenXR publications
+        working-directory: xr
+        env:
+          XR_HOST_REPOSITORY: ${{ vars.NGEGL_XR_HOST_REPOSITORY }}
+        run: |
+          bash gradlew -p buildSrc test
+          host=()
+          if [[ -n "$XR_HOST_VERSION" ]]; then
+            host+=("-PxrHostVersion=$XR_HOST_VERSION")
+            if [[ -n "$XR_HOST_REPOSITORY" ]]; then host+=("-PxrHostRepository=$XR_HOST_REPOSITORY"); fi
+          else
+            echo "PCVR JNI included. OpenXrDisplay source only until host modules are available." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bash gradlew -Pversion="$VERSION" "${host[@]}" :nge-xr-api:test :openxr:test \
+            :android-native:testDebugUnitTest publishAllPublicationsToBundleRepository
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xr-maven
+          path: xr/build/maven/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xr-jni
+          path: xr/android-native/src/main/generated/native/src/*.c
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
+    if: github.event_name != 'pull_request'
+    needs: xr
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, cpu: x64, classifier: natives-linux}
-          - {runner: ubuntu-24.04, cpu: arm64, classifier: natives-linux-arm64}
-          - {runner: macos-15, cpu: x64, classifier: natives-macos}
-          - {runner: macos-15, cpu: arm64, classifier: natives-macos-arm64}
-          - {runner: windows-2025, cpu: x64, classifier: natives-windows}
-          - {runner: windows-2025, cpu: arm64, classifier: natives-windows-arm64}
+          - {runner: ubuntu-24.04, cpu: x64, target: desktop, classifier: natives-linux}
+          - {runner: ubuntu-24.04, cpu: arm64, target: desktop, classifier: natives-linux-arm64}
+          - {runner: macos-15, cpu: x64, target: desktop, classifier: natives-macos}
+          - {runner: macos-15, cpu: arm64, target: desktop, classifier: natives-macos-arm64}
+          - {runner: windows-2025, cpu: x64, target: desktop, classifier: natives-windows}
+          - {runner: windows-2025, cpu: arm64, target: desktop, classifier: natives-windows-arm64}
+          - {runner: ubuntu-24.04, cpu: x64, target: pcvr, classifier: natives-linux}
+          - {runner: windows-2025, cpu: x64, target: pcvr, classifier: natives-windows}
+          - {runner: macos-15, cpu: arm64, target: ios, classifier: xcframeworks}
     runs-on: ${{ matrix.runner }}
     env:
       DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,37 +108,135 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwayland-dev wayland-protocols libx11-dev libxext-dev libxkbcommon-dev
+          sudo apt-get install -y libwayland-dev wayland-protocols libx11-dev libxext-dev libxkbcommon-dev libvulkan-dev libgl-dev libxrandr-dev libxxf86vm-dev ninja-build glslang-tools
       - name: Set up Chromium tools
         shell: bash
         run: |
           git clone --depth=1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
           echo "$RUNNER_TEMP/depot_tools" >> "$GITHUB_PATH"
+      - name: Install Metal compiler if needed
+        if: runner.os == 'macOS'
+        run: xcrun --find metal || xcodebuild -downloadComponent MetalToolchain
       - run: python builder/build.py sync
       - name: Install Windows SDK if needed
         if: runner.os == 'Windows'
         run: ./builder/setup-windows-sdk.ps1 -AngleDir "$env:GITHUB_WORKSPACE"
-      - run: python builder/build.py desktop --arch ${{ matrix.cpu }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'pcvr'
         with:
-          name: ${{ matrix.classifier }}
-          path: out/builder/artifacts/${{ matrix.classifier }}/
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        if: matrix.target == 'pcvr'
+        with:
+          name: xr-jni
+          path: xr/android-native/src/main/generated/native/src/
+      - uses: actions/checkout@v4
+        if: matrix.target == 'pcvr'
+        with:
+          repository: KhronosGroup/OpenXR-SDK
+          ref: f2448a8797c85814aa892efc1ab8707900fbcc78 # 1.1.63
+          path: out/openxr-sdk
+      - name: Build OpenXR loader
+        if: matrix.target == 'pcvr'
+        run: |
+          cmake -S out/openxr-sdk -B out/loader -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDYNAMIC_LOADER=OFF -DBUILD_WITH_SYSTEM_JSONCPP=OFF
+          cmake --build out/loader --config Release
+          cmake --install out/loader --config Release --prefix "${{ github.workspace }}/out/openxr"
+      - uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff # v1.2
+        if: runner.os == 'Windows' && matrix.cpu == 'x64' && env.EFFECTS != 'base'
+        with:
+          version: 1.3.290.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        if: runner.os == 'Windows' && matrix.cpu == 'x64' && env.EFFECTS != 'base'
+      - uses: actions/checkout@v4
+        if: runner.os != 'macOS' && matrix.target == 'desktop' && matrix.cpu == 'x64' && env.EFFECTS == 'fsr-dlss'
+        with:
+          repository: NVIDIA/DLSS
+          ref: 9981c6350dc58c0ce21f024fd65e31e851c31689 # v310.9.16
+          lfs: true
+          path: out/dlss
+      - name: Build renderer and selected Vulkan effects
+        if: matrix.target != 'ios'
+        shell: bash
+        env:
+          CMAKE_PREFIX_PATH: ${{ github.workspace }}/out/openxr
+          TARGET: ${{ matrix.target }}
+          CPU: ${{ matrix.cpu }}
+        run: |
+          options=()
+          if [[ "$TARGET" == pcvr ]]; then options+=(--prepared-jni); fi
+          if [[ "$RUNNER_OS" != macOS && "$CPU" == x64 && "$EFFECTS" != base ]]; then
+            python scripts/build_nge_fsr31.py out/fidelityfx out/ffx-build -- -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+            lib=out/ffx-build/src/backends/vk/libffx_backend_vk_x64.so
+            if [[ "$RUNNER_OS" == Windows ]]; then lib=out/ffx-build/ffx_backend_vk_x64.dll; fi
+            options+=(--fsr out/fidelityfx --fsr-library "$lib" --bundle-fsr)
+            if [[ "$TARGET" == desktop && "$EFFECTS" == fsr-dlss ]]; then options+=(--dlss-sdk out/dlss); fi
+          fi
+          python builder/build.py "$TARGET" --arch "$CPU" "${options[@]}"
+      - name: Include loader and binding notices
+        if: matrix.target == 'pcvr'
+        shell: bash
+        run: |
+          cat xr/LICENSE out/openxr-sdk/LICENSE out/openxr-sdk/COPYING.adoc out/openxr-sdk/LICENSES/*.txt \
+            > out/builder/pcvr/${{ matrix.classifier }}/native/angle/${{ runner.os == 'Windows' && 'windows' || 'linux' }}/x86_64/LICENSE.OpenXR
+      - name: Build iOS XCFrameworks
+        if: matrix.target == 'ios'
+        run: |
+          python builder/build.py ios-device --arch arm64
+          python builder/build.py ios-simulator --arch arm64
+          python builder/ios.py "$VERSION"
+      - uses: actions/upload-artifact@v4
+        if: matrix.target != 'ios'
+        with:
+          name: ${{ matrix.target }}-bundle-${{ matrix.classifier }}
+          path: out/builder/${{ matrix.target == 'pcvr' && 'pcvr' || 'artifacts' }}/
+          if-no-files-found: error
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'ios'
+        with:
+          name: ios-xcframeworks
+          path: out/builder/dist/${{ env.VERSION }}/ngegl-ios-*.jar
           if-no-files-found: error
 
   package:
-    needs: desktop
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ inputs.version }}
+    needs: native
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/download-artifact@v4
         with:
-          pattern: natives-*
-          path: out/builder/artifacts
-      - run: python3 builder/build.py package --require-all "$VERSION"
+          pattern: desktop-bundle-*
+          merge-multiple: true
+          path: out/builder/artifacts/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pcvr-bundle-*
+          merge-multiple: true
+          path: out/builder/pcvr/
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-xcframeworks
+          path: out/builder/dist/${{ env.VERSION }}/
+      - uses: actions/download-artifact@v4
+        with:
+          name: xr-maven
+          path: out/builder/maven/
+      - name: Assemble and verify the Maven repository
+        run: |
+          python3 builder/build.py package --require-all "$VERSION"
+          python3 builder/build.py package --pcvr --require-all "$VERSION"
+          for id in ngegl-natives ngegl-pcvr-natives ngegl-ios; do
+            ARTIFACT_ID="$id" bash xr/gradlew -p builder/publish publishAllPublicationsToBundleRepository
+          done
+          python3 builder/verify_maven.py "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: ngegl-natives
-          path: out/builder/dist/*/*.jar
+          name: ngegl-maven-${{ env.VERSION }}
+          path: out/builder/maven/
           if-no-files-found: error

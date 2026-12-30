@@ -8,8 +8,9 @@ plugins {
     id 'com.onemillionworlds.tamarin.createstructs'
 }
 
-group = "com.onemillionworlds.tamarin"
-version = project.version
+// Preserve automatic module substitution in existing composite builds.
+group = 'com.onemillionworlds.tamarin'
+version = rootProject.version
 
 repositories {
     // Use Maven Central for resolving dependencies.
@@ -20,6 +21,11 @@ repositories {
 android {
     namespace = 'com.onemillionworlds.tamarin.openxrbindings'
     compileSdk = 34
+
+    // Prefab also copies the loader into the AAR. Maven consumers get it from the Khronos dependency.
+    if (!providers.gradleProperty('standaloneAar').isPresent()) {
+        packaging.jniLibs.excludes += ['**/libopenxr_loader.so']
+    }
 
     buildFeatures {
         prefab = true
@@ -224,25 +230,40 @@ android {
     publishing {
         singleVariant("release") {
             withSourcesJar()
-            withJavadocJar()
         }
     }
+}
+
+// The Android bindings are Java only. Generate their docs with the JDK used by the build.
+tasks.register('bindingJavadoc', Javadoc) {
+    source fileTree('src/main/java/com/onemillionworlds/tamarin/openxrbindings/thickc') {
+        include '**/*.java'
+    }
+    classpath = files(androidComponents.sdkComponents.bootClasspath,
+            project(':openxr').tasks.withType(Jar).matching { Jar output -> output.name == 'jar' })
+    destinationDir = layout.buildDirectory.dir('docs/bindings').get().asFile
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('bindingJavadocJar', Jar) {
+    archiveClassifier = 'javadoc'
+    from tasks.named('bindingJavadoc')
 }
 
 afterEvaluate {
     publishing {
         publications {
             mavenJava(MavenPublication) {
-                groupId = group
-                artifactId = 'openxr-bindings-native'
-                version = version
+                groupId = 'org.ngengine.xr'
+                artifactId = 'xr-android'
 
                 from components.release
+                artifact(tasks.named('bindingJavadocJar'))
 
                 pom {
-                    name = 'Tamarin OpenXR Native Bindings'
+                    name = 'NGEGL OpenXR for Android'
                     description = 'Native bindings for OpenXR on Android'
-                    url = 'https://github.com/oneMillionWorlds/TamarinOpenXrAndroidBindings'
+                    url = 'https://github.com/NostrGameEngine/ngegl'
 
                     licenses {
                         license {
@@ -253,9 +274,9 @@ afterEvaluate {
                     }
 
                     scm {
-                        url = 'https://github.com/oneMillionWorlds/TamarinOpenXrAndroidBindings'
-                        connection = 'scm:git:https://github.com/oneMillionWorlds/TamarinOpenXrAndroidBindings.git'
-                        developerConnection = 'scm:git:ssh://git@github.com/oneMillionWorlds/TamarinOpenXrAndroidBindings.git'
+                        url = 'https://github.com/NostrGameEngine/ngegl'
+                        connection = 'scm:git:https://github.com/NostrGameEngine/ngegl.git'
+                        developerConnection = 'scm:git:ssh://git@github.com/NostrGameEngine/ngegl.git'
                         tag = 'HEAD'
                     }
 

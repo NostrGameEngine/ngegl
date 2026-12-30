@@ -16,7 +16,9 @@ From the renderer root, run `python3 builder/build.py quest` for Android or
 lists the host dependencies and the bindings-only command.
 
 Run the following commands from `xr/` with a full JDK and Android SDK.
-The Java bindings depend on `nge-xr-api`. To build against an explicit
+The [portable contracts](nge-xr-api/README.md) are included for standalone builds.
+See [Maven bundles](../builder/README.md#maven-bundles) for dependencies and platform classifiers.
+To build against an explicit
 source checkout, provide the directory containing the contract and adapter
 modules. Use `:nge-xr-api:test` only with the standalone contract project.
 

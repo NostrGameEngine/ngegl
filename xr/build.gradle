@@ -1,0 +1,12 @@
+// A file repository lets CI validate the exact publications without registry credentials.
+subprojects { Project module ->
+    module.plugins.withId('maven-publish') {
+        if (rootProject.findProject(':nge-xr-api') == null) {
+            return
+        }
+        module.publishing.repositories.maven {
+            name = 'bundle'
+            url = rootProject.layout.buildDirectory.dir('maven')
+        }
+    }
+}

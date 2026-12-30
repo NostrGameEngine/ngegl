@@ -58,12 +58,14 @@ if (providers.gradleProperty('stbImageDir').isPresent()) {
 }
 
 include 'openxr', 'android-native'
-if (providers.gradleProperty('ngeEngineDir').isPresent()) include 'pcvr'
+if (providers.gradleProperty('ngeEngineDir').isPresent()
+        || providers.gradleProperty('xrHostVersion').isPresent()) {
+    include 'pcvr'
+}
 
 // Standalone binding checks only need the portable Java contracts.
 if (!providers.gradleProperty('ngeEngineDir').isPresent()) {
     include 'nge-xr-api'
-    project(':nge-xr-api').projectDir = file('../../ngengine-pipe/nge-xr-api')
 } else {
     includeBuild(providers.gradleProperty('ngeEngineDir').get()) {
         dependencySubstitution {
@@ -77,20 +79,6 @@ if (!providers.gradleProperty('ngeEngineDir').isPresent()) {
             substitute module('org.ngengine:nge-gui') using project(':nge-gui')
             if (providers.gradleProperty('box3dDir').isPresent()) {
                 substitute module('org.ngengine:nge-world3d') using project(':nge-world3d')
-            }
-        }
-    }
-}
-
-if (findProject(':nge-xr-api') != null) {
-    gradle.beforeProject { p ->
-        if (p.name == 'nge-xr-api') {
-            p.layout.buildDirectory.set(new File(settingsDir, "build/test-api"))
-            p.repositories { mavenCentral() }
-            p.pluginManager.withPlugin('java') {
-                p.dependencies.add('testImplementation', 'org.junit.jupiter:junit-jupiter:5.10.2')
-                p.dependencies.add('testRuntimeOnly', 'org.junit.platform:junit-platform-launcher:1.10.2')
-                p.tasks.named('test') { useJUnitPlatform() }
             }
         }
     }

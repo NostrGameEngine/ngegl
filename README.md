@@ -10,6 +10,9 @@ headset, the OpenXR runtime controls frame timing and presentation.
 
 [Build NGEGL](builder/README.md) · [Set up OpenXR](xr/README.md) · [ANGLE documentation](doc/)
 
+[Download CI builds](https://github.com/NostrGameEngine/ngegl/actions/workflows/renderer.yml)
+or [use the Maven bundles](builder/README.md#maven-bundles).
+
 ## Native backends
 
 | Target | Default backend | Details |
