@@ -1,7 +1,6 @@
 package com.onemillionworlds.tamarin.openxrbindings.memory;
 
 import com.onemillionworlds.tamarin.openxrbindings.Handle;
-
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.function.Function;
@@ -12,6 +11,7 @@ public class HandleBufferView<T extends Handle> extends LongBufferView {
 
     /**
      * Adopt an existing LongBufferView as a HandleBufferView.
+     *
      * @param bufferView an existing LongBufferView.
      * @param handleConstructor a function that takes a long and returns a handle.
      */
@@ -20,11 +20,11 @@ public class HandleBufferView<T extends Handle> extends LongBufferView {
         this.handleConstructor = handleConstructor;
     }
 
-    public T getByIndex(int index){
-        return handleConstructor.apply( getBufferView().get(index));
+    public T getByIndex(int index) {
+        return handleConstructor.apply(getBufferView().get(index));
     }
 
-    public void setByIndex(int index, T handle){
+    public void setByIndex(int index, T handle) {
         getBufferView().put(index, handle.getRawHandle());
     }
 

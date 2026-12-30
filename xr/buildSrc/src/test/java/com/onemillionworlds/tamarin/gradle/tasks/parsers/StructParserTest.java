@@ -1,18 +1,17 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
+import static com.onemillionworlds.tamarin.gradle.tasks.generators.CommonData.XR_STRUCTURE_TYPE_ENUM_VALUES;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.onemillionworlds.tamarin.gradle.tasks.StructDefinition;
 import com.onemillionworlds.tamarin.gradle.tasks.StructField;
-import org.junit.jupiter.api.Test;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.Collections;
 import java.util.List;
-
-import static com.onemillionworlds.tamarin.gradle.tasks.generators.CommonData.XR_STRUCTURE_TYPE_ENUM_VALUES;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 class StructParserTest {
 
@@ -24,7 +23,7 @@ class StructParserTest {
     private static final List<String> KNOWN_HANDLES = Collections.emptyList();
     private static final List<String> KNOWN_FLAGS = Collections.emptyList();
     private static final List<String> KNOWN_STRUCTS = Collections.emptyList();
-    
+
     @Test
     void parseStruct() throws IOException {
         String structString = """
@@ -37,12 +36,14 @@ class StructParserTest {
         BufferedReader reader = new BufferedReader(new StringReader(structString));
 
         StructDefinition expectedStruct = new StructDefinition("XrVector2f", false);
-        expectedStruct.addField(new StructField("float", "x", null, false, false, false, false,false,false,false,false,false,false, false));
-        expectedStruct.addField(new StructField("float", "y", null, false, false, false, false,false,false,false,false,false,false, false));
+        expectedStruct.addField(new StructField("float", "x", null, false, false, false, false, false, false,
+                false, false, false, false, false));
+        expectedStruct.addField(new StructField("float", "y", null, false, false, false, false, false, false,
+                false, false, false, false, false));
 
-        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(), 
-                KNOWN_ENUM_TYPES, KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS, 
-                KNOWN_HANDLES, KNOWN_FLAGS, KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
+        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(), KNOWN_ENUM_TYPES,
+                KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS, KNOWN_HANDLES, KNOWN_FLAGS,
+                KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
 
         assertEquals(expectedStruct, actualStruct);
     }
@@ -59,12 +60,14 @@ class StructParserTest {
         BufferedReader reader = new BufferedReader(new StringReader(structString));
 
         StructDefinition expectedStruct = new StructDefinition("XrSwapchainImageBaseHeader", false);
-        expectedStruct.addField(new StructField("XrStructureType", "type", null, false, false, true, false,false,false,false,false,false,false, false));
-        expectedStruct.addField(new StructField("void", "next", null, true, false, false, false,false,false,false,false,false,false, false));
+        expectedStruct.addField(new StructField("XrStructureType", "type", null, false, false, true, false,
+                false, false, false, false, false, false, false));
+        expectedStruct.addField(new StructField("void", "next", null, true, false, false, false, false, false,
+                false, false, false, false, false));
 
-        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(),
-                KNOWN_ENUM_TYPES, KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS,
-                KNOWN_HANDLES, KNOWN_FLAGS, KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
+        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(), KNOWN_ENUM_TYPES,
+                KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS, KNOWN_HANDLES, KNOWN_FLAGS,
+                KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
 
         assertEquals(expectedStruct, actualStruct);
     }
@@ -81,26 +84,34 @@ class StructParserTest {
         BufferedReader reader = new BufferedReader(new StringReader(structString));
 
         StructDefinition expectedStruct = new StructDefinition("XrEventDataBuffer", true);
-        expectedStruct.addField(new StructField("XrStructureType", "type", null, false, false, true, false,false,false,false,false,false,false, false));
-        expectedStruct.addField(new StructField("void", "next", null, true, true, false, false,false,false,false,false,false,false, false));
-        expectedStruct.addField(new StructField("uint8_t", "varying", "4000", false, false, false, false,false,false,false,false,false,false, false));
+        expectedStruct.addField(new StructField("XrStructureType", "type", null, false, false, true, false,
+                false, false, false, false, false, false, false));
+        expectedStruct.addField(new StructField("void", "next", null, true, true, false, false, false, false,
+                false, false, false, false, false));
+        expectedStruct.addField(new StructField("uint8_t", "varying", "4000", false, false, false, false,
+                false, false, false, false, false, false, false));
 
-        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(),
-                KNOWN_ENUM_TYPES, KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS,
-                KNOWN_HANDLES, KNOWN_FLAGS, KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
+        StructDefinition actualStruct = StructParser.parseStruct(reader, reader.readLine(), KNOWN_ENUM_TYPES,
+                KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS, KNOWN_HANDLES, KNOWN_FLAGS,
+                KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
 
         assertEquals(expectedStruct, actualStruct);
     }
 
-
     @Test
-    void createXrStructureTypeEnumValueForStruct(){
-        assertEquals("XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR", StructParser.createXrStructureTypeEnumValueForStruct("XrSwapchainImageOpenGLKHR"));
-        assertEquals("XR_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT", StructParser.createXrStructureTypeEnumValueForStruct("XrDebugUtilsMessengerCreateInfoEXT"));
-        assertEquals("XR_TYPE_INPUT_SOURCE_LOCALIZED_NAME_GET_INFO", StructParser.createXrStructureTypeEnumValueForStruct("XrInputSourceLocalizedNameGetInfo"));
-        assertEquals("XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR", StructParser.createXrStructureTypeEnumValueForStruct("XrCompositionLayerCylinderKHR"));
-        assertEquals("XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR", StructParser.createXrStructureTypeEnumValueForStruct("XrGraphicsBindingOpenGLWin32KHR"));
-        assertEquals("XR_TYPE_VISIBILITY_MASK_KHR", StructParser.createXrStructureTypeEnumValueForStruct("XrVisibilityMaskKHR"));
+    void createXrStructureTypeEnumValueForStruct() {
+        assertEquals("XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrSwapchainImageOpenGLKHR"));
+        assertEquals("XR_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrDebugUtilsMessengerCreateInfoEXT"));
+        assertEquals("XR_TYPE_INPUT_SOURCE_LOCALIZED_NAME_GET_INFO",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrInputSourceLocalizedNameGetInfo"));
+        assertEquals("XR_TYPE_COMPOSITION_LAYER_CYLINDER_KHR",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrCompositionLayerCylinderKHR"));
+        assertEquals("XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrGraphicsBindingOpenGLWin32KHR"));
+        assertEquals("XR_TYPE_VISIBILITY_MASK_KHR",
+                StructParser.createXrStructureTypeEnumValueForStruct("XrVisibilityMaskKHR"));
     }
 
     @Test
@@ -156,8 +167,7 @@ class StructParserTest {
         // Real case: XrCameraPropertiesBD.properties is XrCameraPropertyBaseHeaderBD**
         // (an array of struct pointers). Thin mapping: a single 8-byte address,
         // never a struct buffer.
-        StructDefinition struct = parseSingleFieldStruct(
-                "XrCameraPropertyBaseHeaderBD** properties;",
+        StructDefinition struct = parseSingleFieldStruct("XrCameraPropertyBaseHeaderBD** properties;",
                 Collections.singletonList("XrCameraPropertyBaseHeaderBD"));
         StructField field = struct.getFields().get(0);
         assertTrue(field.isDoublePointer());
@@ -180,10 +190,9 @@ class StructParserTest {
         // XrVersion is uint64_t: must stay a 64-bit long, never truncated to int.
         String structString = "typedef struct XrTestStruct {\n    XrVersion version;\n} XrTestStruct;";
         BufferedReader reader = new BufferedReader(new StringReader(structString));
-        StructDefinition struct = StructParser.parseStruct(reader, reader.readLine(),
-                KNOWN_ENUM_TYPES, KNOWN_ATOMS, KNOWN_TYPEDEF_INTS,
-                Collections.singletonList("XrVersion"),
-                KNOWN_HANDLES, KNOWN_FLAGS, KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
+        StructDefinition struct = StructParser.parseStruct(reader, reader.readLine(), KNOWN_ENUM_TYPES,
+                KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, Collections.singletonList("XrVersion"), KNOWN_HANDLES,
+                KNOWN_FLAGS, KNOWN_STRUCTS, XR_STRUCTURE_TYPE_ENUM_VALUES);
         StructField field = struct.getFields().get(0);
         assertEquals("long", field.getJavaType());
         assertEquals("8", field.getMemorySize());
@@ -196,12 +205,13 @@ class StructParserTest {
                 StructParser.createXrStructureTypeEnumValueForStruct("XrGraphicsBindingVulkan2KHR"));
     }
 
-    private static StructDefinition parseSingleFieldStruct(String fieldLine, List<String> knownStructs) throws IOException {
+    private static StructDefinition parseSingleFieldStruct(String fieldLine, List<String> knownStructs)
+            throws IOException {
         String structString = "typedef struct XrTestStruct {\n    " + fieldLine + "\n} XrTestStruct;";
         BufferedReader reader = new BufferedReader(new StringReader(structString));
-        return StructParser.parseStruct(reader, reader.readLine(),
-                KNOWN_ENUM_TYPES, KNOWN_ATOMS, KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS,
-                KNOWN_HANDLES, KNOWN_FLAGS, knownStructs, XR_STRUCTURE_TYPE_ENUM_VALUES);
+        return StructParser.parseStruct(reader, reader.readLine(), KNOWN_ENUM_TYPES, KNOWN_ATOMS,
+                KNOWN_TYPEDEF_INTS, KNOWN_TYPEDEF_LONGS, KNOWN_HANDLES, KNOWN_FLAGS, knownStructs,
+                XR_STRUCTURE_TYPE_ENUM_VALUES);
     }
 
 }

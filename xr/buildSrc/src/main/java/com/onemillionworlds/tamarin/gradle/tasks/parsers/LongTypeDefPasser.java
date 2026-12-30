@@ -10,9 +10,11 @@ import java.util.regex.Pattern;
  */
 public class LongTypeDefPasser {
 
-    public static final Pattern longTypedefPattern = Pattern.compile("typedef\\s+(uint64_t|int64_t)\\s+(Xr[A-Za-z0-9]+)\\s*;");
+    public static final Pattern longTypedefPattern = Pattern
+            .compile("typedef\\s+(uint64_t|int64_t)\\s+(Xr[A-Za-z0-9]+)\\s*;");
 
-    private static final Pattern nestedPattern = Pattern.compile("typedef\\s+([A-Za-z0-9]+)\\s+([A-Za-z0-9]+)\\s*;");
+    private static final Pattern nestedPattern = Pattern
+            .compile("typedef\\s+([A-Za-z0-9]+)\\s+([A-Za-z0-9]+)\\s*;");
 
     /**
      * Parses a line containing a long typedef in the format "typedef uint64_t XrVersion;"

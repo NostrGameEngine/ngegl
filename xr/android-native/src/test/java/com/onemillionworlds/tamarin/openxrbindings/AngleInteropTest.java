@@ -1,9 +1,9 @@
 package com.onemillionworlds.tamarin.openxrbindings;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+
+import org.junit.jupiter.api.Test;
 
 public class AngleInteropTest {
 
@@ -21,8 +21,8 @@ public class AngleInteropTest {
 
     @Test
     public void detectsVulkanBackend() {
-        assertEquals(AngleInterop.BACKEND_VULKAN, AngleInterop.detectBackendFromRendererString(
-                "ANGLE (AMD, Vulkan 1.3.280 (RADV NAVI21), 1.3.280)"));
+        assertEquals(AngleInterop.BACKEND_VULKAN, AngleInterop
+                .detectBackendFromRendererString("ANGLE (AMD, Vulkan 1.3.280 (RADV NAVI21), 1.3.280)"));
     }
 
     @Test
@@ -33,14 +33,14 @@ public class AngleInteropTest {
 
     @Test
     public void detectsOpenGLESBackend() {
-        assertEquals(AngleInterop.BACKEND_OPENGLES, AngleInterop.detectBackendFromRendererString(
-                "ANGLE (ARM, Mali-G78 OpenGL ES 3.2, OpenGL ES)"));
+        assertEquals(AngleInterop.BACKEND_OPENGLES, AngleInterop
+                .detectBackendFromRendererString("ANGLE (ARM, Mali-G78 OpenGL ES 3.2, OpenGL ES)"));
     }
 
     @Test
     public void detectsMetalBackend() {
-        assertEquals(AngleInterop.BACKEND_METAL, AngleInterop.detectBackendFromRendererString(
-                "ANGLE (Apple, Apple M1 Metal 2.4, Metal)"));
+        assertEquals(AngleInterop.BACKEND_METAL,
+                AngleInterop.detectBackendFromRendererString("ANGLE (Apple, Apple M1 Metal 2.4, Metal)"));
     }
 
     @Test
@@ -51,8 +51,7 @@ public class AngleInteropTest {
 
     @Test
     public void unknownForNullRenderer() {
-        assertEquals(AngleInterop.BACKEND_UNKNOWN,
-                AngleInterop.detectBackendFromRendererString(null));
+        assertEquals(AngleInterop.BACKEND_UNKNOWN, AngleInterop.detectBackendFromRendererString(null));
     }
 
     @Test
@@ -71,10 +70,8 @@ public class AngleInteropTest {
 
     @Test
     public void handlesObjectHoldsFields() {
-        AngleInterop.AngleNativeHandles h = new AngleInterop.AngleNativeHandles(
-                AngleInterop.BACKEND_VULKAN,
-                0, 0, 0, 0,
-                0x1111L, 0x2222L, 0x3333L, 0x4444L, 7, 0);
+        AngleInterop.AngleNativeHandles h = new AngleInterop.AngleNativeHandles(AngleInterop.BACKEND_VULKAN,
+                0, 0, 0, 0, 0x1111L, 0x2222L, 0x3333L, 0x4444L, 7, 0);
         assertEquals(AngleInterop.BACKEND_VULKAN, h.backend);
         assertEquals(0x1111L, h.vkInstance);
         assertEquals(0x2222L, h.vkPhysicalDevice);

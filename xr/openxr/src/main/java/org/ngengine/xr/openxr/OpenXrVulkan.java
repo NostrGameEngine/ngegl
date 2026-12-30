@@ -18,52 +18,78 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
     private boolean fsr;
     private XrSwapchain swapchain;
 
-    private OpenXrVulkan(long handle) { this.handle = handle; }
+    private OpenXrVulkan(long handle) {
+        this.handle = handle;
+    }
 
-    /** PCVR only. Pass the renderer's eglGetProcAddress before eglInitialize. */
+    /**
+     * PCVR only. Pass the renderer's eglGetProcAddress before eglInitialize.
+     */
     public static OpenXrVulkan prepare(XrInstance instance, long systemId, long eglGetProcAddress) {
         // The Android JNI library provides GLES presentation only.
-        if (eglGetProcAddress == 0 || "Dalvik".equals(System.getProperty("java.vm.name"))) return null;
+        if (eglGetProcAddress == 0 || "Dalvik".equals(System.getProperty("java.vm.name"))) {
+            return null;
+        }
         long handle = nPrepare(eglGetProcAddress, instance.getRawHandle(), systemId);
         return handle == 0 ? null : new OpenXrVulkan(handle);
     }
 
-    /** Called with the new Vulkan-backed EGL context current. */
+    /**
+     * Called with the new Vulkan-backed EGL context current.
+     */
     public XrSession createSession() {
         checkThread();
-        if (session != null) throw new IllegalStateException("Session already created");
+        if (session != null) {
+            throw new IllegalStateException("Session already created");
+        }
         long value = nCreateSession(handle);
-        if (value == 0) throw new IllegalStateException("OpenXR rejected the ANGLE Vulkan device or queue");
+        if (value == 0) {
+            throw new IllegalStateException("OpenXR rejected the ANGLE Vulkan device or queue");
+        }
         session = new XrSession(value);
         fsr = nEnableFsr(handle);
         return session;
     }
 
     public static int vulkanFormat(long glFormat) {
-        if (glFormat == OpenXrLayerColorFormat.RGBA16F_LINEAR.nativeFormat) return 97; // R16G16B16A16_SFLOAT
-        if (glFormat == OpenXrLayerColorFormat.SRGB8_ALPHA8.nativeFormat) return 43; // R8G8B8A8_SRGB
-        if (glFormat == OpenXrLayerColorFormat.RGBA8_LINEAR.nativeFormat) return 37; // R8G8B8A8_UNORM
+        if (glFormat == OpenXrLayerColorFormat.RGBA16F_LINEAR.nativeFormat) {
+            return 97;
+        } // R16G16B16A16_SFLOAT
+        if (glFormat == OpenXrLayerColorFormat.SRGB8_ALPHA8.nativeFormat) {
+            return 43;
+        } // R8G8B8A8_SRGB
+        if (glFormat == OpenXrLayerColorFormat.RGBA8_LINEAR.nativeFormat) {
+            return 37;
+        } // R8G8B8A8_UNORM
         throw new IllegalArgumentException("Invalid projection format " + glFormat);
     }
 
     public static long selectColor(OpenXrLayerColorFormat requested, long[] formats, boolean gamma) {
         long[] candidates = new long[formats.length];
         for (int i = 0; i < formats.length; i++) {
-            for (var color : OpenXrLayerColorFormat.values()) {
-                if (color != OpenXrLayerColorFormat.AUTO && vulkanFormat(color.nativeFormat) == formats[i])
+            for (OpenXrLayerColorFormat color : OpenXrLayerColorFormat.values()) {
+                if (color != OpenXrLayerColorFormat.AUTO && vulkanFormat(color.nativeFormat) == formats[i]) {
                     candidates[i] = color.nativeFormat;
+                }
             }
         }
         return requested.select(candidates, gamma);
     }
 
-    /** The swapchain must have TRANSFER_DST usage and the same format, size and layers as the array. */
-    public long[] attach(XrSwapchain chain, long glFormat, int width, int height, int layers,
-                         int texture, boolean flipY) {
+    /**
+     * The swapchain must have TRANSFER_DST usage and the same format, size and layers as the array.
+     */
+    public long[] attach(XrSwapchain chain, long glFormat, int width, int height, int layers, int texture,
+            boolean flipY) {
         checkThread();
-        if (session == null || swapchain != null) throw new IllegalStateException("Unexpected swapchain");
-        int count = nAttach(handle, chain.getRawHandle(), vulkanFormat(glFormat), width, height, layers, texture, flipY);
-        if (count <= 0) throw new IllegalStateException("Cannot enumerate OpenXR Vulkan images");
+        if (session == null || swapchain != null) {
+            throw new IllegalStateException("Unexpected swapchain");
+        }
+        int count = nAttach(handle, chain.getRawHandle(), vulkanFormat(glFormat), width, height, layers,
+                texture, flipY);
+        if (count <= 0) {
+            throw new IllegalStateException("Cannot enumerate OpenXR Vulkan images");
+        }
         swapchain = chain;
         // The GL driver sees only the shared staging array. Native images never become GL names.
         long[] projections = new long[count];
@@ -76,13 +102,16 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
         return fsr ? this : null;
     }
 
-    @Override public boolean scale(int eye, int color, int depth, int motion, int output, int width, int height,
+    @Override
+    public boolean scale(int eye, int color, int depth, int motion, int output, int width, int height,
             float jitterX, float jitterY, float milliseconds, float nearPlane, float farPlane,
             float verticalFov, float sharpness, boolean reset) {
         checkThread();
-        if (!fsr || swapchain == null) return false;
-        fsr = nScale(handle, eye, color, depth, motion, output, width, height, jitterX, jitterY,
-                milliseconds, nearPlane, farPlane, verticalFov, sharpness, reset);
+        if (!fsr || swapchain == null) {
+            return false;
+        }
+        fsr = nScale(handle, eye, color, depth, motion, output, width, height, jitterX, jitterY, milliseconds,
+                nearPlane, farPlane, verticalFov, sharpness, reset);
         return fsr;
     }
 
@@ -97,25 +126,35 @@ public final class OpenXrVulkan implements AutoCloseable, org.ngengine.xr.XrSess
     }
 
     private void checkThread() {
-        if (Thread.currentThread() != owner || handle == 0)
+        if (Thread.currentThread() != owner || handle == 0) {
             throw new IllegalStateException("OpenXR Vulkan bridge is closed or on a different thread");
+        }
     }
 
-    @Override public void close() {
-        if (handle == 0) return;
+    @Override
+    public void close() {
+        if (handle == 0) {
+            return;
+        }
         checkThread();
         nClose(handle);
         handle = 0;
     }
 
     private static native long nPrepare(long eglGetProcAddress, long instance, long systemId);
+
     private static native long nCreateSession(long handle);
+
     private static native int nAttach(long handle, long chain, int format, int width, int height, int layers,
-                                      int texture, boolean flipY);
+            int texture, boolean flipY);
+
     private static native boolean nPresent(long handle, int index);
+
     private static native boolean nEnableFsr(long handle);
+
     private static native boolean nScale(long handle, int eye, int color, int depth, int motion, int output,
             int width, int height, float jitterX, float jitterY, float milliseconds, float nearPlane,
             float farPlane, float verticalFov, float sharpness, boolean reset);
+
     private static native void nClose(long handle);
 }

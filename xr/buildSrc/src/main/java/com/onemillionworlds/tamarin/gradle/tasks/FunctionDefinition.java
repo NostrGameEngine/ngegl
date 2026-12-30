@@ -36,8 +36,11 @@ public class FunctionDefinition {
 
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof FunctionDefinition that)) return false;
-        return Objects.equals(name, that.name) && Objects.equals(returnType, that.returnType) && Objects.equals(parameters, that.parameters);
+        if (!(o instanceof FunctionDefinition that)) {
+            return false;
+        }
+        return Objects.equals(name, that.name) && Objects.equals(returnType, that.returnType)
+                && Objects.equals(parameters, that.parameters);
     }
 
     @Override
@@ -47,11 +50,11 @@ public class FunctionDefinition {
 
     @Override
     public String toString() {
-        return "FunctionDefinition{" +
-                "name='" + name + "'\n" +
-                ", returnType='" + returnType + "'\n"  +
-                ", parameters=\n" + parameters.stream().map(p -> "  " + p + "\n").reduce(String::concat).orElse("") +
-                '}';
+        return "FunctionDefinition{" + "name='" + name + "'\n" + ", returnType='" + returnType + "'\n"
+                + ", parameters=\n"
+                + parameters.stream().map((FunctionDefinition.FunctionParameter p) -> "  " + p + "\n")
+                        .reduce(String::concat).orElse("")
+                + '}';
     }
 
     public boolean hasADoublePointer() {
@@ -59,14 +62,15 @@ public class FunctionDefinition {
     }
 
     public boolean hasParameter(String parameterName) {
-        return parameters.stream().anyMatch(p -> p.getName().equals(parameterName));
+        return parameters.stream()
+                .anyMatch((FunctionDefinition.FunctionParameter p) -> p.getName().equals(parameterName));
     }
 
     /**
      * Often pointer fields come with a seperate parameter that lists how many items of that type
      * the field contains. This finds that count method
      */
-    public Optional<String> findCountParameterForPointerField(String parameterName){
+    public Optional<String> findCountParameterForPointerField(String parameterName) {
         return StructDefinition.findCountParameterForPointerField(parameterName, this::hasParameter);
     }
 
@@ -90,7 +94,9 @@ public class FunctionDefinition {
 
         private String extraDocumentation;
 
-        public FunctionParameter(String type, String name, boolean isPointer, boolean isConst, boolean isEnumType, boolean isAtom, boolean isTypeDefInt, boolean isTypeDefLong, boolean isHandle, boolean isFlag, boolean isStructType, boolean isDoublePointer) {
+        public FunctionParameter(String type, String name, boolean isPointer, boolean isConst,
+                boolean isEnumType, boolean isAtom, boolean isTypeDefInt, boolean isTypeDefLong,
+                boolean isHandle, boolean isFlag, boolean isStructType, boolean isDoublePointer) {
             this.type = type;
             this.name = name;
             this.isPointer = isPointer;
@@ -154,11 +160,13 @@ public class FunctionDefinition {
         }
 
         /**
-         * Structs by value are weird. On the java side we still treat them as pointers but then deferernce them on
-         * the native side to be passed by value. This is because we can't cope with passing structs by reference on the
+         * Structs by value are weird. On the java side we still treat them as pointers but then deferernce
+         * them on
+         * the native side to be passed by value. This is because we can't cope with passing structs by
+         * reference on the
          * java side.
          */
-        public boolean isStructByValue(){
+        public boolean isStructByValue() {
             return isStruct && !isPointer;
         }
 
@@ -176,8 +184,7 @@ public class FunctionDefinition {
         public boolean isVulkanIntType() {
             return type.equals("VkResult") || type.equals("VkFormat") || type.equals("VkFilter")
                     || type.equals("VkSamplerAddressMode") || type.equals("VkSamplerMipmapMode")
-                    || type.equals("VkComponentSwizzle")
-                    || (type.startsWith("Vk") && type.endsWith("Flags"));
+                    || type.equals("VkComponentSwizzle") || (type.startsWith("Vk") && type.endsWith("Flags"));
         }
 
         public String getHighLevelJavaType(boolean hasAnAssociatedCountParameter) {
@@ -188,69 +195,69 @@ public class FunctionDefinition {
                 return "PointerBufferView";
             }
             if (isPointer || isStructByValue()) {
-                if(type.equals("struct timespec")){
+                if (type.equals("struct timespec")) {
                     // POSIX timespec: hand-written Timespec struct (see Timespec.java)
                     return "Timespec";
                 }
-                if(type.equals("VkResult")){
+                if (type.equals("VkResult")) {
                     return "IntBufferView";
                 }
-                if(type.startsWith("Vk")){
+                if (type.startsWith("Vk")) {
                     // Opaque Vulkan handles / pointers (VkInstance*, const VkInstanceCreateInfo*, ...)
                     return "LongBufferView";
                 }
-                if(type.equals("PFN_xrVoidFunction")){
+                if (type.equals("PFN_xrVoidFunction")) {
                     return "PointerBufferView";
                 }
-                if(type.equals("char")){
+                if (type.equals("char")) {
                     return "ByteBufferView";
                 }
-                if(isHandle){
+                if (isHandle) {
                     return type + ".HandleBuffer";
                 }
-                if(type.equals("uint32_t") || type.equals("int32_t") || isTypeDefInt || isEnumType){
+                if (type.equals("uint32_t") || type.equals("int32_t") || isTypeDefInt || isEnumType) {
                     return "IntBufferView";
                 }
-                if(type.equals("uint64_t") || type.equals("int64_t") || isAtom || isTypeDefLong || isFlag){
+                if (type.equals("uint64_t") || type.equals("int64_t") || isAtom || isTypeDefLong || isFlag) {
                     return "LongBufferView";
                 }
-                if(type.equals("uint8_t")){
+                if (type.equals("uint8_t")) {
                     return "ByteBufferView";
                 }
-                if(type.equals("float")){
+                if (type.equals("float")) {
                     return "FloatBufferView";
                 }
-                if(type.equals("uint16_t") || type.equals("int16_t")){
+                if (type.equals("uint16_t") || type.equals("int16_t")) {
                     return "ShortBufferView";
                 }
-                if(hasAnAssociatedCountParameter) {
+                if (hasAnAssociatedCountParameter) {
                     return getType() + ".Buffer";
                 }
                 return getType();
-            }else{
-                if(isVulkanIntType()){
+            } else {
+                if (isVulkanIntType()) {
                     return "int";
                 }
-                if(isVulkanHandleType()){
+                if (isVulkanHandleType()) {
                     // Opaque Vulkan handle passed by value (e.g. VkInstance)
                     return "long";
                 }
-                if(type.equals("uint32_t") || type.equals("int32_t") || isTypeDefInt){
+                if (type.equals("uint32_t") || type.equals("int32_t") || isTypeDefInt) {
                     return "int";
                 }
-                if(isHandle){
+                if (isHandle) {
                     return type;
                 }
-                if(isEnumType){
+                if (isEnumType) {
                     return type;
                 }
-                if(isAtom || isTypeDefLong || isFlag || type.equals("uint64_t") || type.equals("int64_t") ){
+                if (isAtom || isTypeDefLong || isFlag || type.equals("uint64_t") || type.equals("int64_t")) {
                     return "long";
                 }
-                if(type.equals("float")){
+                if (type.equals("float")) {
                     return "float";
                 }
-                if(type.equals("double")){
+                if (type.equals("double")) {
                     return "double";
                 }
                 throw new RuntimeException("Unexpected non pointer type: " + this);
@@ -272,7 +279,7 @@ public class FunctionDefinition {
                 // T** arrives as a raw address (the wrapper passes PointerBufferView.address())
                 return "long";
             }
-            if (isPointer || isStructByValue ||isAtom) {
+            if (isPointer || isStructByValue || isAtom) {
                 return "long";
             } else if (paramType.equals("uint32_t") || paramType.equals("int32_t") || isTypeDefInt()) {
                 return "int";
@@ -280,7 +287,8 @@ public class FunctionDefinition {
                 return "long";
             } else if (isEnum) {
                 return "int";
-            } else if (isTypeDefLong() || isFlag() || paramType.equals("uint64_t") || paramType.equals("int64_t")) {
+            } else if (isTypeDefLong() || isFlag() || paramType.equals("uint64_t")
+                    || paramType.equals("int64_t")) {
                 return "long";
             } else if (paramType.equals("float")) {
                 return "float";
@@ -296,41 +304,32 @@ public class FunctionDefinition {
 
         @Override
         public boolean equals(Object o) {
-            if (!(o instanceof FunctionParameter that)) return false;
-            return isPointer == that.isPointer && 
-                   isConst == that.isConst && 
-                   isEnumType == that.isEnumType && 
-                   isAtom == that.isAtom && 
-                   isTypeDefInt == that.isTypeDefInt && 
-                   isTypeDefLong == that.isTypeDefLong && 
-                   isHandle == that.isHandle && 
-                   isFlag == that.isFlag && 
-                   isStruct == that.isStruct && 
-                   isDoublePointer == that.isDoublePointer && 
-                   Objects.equals(type, that.type) && 
-                   Objects.equals(name, that.name) && 
-                   Objects.equals(extraDocumentation, that.extraDocumentation);
+            if (!(o instanceof FunctionParameter that)) {
+                return false;
+            }
+            return isPointer == that.isPointer && isConst == that.isConst && isEnumType == that.isEnumType
+                    && isAtom == that.isAtom && isTypeDefInt == that.isTypeDefInt
+                    && isTypeDefLong == that.isTypeDefLong && isHandle == that.isHandle
+                    && isFlag == that.isFlag && isStruct == that.isStruct
+                    && isDoublePointer == that.isDoublePointer && Objects.equals(type, that.type)
+                    && Objects.equals(name, that.name)
+                    && Objects.equals(extraDocumentation, that.extraDocumentation);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(type, name, isPointer, isConst, isEnumType, isAtom, isTypeDefInt, isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer, extraDocumentation);
+            return Objects.hash(type, name, isPointer, isConst, isEnumType, isAtom, isTypeDefInt,
+                    isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer, extraDocumentation);
         }
 
         @Override
         public String toString() {
-            return "[" + type + " " + name + 
-                (isPointer ? " isPointer" : "") + 
-                (isConst ? " isConst" : "") + 
-                (isAtom ? " isAtom" : "") + 
-                (isTypeDefInt ? " isTypeDefInt" : "") + 
-                (isTypeDefLong ? " isTypeDefLong" : "") + 
-                (isHandle ? " isHandle" : "") + 
-                (isFlag ? " isFlag" : "") + 
-                (isStruct ? " isStruct" : "") +
-                (isEnumType ? " isEnumType" : "") +
-                (isDoublePointer ? " isDoublePointer" : "") +
-                "]" + (extraDocumentation != null ? " " + extraDocumentation : "") + " ;";
+            return "[" + type + " " + name + (isPointer ? " isPointer" : "") + (isConst ? " isConst" : "")
+                    + (isAtom ? " isAtom" : "") + (isTypeDefInt ? " isTypeDefInt" : "")
+                    + (isTypeDefLong ? " isTypeDefLong" : "") + (isHandle ? " isHandle" : "")
+                    + (isFlag ? " isFlag" : "") + (isStruct ? " isStruct" : "")
+                    + (isEnumType ? " isEnumType" : "") + (isDoublePointer ? " isDoublePointer" : "") + "]"
+                    + (extraDocumentation != null ? " " + extraDocumentation : "") + " ;";
         }
 
         public Optional<String> getExtraDocumentation() {

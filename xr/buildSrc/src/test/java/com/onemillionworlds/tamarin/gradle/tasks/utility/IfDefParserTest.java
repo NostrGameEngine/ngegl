@@ -1,15 +1,14 @@
 package com.onemillionworlds.tamarin.gradle.tasks.utility;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 class IfDefParserTest {
 
@@ -111,23 +110,9 @@ class IfDefParserTest {
 
     @Test
     void processIfDefs_complexNesting() {
-        String input = "Line 1\n" +
-                "#ifdef FLAG_A\n" +
-                "Line 2\n" +
-                "#ifndef FLAG_B\n" +
-                "Line 3\n" +
-                "#else\n" +
-                "Line 4\n" +
-                "#endif\n" +
-                "Line 5\n" +
-                "#else\n" +
-                "Line 6\n" +
-                "#ifdef FLAG_C\n" +
-                "Line 7\n" +
-                "#endif\n" +
-                "Line 8\n" +
-                "#endif\n" +
-                "Line 9";
+        String input = "Line 1\n" + "#ifdef FLAG_A\n" + "Line 2\n" + "#ifndef FLAG_B\n" + "Line 3\n"
+                + "#else\n" + "Line 4\n" + "#endif\n" + "Line 5\n" + "#else\n" + "Line 6\n"
+                + "#ifdef FLAG_C\n" + "Line 7\n" + "#endif\n" + "Line 8\n" + "#endif\n" + "Line 9";
         Set<String> defFlags = new HashSet<>(Arrays.asList("FLAG_A", "FLAG_C"));
         String result = IfDefParser.processIfDefs(input, defFlags);
         assertEquals("Line 1\nLine 2\nLine 3\nLine 5\nLine 9\n", result);
@@ -135,47 +120,30 @@ class IfDefParserTest {
 
     @Test
     void processIfDefs_realWorldExample() {
-        String input = "#ifndef OPENXR_PLATFORM_H_\n" +
-                "#define OPENXR_PLATFORM_H_ 1\n" +
-                "\n" +
-                "#include \"openxr.h\"\n" +
-                "\n" +
-                "#ifdef __cplusplus\n" +
-                "extern \"C\" {\n" +
-                "#endif\n" +
-                "\n" +
-                "#ifdef XR_USE_PLATFORM_ANDROID\n" +
-                "\n" +
-                "#define XR_KHR_android_thread_settings 1\n" +
-                "#define XR_KHR_android_thread_settings_SPEC_VERSION 5\n" +
-                "#define XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME \"XR_KHR_android_thread_settings\"\n" +
-                "\n" +
-                "typedef enum XrAndroidThreadTypeKHR {\n" +
-                "    XR_ANDROID_THREAD_TYPE_APPLICATION_MAIN_KHR = 1,\n" +
-                "    XR_ANDROID_THREAD_TYPE_APPLICATION_WORKER_KHR = 2,\n" +
-                "    XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR = 3,\n" +
-                "    XR_ANDROID_THREAD_TYPE_RENDERER_WORKER_KHR = 4,\n" +
-                "    XR_ANDROID_THREAD_TYPE_MAX_ENUM_KHR = 0x7FFFFFFF\n" +
-                "} XrAndroidThreadTypeKHR;\n" +
-                "\n" +
-                "#ifndef XR_NO_PROTOTYPES\n" +
-                "#ifdef XR_EXTENSION_PROTOTYPES\n" +
-                "XRAPI_ATTR XrResult XRAPI_CALL xrSetAndroidApplicationThreadKHR(\n" +
-                "    XrSession                                   session,\n" +
-                "    XrAndroidThreadTypeKHR                      threadType,\n" +
-                "    uint32_t                                    threadId);\n" +
-                "#endif /* XR_EXTENSION_PROTOTYPES */\n" +
-                "#endif /* !XR_NO_PROTOTYPES */\n" +
-                "#endif /* XR_USE_PLATFORM_ANDROID */\n" +
-                "\n" +
-                "#ifdef __cplusplus\n" +
-                "}\n" +
-                "#endif\n" +
-                "\n" +
-                "#endif";
+        String input = "#ifndef OPENXR_PLATFORM_H_\n" + "#define OPENXR_PLATFORM_H_ 1\n" + "\n"
+                + "#include \"openxr.h\"\n" + "\n" + "#ifdef __cplusplus\n" + "extern \"C\" {\n" + "#endif\n"
+                + "\n" + "#ifdef XR_USE_PLATFORM_ANDROID\n" + "\n"
+                + "#define XR_KHR_android_thread_settings 1\n"
+                + "#define XR_KHR_android_thread_settings_SPEC_VERSION 5\n"
+                + "#define XR_KHR_ANDROID_THREAD_SETTINGS_EXTENSION_NAME \"XR_KHR_android_thread_settings\"\n"
+                + "\n" + "typedef enum XrAndroidThreadTypeKHR {\n"
+                + "    XR_ANDROID_THREAD_TYPE_APPLICATION_MAIN_KHR = 1,\n"
+                + "    XR_ANDROID_THREAD_TYPE_APPLICATION_WORKER_KHR = 2,\n"
+                + "    XR_ANDROID_THREAD_TYPE_RENDERER_MAIN_KHR = 3,\n"
+                + "    XR_ANDROID_THREAD_TYPE_RENDERER_WORKER_KHR = 4,\n"
+                + "    XR_ANDROID_THREAD_TYPE_MAX_ENUM_KHR = 0x7FFFFFFF\n" + "} XrAndroidThreadTypeKHR;\n"
+                + "\n" + "#ifndef XR_NO_PROTOTYPES\n" + "#ifdef XR_EXTENSION_PROTOTYPES\n"
+                + "XRAPI_ATTR XrResult XRAPI_CALL xrSetAndroidApplicationThreadKHR(\n"
+                + "    XrSession                                   session,\n"
+                + "    XrAndroidThreadTypeKHR                      threadType,\n"
+                + "    uint32_t                                    threadId);\n"
+                + "#endif /* XR_EXTENSION_PROTOTYPES */\n" + "#endif /* !XR_NO_PROTOTYPES */\n"
+                + "#endif /* XR_USE_PLATFORM_ANDROID */\n" + "\n" + "#ifdef __cplusplus\n" + "}\n"
+                + "#endif\n" + "\n" + "#endif";
 
         // Test with Android platform defined and C++ support
-        Set<String> androidDefFlags = new HashSet<>(Arrays.asList("XR_USE_PLATFORM_ANDROID", "XR_EXTENSION_PROTOTYPES", "__cplusplus"));
+        Set<String> androidDefFlags = new HashSet<>(
+                Arrays.asList("XR_USE_PLATFORM_ANDROID", "XR_EXTENSION_PROTOTYPES", "__cplusplus"));
         String androidResult = IfDefParser.processIfDefs(input, androidDefFlags);
 
         // Get the actual output and print it for debugging
@@ -187,7 +155,8 @@ class IfDefParserTest {
         assertTrue(androidResult.contains("extern \"C\" {"));
         assertTrue(androidResult.contains("#define XR_KHR_android_thread_settings 1"));
         assertTrue(androidResult.contains("typedef enum XrAndroidThreadTypeKHR {"));
-        assertTrue(androidResult.contains("XRAPI_ATTR XrResult XRAPI_CALL xrSetAndroidApplicationThreadKHR("));
+        assertTrue(
+                androidResult.contains("XRAPI_ATTR XrResult XRAPI_CALL xrSetAndroidApplicationThreadKHR("));
         assertTrue(androidResult.contains("XrSession                                   session,"));
 
         // Verify Android-specific code is included

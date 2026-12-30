@@ -9,10 +9,10 @@ public interface NativeResource {
      * This method should be called when the object is no longer needed.
      */
     void free();
-    
+
     /**
      * Returns the memory address of the native resource.
-     * 
+     *
      * @return the memory address
      */
     long address();

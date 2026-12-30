@@ -14,7 +14,8 @@ public class StructDefinition {
     private final List<StructField> fields = new ArrayList<>();
 
     /**
-     * An abstract struct is one not listed in XrStructureType. Meaning that a struct cannot actually be set as having this type
+     * An abstract struct is one not listed in XrStructureType. Meaning that a struct cannot actually be set
+     * as having this type
      */
     private final boolean canBeItsOwnDefault;
 
@@ -25,7 +26,8 @@ public class StructDefinition {
 
     /**
      * If this struct has a type in the XrStructureType enum then this is the value of that enum.
-     * I.e. when a base header has type() called on it it will return this value if it can be cast to this type.
+     * I.e. when a base header has type() called on it it will return this value if it can be cast to this
+     * type.
      */
     private Optional<String> xrStructureTypeEnumValue = Optional.empty();
 
@@ -53,8 +55,11 @@ public class StructDefinition {
 
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof StructDefinition that)) return false;
-        return Objects.equals(name, that.name) && Objects.equals(fields, that.fields) && Objects.equals(canBeItsOwnDefault, that.canBeItsOwnDefault);
+        if (!(o instanceof StructDefinition that)) {
+            return false;
+        }
+        return Objects.equals(name, that.name) && Objects.equals(fields, that.fields)
+                && Objects.equals(canBeItsOwnDefault, that.canBeItsOwnDefault);
     }
 
     public boolean canBeItsOwnDefault() {
@@ -66,9 +71,9 @@ public class StructDefinition {
         return Objects.hash(name, fields, canBeItsOwnDefault);
     }
 
-    public boolean hasField(String fieldName){
-        for(StructField field : fields){
-            if(field.getName().equals(fieldName)){
+    public boolean hasField(String fieldName) {
+        for (StructField field : fields) {
+            if (field.getName().equals(fieldName)) {
                 return true;
             }
         }
@@ -79,7 +84,7 @@ public class StructDefinition {
      * Often pointer fields come with a seperate parameter that lists how many items of that type
      * the field contains. This finds that count method
      */
-    public Optional<String> findCountParameterForPointerField(String fieldName){
+    public Optional<String> findCountParameterForPointerField(String fieldName) {
         return findCountParameterForPointerField(fieldName, this::hasField);
     }
 
@@ -109,54 +114,50 @@ public class StructDefinition {
 
     @Override
     public String toString() {
-        return "StructDefinition{" +
-                "name='" + name + "'\n" +
-                ", fields=\n" + fields.stream().map(f -> "  " + f + "\n").reduce(String::concat).orElse("") +
-                ", canBeItsOwnDefault=" + canBeItsOwnDefault +
-                '}';
+        return "StructDefinition{" + "name='" + name + "'\n" + ", fields=\n"
+                + fields.stream().map((StructField f) -> "  " + f + "\n").reduce(String::concat).orElse("")
+                + ", canBeItsOwnDefault=" + canBeItsOwnDefault + '}';
     }
 
     /**
      * Often pointer fields come with a seperate parameter that lists how many items of that type
      * the field contains. This finds that count method
      */
-    public static Optional<String> findCountParameterForPointerField(String fieldName, Predicate<String> hasField){
+    public static Optional<String> findCountParameterForPointerField(String fieldName,
+            Predicate<String> hasField) {
 
-        List<String> options = new ArrayList<>(List.of(
-                fieldName + "Count",
-                "count" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1)
-        ));
+        List<String> options = new ArrayList<>(List.of(fieldName + "Count",
+                "count" + fieldName.substring(0, 1).toUpperCase() + fieldName.substring(1)));
 
-        pluralToSingular(fieldName).ifPresent(singular -> {
+        pluralToSingular(fieldName).ifPresent((String singular) -> {
             options.add(singular + "CapacityInput");
             options.add(singular + "Count");
         });
 
         // special cases
-        if(fieldName.equals("jointLocations") || fieldName.equals("jointVelocities")){
+        if (fieldName.equals("jointLocations") || fieldName.equals("jointVelocities")) {
             options.add("jointCount");
         }
-        if(fieldName.equals("viewConfigurationStates")){
+        if (fieldName.equals("viewConfigurationStates")) {
             options.add("viewConfigurationCount");
         }
-        if(fieldName.equals("viewConfigurationLayersInfo")){
+        if (fieldName.equals("viewConfigurationLayersInfo")) {
             options.add("viewConfigurationLayerCount");
             options.add("viewConfigurationCount");
         }
-        if (fieldName.startsWith("node")){
+        if (fieldName.startsWith("node")) {
             options.add("nodeCapacityInput");
         }
-        if(fieldName.startsWith("joint")){
+        if (fieldName.startsWith("joint")) {
             options.add("jointCapacityInput");
         }
-        if(fieldName.startsWith("vertex")){
+        if (fieldName.startsWith("vertex")) {
             options.add("vertexCapacityInput");
             options.add("vertexCount");
         }
 
-
         for (String option : options) {
-            if (hasField.test(option)){
+            if (hasField.test(option)) {
                 return Optional.of(option);
             }
         }
@@ -164,25 +165,25 @@ public class StructDefinition {
     }
 
     private static Optional<String> pluralToSingular(String plural) {
-        if(plural.equals("vertices")){
+        if (plural.equals("vertices")) {
             return Optional.of("vertex");
         } else if (plural.equals("indices")) {
             return Optional.of("index");
-        }else if (plural.equals("boxes")){
+        } else if (plural.equals("boxes")) {
             return Optional.of("box");
-        }else if (plural.equals("spheres")){
+        } else if (plural.equals("spheres")) {
             return Optional.of("sphere");
-        }else if (plural.endsWith("properties")){
+        } else if (plural.endsWith("properties")) {
             return Optional.of(plural.replace("properties", "property"));
-        }else if(plural.endsWith("Meshes")){
+        } else if (plural.endsWith("Meshes")) {
             return Optional.of(plural.replace("Meshes", "Mesh"));
-        }else if(plural.endsWith("ies")){
+        } else if (plural.endsWith("ies")) {
             return Optional.of(plural.substring(0, plural.length() - 3) + "y");
-        }else if(plural.endsWith("s")) {
+        } else if (plural.endsWith("s")) {
             return Optional.of(plural.substring(0, plural.length() - 1));
         } else if (plural.contains("Layers")) {
             return Optional.of(plural.replace("Layers", "Layer"));
-        }else {
+        } else {
             return Optional.empty();
         }
     }

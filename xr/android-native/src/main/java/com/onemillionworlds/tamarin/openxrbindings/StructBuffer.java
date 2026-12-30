@@ -4,18 +4,19 @@
 package com.onemillionworlds.tamarin.openxrbindings;
 
 import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryUtil;
-
 import java.nio.ByteBuffer;
 import java.util.function.Function;
 
-public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T, B>> implements NativeResource {
+public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T, B>>
+        implements NativeResource {
     protected long address;
     protected ByteBuffer container;
     protected int mark, position, limit, capacity, sizeOf;
 
     Object[] cachedElements;
 
-    protected StructBuffer(long address, ByteBuffer container, int mark, int position, int limit, int capacity, int sizeOf) {
+    protected StructBuffer(long address, ByteBuffer container, int mark, int position, int limit,
+            int capacity, int sizeOf) {
         this.address = address;
         this.container = container;
         this.mark = mark;
@@ -46,14 +47,14 @@ public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T
         }
     }
 
-    public void markAllAsNeedsValidation(){
-        for(int i = 0; i < capacity; i++){
+    public void markAllAsNeedsValidation() {
+        for (int i = 0; i < capacity; i++) {
             get(i).setNeedsToValidateAllMethodsCalled();
         }
     }
 
-    public void setNoLongerNeedsToValidateAllMethodsCalled(){
-        for(int i = 0; i < capacity; i++){
+    public void setNoLongerNeedsToValidateAllMethodsCalled() {
+        for (int i = 0; i < capacity; i++) {
             get(i).setNoLongerNeedsToValidateAllMethodsCalled();
         }
     }
@@ -117,19 +118,18 @@ public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T
         return limit - position;
     }
 
-
     /**
      * Returns the element at the specified index.
      */
     @SuppressWarnings("unchecked")
-    public final T get(int index){
+    public final T get(int index) {
         if (index < 0 || index >= capacity) {
             throw new IndexOutOfBoundsException("Invalid index: " + index);
         }
-        if(cachedElements[index] == null){
+        if (cachedElements[index] == null) {
             cachedElements[index] = getElementFactory().apply(address + (long) index * sizeOf);
         }
-        return (T)cachedElements[index];
+        return (T) cachedElements[index];
     }
 
     /**
@@ -144,7 +144,7 @@ public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T
     /**
      * Returns a factory for creating elements of this buffer.
      */
-    protected abstract Function<Long,T> getElementFactory();
+    protected abstract Function<Long, T> getElementFactory();
 
     /**
      * Returns this buffer.
@@ -154,7 +154,8 @@ public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T
     /**
      * Creates a new buffer with the specified parameters.
      */
-    protected abstract B create(long address, ByteBuffer container, int mark, int position, int limit, int capacity);
+    protected abstract B create(long address, ByteBuffer container, int mark, int position, int limit,
+            int capacity);
 
     @Override
     public String toString() {
@@ -173,7 +174,9 @@ public abstract class StructBuffer<T extends Struct<T>, B extends StructBuffer<T
         sb.append(", elements=[");
         int count = limit;
         for (int i = 0; i < count; i++) {
-            if (i > 0) sb.append(", ");
+            if (i > 0) {
+                sb.append(", ");
+            }
             try {
                 T elem = get(i);
                 sb.append(elem);

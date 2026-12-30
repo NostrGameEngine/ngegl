@@ -7,19 +7,20 @@ import java.util.regex.Pattern;
 
 public class ConstParser {
 
-    public static Pattern constPattern = Pattern.compile(
-            "static\\s+const\\s+" +     // Match "static const" with possible whitespace
-                    "([A-Za-z][A-Za-z0-9_]*)\\s+" +  // Type name (starts with letter, followed by letters/numbers/underscore)
-                    "([A-Za-z][A-Za-z0-9_]*)\\s*" +  // Variable name
-                    "=\\s*" +                    // Equals sign with optional whitespace
-                    "(.+);"                      // Value up to semicolon
+    public static Pattern constPattern = Pattern.compile("static\\s+const\\s+" + // Match "static const" with possible whitespace
+            "([A-Za-z][A-Za-z0-9_]*)\\s+" + // Type name (starts with letter, followed by letters/numbers/underscore)
+            "([A-Za-z][A-Za-z0-9_]*)\\s*" + // Variable name
+            "=\\s*" + // Equals sign with optional whitespace
+            "(.+);" // Value up to semicolon
     );
 
-    /** Matches a C integer literal with optional u/U/l/L suffixes, e.g. 4000u, 0x10UL, 5LL */
-    private static final Pattern INTEGER_SUFFIX_PATTERN =
-            Pattern.compile("(0[xX][0-9a-fA-F]+|\\d+)([uU]?[lL]{0,2}|[lL]{1,2}[uU]?)");
+    /**
+     * Matches a C integer literal with optional u/U/l/L suffixes, e.g. 4000u, 0x10UL, 5LL
+     */
+    private static final Pattern INTEGER_SUFFIX_PATTERN = Pattern
+            .compile("(0[xX][0-9a-fA-F]+|\\d+)([uU]?[lL]{0,2}|[lL]{1,2}[uU]?)");
 
-    public static Optional<Const> parseConst(String line){
+    public static Optional<Const> parseConst(String line) {
         Matcher constMatcher = constPattern.matcher(line);
 
         if (constMatcher.find()) {
@@ -31,7 +32,7 @@ public class ConstParser {
         return Optional.empty();
     }
 
-    public static class Const{
+    public static class Const {
         public final String type;
         public final String name;
         public final String value;
@@ -44,37 +45,33 @@ public class ConstParser {
 
         @Override
         public String toString() {
-            return "Const{" +
-                    "type='" + type + '\'' +
-                    ", name='" + name + '\'' +
-                    ", value='" + value + '\'' +
-                    '}';
+            return "Const{" + "type='" + type + '\'' + ", name='" + name + '\'' + ", value='" + value + '\''
+                    + '}';
         }
 
-        public boolean isSimpleType(){
+        public boolean isSimpleType() {
             return type.equals("int") || type.equals("String") || type.equals("long");
         }
 
-        public String render(Collection<String> variablesTypeDeffedInt, Collection<String> variablesTypeDeffedLong){
-            if(isSimpleType()){
+        public String render(Collection<String> variablesTypeDeffedInt,
+                Collection<String> variablesTypeDeffedLong) {
+            if (isSimpleType()) {
                 return "    public static final " + type + " " + name + " = " + value + ";\n\n";
-            } else{
+            } else {
 
                 boolean isInt = variablesTypeDeffedInt.contains(type);
                 boolean isLong = variablesTypeDeffedLong.contains(type);
 
-                if(isInt || isLong){
+                if (isInt || isLong) {
                     String javaType = isInt ? "int" : "long";
                     String value = this.value;
-                    if(!value.endsWith("L")){
+                    if (!value.endsWith("L")) {
                         value = value + "L";
                     }
 
-                    return "    /**\n" +
-                            "    * " + name + " (" + type + ")\n" +
-                            "    */\n" +
-                            "    public static final " + javaType + " " + name + " = " + value + ";\n\n";
-                }else{
+                    return "    /**\n" + "    * " + name + " (" + type + ")\n" + "    */\n"
+                            + "    public static final " + javaType + " " + name + " = " + value + ";\n\n";
+                } else {
                     System.out.println("INTS " + variablesTypeDeffedInt);
                     System.out.println("LONGS " + variablesTypeDeffedLong);
                     throw new RuntimeException("Unexpected const type: " + type);
@@ -82,19 +79,19 @@ public class ConstParser {
             }
         }
 
-        public String getJavaType(){
-            if(isSimpleType()){
+        public String getJavaType() {
+            if (isSimpleType()) {
                 return type;
-            }else{
+            } else {
                 return "Xr" + type;
             }
         }
 
-        public static Const fromDefine(DefinePasser.Define define){
+        public static Const fromDefine(DefinePasser.Define define) {
 
             String javaType;
             String constantValue = define.constantValue;
-            if(define.constantValue.contains("\"")){
+            if (define.constantValue.contains("\"")) {
                 javaType = "String";
             } else {
                 // Strip C integer suffixes (u/U/l/L combinations): 4000u -> 4000, 5LL -> 5L
@@ -109,10 +106,10 @@ public class ConstParser {
                         javaType = "int";
                         constantValue = digits;
                     }
-                } else if (define.constantValue.endsWith("L")){
+                } else if (define.constantValue.endsWith("L")) {
                     javaType = "long";
                     constantValue = constantValue.replace("LL", "L");
-                } else{
+                } else {
                     javaType = "int";
                 }
             }

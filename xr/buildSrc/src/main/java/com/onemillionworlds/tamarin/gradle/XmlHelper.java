@@ -1,13 +1,12 @@
 package com.onemillionworlds.tamarin.gradle;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
 
 /**
  * Helper class for traversing XML documents using string constants.
@@ -97,8 +96,7 @@ public class XmlHelper {
      */
     public static List<Element> getDirectChildElements(Element parent, String tagName) {
         List<Element> childElements = getChildElements(parent);
-        return childElements.stream()
-                .filter(element -> element.getTagName().equals(tagName))
+        return childElements.stream().filter((Element element) -> element.getTagName().equals(tagName))
                 .toList();
     }
 }

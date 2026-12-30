@@ -1,10 +1,9 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import org.gradle.api.logging.Logger;
 
 /**
  * Generator for handle classes.
@@ -31,7 +30,9 @@ public class HandleGenerator extends FileGenerator {
         try (BufferedWriter writer = createWriter(outputFile)) {
             writer.write(generateHandle(handleName));
         } catch (RuntimeException e) {
-            throw new RuntimeException("Failed to generate handle " + handleName + " to file " + outputFile.getAbsolutePath(), e);
+            throw new RuntimeException(
+                    "Failed to generate handle " + handleName + " to file " + outputFile.getAbsolutePath(),
+                    e);
         }
 
         logGeneration("handles/" + handleName + ".java");
@@ -45,7 +46,7 @@ public class HandleGenerator extends FileGenerator {
      */
     public static String generateHandle(String handleName) {
         StringBuilder writer = new StringBuilder();
-        
+
         writer.append("/*\n");
         writer.append(" * OpenXR Java bindings for Android\n");
         writer.append(" * This file is auto-generated. DO NOT EDIT.\n");
@@ -79,7 +80,8 @@ public class HandleGenerator extends FileGenerator {
 
         // buffer for this handle type (basically just a long buffer view)
 
-        writer.append("    public static class HandleBuffer extends HandleBufferView<" + handleName + "> {\n");
+        writer.append(
+                "    public static class HandleBuffer extends HandleBufferView<" + handleName + "> {\n");
         writer.append("        public HandleBuffer(LongBufferView viewToAdopt){\n");
         writer.append("            super(viewToAdopt, " + handleName + "::new);\n");
         writer.append("        }\n");
@@ -89,7 +91,8 @@ public class HandleGenerator extends FileGenerator {
 
         // create (with new memory)
         writer.append("    /**\n");
-        writer.append("     * Creates a new HandleBuffer for " + handleName + " instances. NOTE must not be manually freed (the JVM will free it)\n");
+        writer.append("     * Creates a new HandleBuffer for " + handleName
+                + " instances. NOTE must not be manually freed (the JVM will free it)\n");
         writer.append("     *\n");
         writer.append("     * @param capacity The number of handles of this type that can be held.\n");
         writer.append("     */\n");
@@ -100,7 +103,8 @@ public class HandleGenerator extends FileGenerator {
 
         // create (on the stack)
         writer.append("    /**\n");
-        writer.append("     * Creates a new HandleBuffer for " + handleName + " instances on the stack. NOTE must NOT be manually freed\n");
+        writer.append("     * Creates a new HandleBuffer for " + handleName
+                + " instances on the stack. NOTE must NOT be manually freed\n");
         writer.append("     *\n");
         writer.append("     * @param stack The stack to allocate this buffer on.\n");
         writer.append("     * @param capacity The number of handles of this type that can be held.\n");
@@ -111,18 +115,20 @@ public class HandleGenerator extends FileGenerator {
         writer.append("    }\n");
 
         writer.append("    /**\n");
-        writer.append("     * Adopts an existing byte buffer a new buffer and an address as a handle buffer. NOTE if it must or must not be manually freed should follow the underlying buffer\n");
+        writer.append(
+                "     * Adopts an existing byte buffer a new buffer and an address as a handle buffer. NOTE if it must or must not be manually freed should follow the underlying buffer\n");
         writer.append("     *\n");
         writer.append("     * @param buffer The buffer to adopt.\n");
         writer.append("     * @param address The memory address of the buffer\n");
         writer.append("     */\n");
         writer.append("    public static HandleBuffer create(ByteBuffer buffer, long address) {\n");
-        writer.append("        LongBufferView bufferView = new LongBufferView(buffer, buffer.asLongBuffer(), address);\n");
+        writer.append(
+                "        LongBufferView bufferView = new LongBufferView(buffer, buffer.asLongBuffer(), address);\n");
         writer.append("        return new HandleBuffer(bufferView);\n");
         writer.append("    }\n");
 
         writer.append("}\n");
-        
+
         return writer.toString();
     }
 }

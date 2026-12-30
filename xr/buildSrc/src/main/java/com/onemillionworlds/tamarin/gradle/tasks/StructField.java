@@ -21,7 +21,8 @@ public class StructField {
     private final boolean isDoublePointer;
 
     /**
-     * This means this field is a pointer to a struct (which is usually an array) but in this case it is actually
+     * This means this field is a pointer to a struct (which is usually an array) but in this case it is
+     * actually
      * just a single object
      */
     private final boolean isSingletonStructPointer;
@@ -34,8 +35,8 @@ public class StructField {
     private static final String SIZE_POINTER = "POINTER_SIZE";
 
     public StructField(String type, String name, String arraySizeConstant, boolean isPointer, boolean isConst,
-                       boolean isEnumType, boolean isAtom, boolean isTypeDefInt, boolean isTypeDefLong,
-                       boolean isHandle, boolean isFlag, boolean isStruct, boolean isDoublePointer, boolean isSingletonStructPointer) {
+            boolean isEnumType, boolean isAtom, boolean isTypeDefInt, boolean isTypeDefLong, boolean isHandle,
+            boolean isFlag, boolean isStruct, boolean isDoublePointer, boolean isSingletonStructPointer) {
         this.type = type;
         this.name = name;
         this.arraySizeConstant = arraySizeConstant;
@@ -70,8 +71,7 @@ public class StructField {
     public boolean isVulkanIntType() {
         return type.equals("VkResult") || type.equals("VkFormat") || type.equals("VkFilter")
                 || type.equals("VkSamplerAddressMode") || type.equals("VkSamplerMipmapMode")
-                || type.equals("VkComponentSwizzle")
-                || (type.startsWith("Vk") && type.endsWith("Flags"));
+                || type.equals("VkComponentSwizzle") || (type.startsWith("Vk") && type.endsWith("Flags"));
     }
 
     public String getName() {
@@ -127,8 +127,10 @@ public class StructField {
     }
 
     /**
-     * Structs by value are weird. On the java side we still treat them as pointers but then deferernce them on
-     * the native side to be passed by value. This is because we can't cope with passing structs by reference on the
+     * Structs by value are weird. On the java side we still treat them as pointers but then deferernce them
+     * on
+     * the native side to be passed by value. This is because we can't cope with passing structs by reference
+     * on the
      * java side.
      */
     public boolean isStructByValue() {
@@ -138,31 +140,56 @@ public class StructField {
     /**
      * Returns the memory size of this field in bytes as a string.
      * For special sizes like pointer size, returns the constant name (e.g., "POINTER_SIZE").
-     * 
+     *
      * @return The memory size as a string
      */
     public String getMemorySize() {
-        if (isPointer || type.startsWith("PFN")) return SIZE_POINTER;
-        if (isVulkanIntType()) return SIZE_4_BYTES;
-        if (isVulkanHandleType()) return SIZE_POINTER;
-        if (type.equals("char")) return SIZE_1_BYTE;
-        if (type.equals("int16_t") || type.equals("uint16_t")) return SIZE_2_BYTES;
-        if (type.equals("float")) return SIZE_4_BYTES;
-        if (type.equals("double")) return SIZE_8_BYTES;
-        if(type.equals("uint8_t")) return SIZE_1_BYTE;
-        if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32") || isTypeDefInt) return SIZE_4_BYTES;
-        if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || 
-            isHandle || isAtom || isFlag || isTypeDefLong) return SIZE_8_BYTES;
-        if (type.equals("XrStructureType")) return SIZE_4_BYTES;
+        if (isPointer || type.startsWith("PFN")) {
+            return SIZE_POINTER;
+        }
+        if (isVulkanIntType()) {
+            return SIZE_4_BYTES;
+        }
+        if (isVulkanHandleType()) {
+            return SIZE_POINTER;
+        }
+        if (type.equals("char")) {
+            return SIZE_1_BYTE;
+        }
+        if (type.equals("int16_t") || type.equals("uint16_t")) {
+            return SIZE_2_BYTES;
+        }
+        if (type.equals("float")) {
+            return SIZE_4_BYTES;
+        }
+        if (type.equals("double")) {
+            return SIZE_8_BYTES;
+        }
+        if (type.equals("uint8_t")) {
+            return SIZE_1_BYTE;
+        }
+        if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32") || isTypeDefInt) {
+            return SIZE_4_BYTES;
+        }
+        if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || isHandle
+                || isAtom || isFlag || isTypeDefLong) {
+            return SIZE_8_BYTES;
+        }
+        if (type.equals("XrStructureType")) {
+            return SIZE_4_BYTES;
+        }
         // Windows D3D types (only reached when XR_USE_GRAPHICS_API_D3D11/D3D12 is defined)
-        if (type.equals("LUID")) return SIZE_8_BYTES; // Windows LUID: DWORD LowPart + LONG HighPart
-        if (type.equals("D3D_FEATURE_LEVEL")) return SIZE_4_BYTES; // Windows enum, 32-bit
+        if (type.equals("LUID")) {
+            return SIZE_8_BYTES;
+        } // Windows LUID: DWORD LowPart + LONG HighPart
+        if (type.equals("D3D_FEATURE_LEVEL")) {
+            return SIZE_4_BYTES;
+        } // Windows enum, 32-bit
 
-
-        if(isStruct){
+        if (isStruct) {
             return type + ".SIZEOF";
         }
-        if(isEnumType){
+        if (isEnumType) {
             return SIZE_4_BYTES;
         }
 
@@ -171,7 +198,7 @@ public class StructField {
 
     /**
      * Returns the Java type to use for this field in getters and setters.
-     * 
+     *
      * @return The Java type as a string
      */
     public String getJavaType() {
@@ -179,20 +206,21 @@ public class StructField {
             return "ByteBufferView";
         } else if (arraySizeConstant != null && isStructByValue()) {
             return type + ".Buffer";
-        }else if (isEnumType) {
+        } else if (isEnumType) {
             return type;
-        }else if(isSingletonStructPointer) {
+        } else if (isSingletonStructPointer) {
             return type;
-        } else if(isHandle && isPointer){
+        } else if (isHandle && isPointer) {
             return type + ".HandleBuffer";
-        } else if(isStruct && isPointer){
+        } else if (isStruct && isPointer) {
             return type + ".Buffer";
         } else if (isPointer || type.startsWith("PFN")) {
             return "long";
-        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32") || isTypeDefInt) {
+        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32")
+                || isTypeDefInt) {
             return "int";
-        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || 
-                  isAtom || isFlag || isTypeDefLong) {
+        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || isAtom
+                || isFlag || isTypeDefLong) {
             return "long";
         } else if (isHandle) {
             return type;
@@ -206,8 +234,8 @@ public class StructField {
             return "byte";
         } else if (isStructByValue()) {
             return type;
-        } else if (type.equals("EGLDisplay") || type.equals("EGLConfig") || type.equals("EGLContext") || 
-                  type.equals("EGLenum")) {
+        } else if (type.equals("EGLDisplay") || type.equals("EGLConfig") || type.equals("EGLContext")
+                || type.equals("EGLenum")) {
             // EGL types are pointers or enums on Android
             return "long";
         } else if (isVulkanIntType()) {
@@ -233,7 +261,7 @@ public class StructField {
 
     /**
      * Returns the memory access method to use for this field in getters.
-     * 
+     *
      * @return The memory access method as a string
      */
     public String getMemoryAccessMethod() {
@@ -247,10 +275,11 @@ public class StructField {
             return "memGetInt";
         } else if (isPointer || type.startsWith("PFN")) {
             return "memGetAddress";
-        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32") || isTypeDefInt) {
+        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32")
+                || isTypeDefInt) {
             return "memGetInt";
-        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || 
-                  isHandle || isAtom || isFlag || isTypeDefLong) {
+        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || isHandle
+                || isAtom || isFlag || isTypeDefLong) {
             return "memGetLong";
         } else if (type.equals("float")) {
             return "memGetFloat";
@@ -288,10 +317,11 @@ public class StructField {
             return "memPutInt";
         } else if (isPointer || type.startsWith("PFN")) {
             return "memPutAddress";
-        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32") || isTypeDefInt) {
+        } else if (type.equals("uint32_t") || type.equals("int32_t") || type.equals("XrBool32")
+                || isTypeDefInt) {
             return "memPutInt";
-        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") ||
-                isHandle || isAtom || isFlag || isTypeDefLong) {
+        } else if (type.equals("uint64_t") || type.equals("int64_t") || type.equals("XrVersion") || isHandle
+                || isAtom || isFlag || isTypeDefLong) {
             return "memPutLong";
         } else if (type.equals("float")) {
             return "memPutFloat";
@@ -316,14 +346,15 @@ public class StructField {
 
     /**
      * Returns the layout member code for this field.
-     * 
+     *
      * @return The layout member code as a string
      */
     public String getLayoutMember() {
         if (arraySizeConstant != null) {
-            if(isStruct){
-                return "Layout.__array(" + getMemorySize() + ", " + getAlignOf() + ", " + arraySizeConstant + ")";
-            }else{
+            if (isStruct) {
+                return "Layout.__array(" + getMemorySize() + ", " + getAlignOf() + ", " + arraySizeConstant
+                        + ")";
+            } else {
                 return "Layout.__array(" + getMemorySize() + ", " + arraySizeConstant + ")";
             }
         } else {
@@ -331,55 +362,41 @@ public class StructField {
         }
     }
 
-    public String getAlignOf(){
-        if(isStruct){
+    public String getAlignOf() {
+        if (isStruct) {
             return type + ".ALIGNOF";
-        } else{
+        } else {
             throw new RuntimeException("Cannot get alignof for non-struct field " + name);
         }
     }
 
     @Override
     public boolean equals(Object o) {
-        if (!(o instanceof StructField that)) return false;
-        return isPointer == that.isPointer && 
-               isConst == that.isConst && 
-               isEnumType == that.isEnumType && 
-               isAtom == that.isAtom && 
-               isTypeDefInt == that.isTypeDefInt && 
-               isTypeDefLong == that.isTypeDefLong && 
-               isHandle == that.isHandle && 
-               isFlag == that.isFlag && 
-               isStruct == that.isStruct && 
-               isDoublePointer == that.isDoublePointer && 
-               Objects.equals(type, that.type) && 
-               Objects.equals(name, that.name) && 
-               Objects.equals(arraySizeConstant, that.arraySizeConstant);
+        if (!(o instanceof StructField that)) {
+            return false;
+        }
+        return isPointer == that.isPointer && isConst == that.isConst && isEnumType == that.isEnumType
+                && isAtom == that.isAtom && isTypeDefInt == that.isTypeDefInt
+                && isTypeDefLong == that.isTypeDefLong && isHandle == that.isHandle && isFlag == that.isFlag
+                && isStruct == that.isStruct && isDoublePointer == that.isDoublePointer
+                && Objects.equals(type, that.type) && Objects.equals(name, that.name)
+                && Objects.equals(arraySizeConstant, that.arraySizeConstant);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(type, name, arraySizeConstant, isPointer, isConst, isEnumType, isAtom, 
-                           isTypeDefInt, isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer);
+        return Objects.hash(type, name, arraySizeConstant, isPointer, isConst, isEnumType, isAtom,
+                isTypeDefInt, isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer);
     }
 
     @Override
     public String toString() {
-        return "StructField{" +
-                "type='" + type + "' " +
-                ", name='" + name + "' " +
-                ", arraySizeConstant='" + arraySizeConstant + "' " +
-                (isPointer ? ", isPointer" : "") +
-                (isConst ? ", isConst" : "") +
-                (isEnumType ? ", isEnumType" : "") +
-                (isAtom ? ", isAtom" : "") +
-                (isTypeDefInt ? ", isTypeDefInt" : "") +
-                (isTypeDefLong ? ", isTypeDefLong" : "") +
-                (isHandle ? ", isHandle" : "") +
-                (isFlag ? ", isFlag" : "") +
-                (isStruct ? ", isStruct" : "") +
-                (isDoublePointer ? ", isDoublePointer" : "") +
-                '}';
+        return "StructField{" + "type='" + type + "' " + ", name='" + name + "' " + ", arraySizeConstant='"
+                + arraySizeConstant + "' " + (isPointer ? ", isPointer" : "") + (isConst ? ", isConst" : "")
+                + (isEnumType ? ", isEnumType" : "") + (isAtom ? ", isAtom" : "")
+                + (isTypeDefInt ? ", isTypeDefInt" : "") + (isTypeDefLong ? ", isTypeDefLong" : "")
+                + (isHandle ? ", isHandle" : "") + (isFlag ? ", isFlag" : "") + (isStruct ? ", isStruct" : "")
+                + (isDoublePointer ? ", isDoublePointer" : "") + '}';
     }
 
 }

@@ -1,14 +1,13 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
 import com.onemillionworlds.tamarin.gradle.tasks.parsers.ConstParser;
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.gradle.api.logging.Logger;
 
 /**
  * Generator for XR10Constants.java file.
@@ -18,7 +17,9 @@ public class ConstantsGenerator extends FileGenerator {
     private final Collection<String> typeDeffedInt;
 
     private final Collection<String> typeDeffedLong;
-    public ConstantsGenerator(Logger logger, Map<String, ConstParser.Const> constants, List<String> typeDeffedInt, List<String> typeDeffedLong) {
+
+    public ConstantsGenerator(Logger logger, Map<String, ConstParser.Const> constants,
+            List<String> typeDeffedInt, List<String> typeDeffedLong) {
         super(logger);
         this.constants = constants;
         this.typeDeffedInt = typeDeffedInt;

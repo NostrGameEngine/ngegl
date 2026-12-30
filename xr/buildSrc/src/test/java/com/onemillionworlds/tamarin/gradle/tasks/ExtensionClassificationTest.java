@@ -1,11 +1,9 @@
 package com.onemillionworlds.tamarin.gradle.tasks;
 
-import com.onemillionworlds.tamarin.gradle.tasks.generators.X10CGenerator;
-import org.junit.jupiter.api.Test;
-import org.w3c.dom.Document;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
+import com.onemillionworlds.tamarin.gradle.tasks.generators.X10CGenerator;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -14,8 +12,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import static org.junit.jupiter.api.Assertions.*;
+import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.jupiter.api.Test;
+import org.w3c.dom.Document;
 
 /**
  * Regression tests for core-vs-extension function classification.
@@ -99,7 +99,7 @@ class ExtensionClassificationTest {
         Pattern declaration = Pattern.compile("XRAPI_ATTR\\s+\\w[\\w\\s*]*?XRAPI_CALL\\s+(xr\\w+)\\s*\\(");
         Set<String> uncovered = new TreeSet<>();
         int declared = 0;
-        for (String header : new String[]{"openxr.h", "openxr_platform.h"}) {
+        for (String header : new String[] { "openxr.h", "openxr_platform.h" }) {
             Path path = Paths.get("..", "android-native", "src", "native", "include", "openxr", header);
             assertTrue(Files.exists(path), "header not found: " + path);
             Matcher m = declaration.matcher(Files.readString(path));

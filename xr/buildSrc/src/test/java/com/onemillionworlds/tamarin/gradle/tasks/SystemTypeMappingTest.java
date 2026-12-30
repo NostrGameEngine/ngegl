@@ -1,10 +1,11 @@
 package com.onemillionworlds.tamarin.gradle.tasks;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.onemillionworlds.tamarin.gradle.tasks.generators.CWrapperFunctionGenerator;
 import com.onemillionworlds.tamarin.gradle.tasks.generators.WrapperFunctionGenerator;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Type mappings for non-OpenXR system types: POSIX {@code struct timespec}
@@ -15,8 +16,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class SystemTypeMappingTest {
 
     private static FunctionDefinition.FunctionParameter param(String type, String name, boolean isPointer) {
-        return new FunctionDefinition.FunctionParameter(type, name, isPointer,
-                false, false, false, false, false, false, false, false, false);
+        return new FunctionDefinition.FunctionParameter(type, name, isPointer, false, false, false, false,
+                false, false, false, false, false);
     }
 
     @Test
@@ -61,7 +62,8 @@ class SystemTypeMappingTest {
     @Test
     void wrapperUsesTimespecAndVulkanTypes() {
         FunctionDefinition f = new FunctionDefinition("xrConvertTimespecTimeToTimeKHR", "XrResult");
-        f.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
+        f.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false,
+                false, false, false, true, false, false, false));
         f.addParameter(param("struct timespec", "timespecTime", true));
 
         String java = WrapperFunctionGenerator.generateWrapperFunction(f);
@@ -69,7 +71,8 @@ class SystemTypeMappingTest {
         assertTrue(java.contains("nxrConvertTimespecTimeToTimeKHR(long instance, long timespecTime)"), java);
 
         FunctionDefinition g = new FunctionDefinition("xrGetVulkanGraphicsDeviceKHR", "XrResult");
-        g.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
+        g.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false,
+                false, false, false, true, false, false, false));
         g.addParameter(param("VkInstance", "vkInstance", false));
         String java2 = WrapperFunctionGenerator.generateWrapperFunction(g);
         assertTrue(java2.contains("long vkInstance"), java2);
@@ -82,15 +85,15 @@ class SystemTypeMappingTest {
 
     @Test
     void structFieldVulkanMappings() {
-        StructField image = new StructField("VkImage", "image", null, false, false,
-                false, false, false, false, false, false, false, false, false);
+        StructField image = new StructField("VkImage", "image", null, false, false, false, false, false,
+                false, false, false, false, false, false);
         assertEquals("long", image.getJavaType());
         assertEquals("POINTER_SIZE", image.getMemorySize());
         assertEquals("memGetAddress", image.getMemoryAccessMethod());
         assertEquals("memPutAddress", image.getMemorySetMethod());
 
-        StructField filter = new StructField("VkFilter", "minFilter", null, false, false,
-                false, false, false, false, false, false, false, false, false);
+        StructField filter = new StructField("VkFilter", "minFilter", null, false, false, false, false, false,
+                false, false, false, false, false, false);
         assertEquals("int", filter.getJavaType());
         assertEquals("4", filter.getMemorySize());
         assertEquals("memGetInt", filter.getMemoryAccessMethod());

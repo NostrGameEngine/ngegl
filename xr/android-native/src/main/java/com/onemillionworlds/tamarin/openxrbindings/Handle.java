@@ -1,7 +1,6 @@
 package com.onemillionworlds.tamarin.openxrbindings;
 
 import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryUtil;
-
 import java.util.Objects;
 
 public class Handle {
@@ -19,13 +18,15 @@ public class Handle {
     /**
      * Returns true if this handle is null. I.e. it is not a valid handle.
      */
-    public boolean isNullHandle(){
+    public boolean isNullHandle() {
         return rawHandle == MemoryUtil.NULL;
     }
 
     @Override
     public boolean equals(Object o) {
-        if (this.getClass() != o.getClass()) return false;
+        if (this.getClass() != o.getClass()) {
+            return false;
+        }
         Handle handle = (Handle) o;
         return rawHandle == handle.rawHandle;
     }
@@ -39,6 +40,5 @@ public class Handle {
     public String toString() {
         return getClass().getSimpleName() + "{rawHandle=" + rawHandle + "}";
     }
-
 
 }

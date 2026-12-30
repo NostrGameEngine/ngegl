@@ -8,7 +8,7 @@ public class DefinePasser {
 
     public static Pattern definePattern = Pattern.compile("#define\\s+(XR_[A-Z_]+)\\s+(.+)");
 
-    public static Optional<Define> parseDefine(String line){
+    public static Optional<Define> parseDefine(String line) {
         Matcher defineMatcher = definePattern.matcher(line);
 
         if (defineMatcher.find()) {
@@ -20,7 +20,8 @@ public class DefinePasser {
             boolean isHex = value.startsWith("0x");
 
             // Only process constants we're interested in (size constants, etc.) or if they are really simple
-            if (name.startsWith("XR_MAX_") || name.endsWith("_SIZE_EXT") || isNumber || isQuotedString || isHex) {
+            if (name.startsWith("XR_MAX_") || name.endsWith("_SIZE_EXT") || isNumber || isQuotedString
+                    || isHex) {
                 // Special case for XR_MAX_EVENT_DATA_SIZE
                 if (name.equals("XR_MAX_EVENT_DATA_SIZE")) {
                     // Use a fixed value for this constant
@@ -30,14 +31,13 @@ public class DefinePasser {
                 }
             }
             return Optional.empty();
-        } else{
+        } else {
             throw new RuntimeException("Unexpected not a define: " + line);
         }
 
-
     }
 
-    public static class Define{
+    public static class Define {
         public final String constantName;
         public final String constantValue;
 
@@ -46,7 +46,5 @@ public class DefinePasser {
             this.constantValue = constantValue;
         }
     }
-
-
 
 }

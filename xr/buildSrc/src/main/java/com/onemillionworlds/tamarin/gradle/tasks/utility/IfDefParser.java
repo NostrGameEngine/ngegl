@@ -33,21 +33,21 @@ public class IfDefParser {
 
         StringBuilder result = new StringBuilder();
         String[] lines = input.split("\\r?\\n");
-        
+
         // Stack to keep track of nested if conditions
         Stack<Boolean> conditionStack = new Stack<>();
         // Stack to keep track of whether we're in an else block
         Stack<Boolean> elseStack = new Stack<>();
-        
+
         // Initially, we're including code (not inside any conditional)
         boolean includeCode = true;
-        
+
         for (String line : lines) {
             Matcher ifdefMatcher = IFDEF_PATTERN.matcher(line);
             Matcher ifndefMatcher = IFNDEF_PATTERN.matcher(line);
             Matcher elseMatcher = ELSE_PATTERN.matcher(line);
             Matcher endifMatcher = ENDIF_PATTERN.matcher(line);
-            
+
             if (ifdefMatcher.matches()) {
                 // #ifdef directive
                 String flag = ifdefMatcher.group(1);
@@ -69,7 +69,7 @@ public class IfDefParser {
                     conditionStack.push(condition);
                     elseStack.pop();
                     elseStack.push(true); // Now in an else block
-                    
+
                     // Recalculate includeCode based on the updated condition stack
                     includeCode = true;
                     for (int i = 0; i < conditionStack.size(); i++) {
@@ -81,7 +81,7 @@ public class IfDefParser {
                 if (!conditionStack.isEmpty()) {
                     conditionStack.pop();
                     elseStack.pop();
-                    
+
                     // Recalculate includeCode based on the updated condition stack
                     includeCode = true;
                     for (int i = 0; i < conditionStack.size(); i++) {
@@ -93,7 +93,7 @@ public class IfDefParser {
                 result.append(line).append("\n");
             }
         }
-        
+
         return result.toString();
     }
 }

@@ -1,11 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import org.gradle.api.logging.Logger;
 
 /**
  * Base class for file generators.

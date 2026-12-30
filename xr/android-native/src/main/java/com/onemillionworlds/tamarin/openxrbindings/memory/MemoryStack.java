@@ -4,11 +4,8 @@
 package com.onemillionworlds.tamarin.openxrbindings.memory;
 
 import com.onemillionworlds.tamarin.openxrbindings.BufferUtils;
-
 import java.nio.ByteBuffer;
-
 import java.util.LinkedList;
-
 
 /**
  * This allocates large swaths of native memory for each stack frame. During the frame
@@ -51,7 +48,7 @@ public class MemoryStack implements AutoCloseable {
         pointer = capacity; // we start at the end of the memory and work backwards allocating bits of stack
     }
 
-    private int calculateCurrentUsedMemory(){
+    private int calculateCurrentUsedMemory() {
         return capacity - pointer;
     }
 
@@ -69,18 +66,18 @@ public class MemoryStack implements AutoCloseable {
      * Pops the current frame from the stack.
      */
     public void pop() {
-        if(framePointers.isEmpty()) {
+        if (framePointers.isEmpty()) {
             throw new IllegalStateException("No frames on the stack");
         }
 
-        // return the pointer position to the start of the frame (which will now become the continuation of the previous frame)
+        // return the pointer position to the start of the frame (which will now become the continuation of
+        // the previous frame)
         pointer = this.framePointers.pop();
     }
 
-
     /**
      * Allocates memory on the stack.
-     * 
+     *
      * @param alignment the alignment in bytes
      * @param size the size in bytes
      * @return the memory address
@@ -98,12 +95,13 @@ public class MemoryStack implements AutoCloseable {
 
         int usedMemory = calculateCurrentUsedMemory();
 
-        if(usedMemory-biggestEverUsedAnnounced>1024){
+        if (usedMemory - biggestEverUsedAnnounced > 1024) {
             biggestEverUsedAnnounced = usedMemory;
-            System.out.println("Stack Memory used: " + usedMemory / 1024 + " KB of " + capacity / 1024 + " KB");
+            System.out
+                    .println("Stack Memory used: " + usedMemory / 1024 + " KB of " + capacity / 1024 + " KB");
         }
 
-        if(pointer<0){
+        if (pointer < 0) {
             throw new IllegalStateException("Out of stack memory");
         }
 
@@ -112,7 +110,7 @@ public class MemoryStack implements AutoCloseable {
 
     /**
      * Allocates zeroed memory on the stack.
-     * 
+     *
      * @param alignment the alignment in bytes
      * @param num the number of elements
      * @param size the size of each element in bytes
@@ -133,7 +131,7 @@ public class MemoryStack implements AutoCloseable {
 
     /**
      * Returns a ByteBuffer that represents the specified memory on the stack.
-     * 
+     *
      * @param capacity the capacity in bytes
      * @return the ByteBuffer
      */
@@ -145,7 +143,7 @@ public class MemoryStack implements AutoCloseable {
 
     /**
      * Returns a zeroed ByteBuffer that represents the specified memory on the stack.
-     * 
+     *
      * @param capacity the capacity in bytes
      * @return the ByteBuffer
      */
@@ -157,7 +155,7 @@ public class MemoryStack implements AutoCloseable {
 
     /**
      * Returns an IntBuffer that represents the specified memory on the stack.
-     * 
+     *
      * @param size the number of ints
      * @return the IntBuffer
      */
@@ -190,7 +188,7 @@ public class MemoryStack implements AutoCloseable {
     /**
      * Returns a ByteBuffer that represents the specified string on the stack.
      */
-    public ByteBufferView utf8(String string){
+    public ByteBufferView utf8(String string) {
         return utf8(string, true);
     }
 

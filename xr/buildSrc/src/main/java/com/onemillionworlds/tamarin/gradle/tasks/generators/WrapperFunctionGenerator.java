@@ -2,14 +2,13 @@ package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
 import com.onemillionworlds.tamarin.gradle.tasks.FunctionDefinition;
 
-
 @SuppressWarnings("StringConcatenationInsideStringBufferAppend")
 public class WrapperFunctionGenerator {
 
     /**
      * This is the non-native function that unwraps buffers to addresses etc
      */
-    public static String generateWrapperFunction(FunctionDefinition function){
+    public static String generateWrapperFunction(FunctionDefinition function) {
         try {
 
             StringBuilder functionString = new StringBuilder();
@@ -20,13 +19,16 @@ public class WrapperFunctionGenerator {
             // Generate wrapper method
             functionString.append("    /**\n");
             functionString.append("     * " + getJavaDocDescription(function) + "\n");
-            functionString.append("     * <p>For documentation see <a href=\"https://registry.khronos.org/OpenXR/specs/1.1/man/html/" + function.getName() + ".html\">khronos docs</a></p>\n");
+            functionString.append(
+                    "     * <p>For documentation see <a href=\"https://registry.khronos.org/OpenXR/specs/1.1/man/html/"
+                            + function.getName() + ".html\">khronos docs</a></p>\n");
             functionString.append("     * \n");
 
             // Generate parameter documentation
             for (FunctionDefinition.FunctionParameter param : function.getParameters()) {
                 String cType = param.getType();
-                functionString.append("     * @param " + param.getName() + " (" + cType + ")" + param.getExtraDocumentation().map(ed -> " " + ed).orElse("") + "\n");
+                functionString.append("     * @param " + param.getName() + " (" + cType + ")"
+                        + param.getExtraDocumentation().map((String ed) -> " " + ed).orElse("") + "\n");
             }
 
             functionString.append("     * @return " + "The XrResult status code" + "\n");
@@ -37,7 +39,8 @@ public class WrapperFunctionGenerator {
             // Generate parameter list
             for (int i = 0; i < function.getParameters().size(); i++) {
                 FunctionDefinition.FunctionParameter param = function.getParameters().get(i);
-                String javaType = param.getHighLevelJavaType(function.findCountParameterForPointerField(param.getName()).isPresent());
+                String javaType = param.getHighLevelJavaType(
+                        function.findCountParameterForPointerField(param.getName()).isPresent());
 
                 functionString.append(javaType + " " + param.getName());
 
@@ -62,7 +65,7 @@ public class WrapperFunctionGenerator {
                 String paramType = param.getLowLevelJavaType();
                 String paramName = param.getName();
 
-                functionString.append(paramType +  " " + paramName);
+                functionString.append(paramType + " " + paramName);
 
                 if (i < function.getParameters().size() - 1) {
                     functionString.append(", ");
@@ -72,8 +75,9 @@ public class WrapperFunctionGenerator {
             functionString.append(");\n");
 
             return functionString.toString();
-        }catch (Exception e){
-            throw new RuntimeException("Error generating wrapper function for " + function.getName() + ": " + e.getMessage(), e);
+        } catch (Exception e) {
+            throw new RuntimeException(
+                    "Error generating wrapper function for " + function.getName() + ": " + e.getMessage(), e);
         }
     }
 
@@ -88,16 +92,18 @@ public class WrapperFunctionGenerator {
             boolean isPointer = param.isPointer();
             boolean isStructByValue = param.isStructByValue();
 
-            if(!param.isConst() && param.isStruct() && !param.isDoublePointer()){
+            if (!param.isConst() && param.isStruct() && !param.isDoublePointer()) {
                 // this is probably an out parameter. Disable validation for this struct (because it is fine
                 // if it has been malloced as openXR will overwrite it anyway)
-                writer.append("        if("+paramName+"!=null){" + paramName + ".setNoLongerNeedsToValidateAllMethodsCalled();}\n");
+                writer.append("        if(" + paramName + "!=null){" + paramName
+                        + ".setNoLongerNeedsToValidateAllMethodsCalled();}\n");
             }
 
-            if(isPointer || isStructByValue){
+            if (isPointer || isStructByValue) {
                 // Buffer views (including PointerBufferView for T** out-parameters)
                 // are unwrapped to their raw address for the native call.
-                writer.append("        long " + paramName + "Address = " + paramName + " == null ? MemoryUtil.NULL : " + paramName + ".address();\n");
+                writer.append("        long " + paramName + "Address = " + paramName
+                        + " == null ? MemoryUtil.NULL : " + paramName + ".address();\n");
             }
 
         }
@@ -115,14 +121,14 @@ public class WrapperFunctionGenerator {
             boolean isEnum = param.isEnumType();
             boolean isHandle = param.isHandle();
 
-            if(isPointer || isStructByValue){
+            if (isPointer || isStructByValue) {
                 writer.append(paramName + "Address");
-            }else{
+            } else {
                 writer.append(paramName);
-                if(isEnum){
+                if (isEnum) {
                     writer.append(".getValue()");
                 }
-                if(isHandle){
+                if (isHandle) {
                     writer.append(".getRawHandle()");
                 }
             }

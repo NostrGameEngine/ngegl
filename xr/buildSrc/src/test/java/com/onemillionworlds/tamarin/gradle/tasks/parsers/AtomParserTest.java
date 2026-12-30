@@ -1,11 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
-import org.junit.jupiter.api.Test;
-
-import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
 
 class AtomParserTest {
 

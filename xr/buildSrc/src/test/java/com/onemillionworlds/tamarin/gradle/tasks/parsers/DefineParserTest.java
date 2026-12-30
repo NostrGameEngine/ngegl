@@ -1,11 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
-import org.junit.jupiter.api.Test;
-
-import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
 
 public class DefineParserTest {
 
@@ -20,6 +19,5 @@ public class DefineParserTest {
         assertEquals("XR_GUID_SIZE_MSFT", defineResult.constantName);
         assertEquals("16", defineResult.constantValue);
     }
-
 
 }

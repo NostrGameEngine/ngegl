@@ -12,7 +12,8 @@ public class FlagsParser {
     public static Pattern flagsPattern = Pattern.compile("typedef\\s+XrFlags64\\s+(Xr[A-Za-z0-9]+)\\s*;");
 
     /**
-     * Parses a line containing a flag definition in the format "typedef XrFlags64 XrDebugUtilsMessageSeverityFlagsEXT;"
+     * Parses a line containing a flag definition in the format "typedef XrFlags64
+     * XrDebugUtilsMessageSeverityFlagsEXT;"
      * and returns the flag name (e.g., XrDebugUtilsMessageSeverityFlagsEXT).
      *
      * @param line The line to parse

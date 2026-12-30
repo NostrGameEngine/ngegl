@@ -1,18 +1,20 @@
 package com.onemillionworlds.tamarin.openxrbindings;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Map;
-
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
 
 class StructSetterValidationObjectTest {
 
     @Test
-    public void testStructSetterValidationObject(){
-        Map<String, Integer> fieldBitMasks = StructSetterValidationObject.createBitFieldMasks("Alpha", "Beta", "Gamma");
+    public void testStructSetterValidationObject() {
+        Map<String, Integer> fieldBitMasks = StructSetterValidationObject.createBitFieldMasks("Alpha", "Beta",
+                "Gamma");
 
-        StructSetterValidationObject validator = new StructSetterValidationObject("TestStruct", fieldBitMasks);
+        StructSetterValidationObject validator = new StructSetterValidationObject("TestStruct",
+                fieldBitMasks);
 
         assertDoesNotThrow(validator::checkValidStateForUse);
         validator.setNeedsToValidateAllMethodsCalled();

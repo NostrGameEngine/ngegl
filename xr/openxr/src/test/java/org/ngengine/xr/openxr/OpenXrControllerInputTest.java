@@ -1,18 +1,51 @@
 package org.ngengine.xr.openxr;
 
-import com.onemillionworlds.tamarin.openxrbindings.*;
-import com.onemillionworlds.tamarin.openxrbindings.enums.*;
-import com.onemillionworlds.tamarin.openxrbindings.handles.*;
-import com.onemillionworlds.tamarin.openxrbindings.memory.*;
-import java.util.*;
+import static com.onemillionworlds.tamarin.openxrbindings.XR10Constants.XR_INFINITE_DURATION;
+import static com.onemillionworlds.tamarin.openxrbindings.XR10Constants.XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+import static com.onemillionworlds.tamarin.openxrbindings.XR10Constants.XR_SPACE_LOCATION_POSITION_VALID_BIT;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+
+import com.onemillionworlds.tamarin.openxrbindings.XR10;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionCreateInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionSpaceCreateInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionStateBoolean;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionStateFloat;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionStateGetInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionStatePose;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionStateVector2f;
+import com.onemillionworlds.tamarin.openxrbindings.XrActionSuggestedBinding;
+import com.onemillionworlds.tamarin.openxrbindings.XrHapticActionInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrHapticBaseHeader;
+import com.onemillionworlds.tamarin.openxrbindings.XrHapticVibration;
+import com.onemillionworlds.tamarin.openxrbindings.XrInteractionProfileSuggestedBinding;
+import com.onemillionworlds.tamarin.openxrbindings.XrSessionActionSetsAttachInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrSpaceLocation;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrResult;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrAction;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrActionSet;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrInstance;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrSession;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrSpace;
+import com.onemillionworlds.tamarin.openxrbindings.memory.ByteBufferView;
+import com.onemillionworlds.tamarin.openxrbindings.memory.LongBufferView;
+import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryUtil;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
+import org.mockito.invocation.InvocationOnMock;
 import org.ngengine.xr.XrControllerState;
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static com.onemillionworlds.tamarin.openxrbindings.XR10Constants.*;
 
 class OpenXrControllerInputTest {
     private final Map<Long, String> paths = new HashMap<>(), actions = new HashMap<>();
@@ -25,31 +58,38 @@ class OpenXrControllerInputTest {
     private long hapticDuration, hapticPath;
     private int haptics, stops;
 
-    private OpenXrControllerInput input() { return new OpenXrControllerInput(new XrInstance(1), new XrSession(2), new XrSpace(3)); }
+    private OpenXrControllerInput input() {
+        return new OpenXrControllerInput(new XrInstance(1), new XrSession(2), new XrSpace(3));
+    }
 
-    @Test void officialMicrogesturesAreIndependentPerHandAndNeverRepeatOrSurviveFocusLoss() {
-        try (MockedStatic<XR10> api = runtime(); var input = new OpenXrControllerInput(new XrInstance(1),
-                new XrSession(2), new XrSpace(3), Set.of(OpenXrControllerInput.MICROGESTURES_EXTENSION,
-                        OpenXrControllerInput.HAND_INTERACTION_EXTENSION))) {
+    @Test
+    void officialMicrogesturesAreIndependentPerHandAndNeverRepeatOrSurviveFocusLoss() {
+        try (MockedStatic<XR10> api = runtime();
+                OpenXrControllerInput input = new OpenXrControllerInput(new XrInstance(1), new XrSession(2),
+                        new XrSpace(3), Set.of(OpenXrControllerInput.MICROGESTURES_EXTENSION,
+                                OpenXrControllerInput.HAND_INTERACTION_EXTENSION))) {
             assertTrue(input.supportsMicrogestures());
-            assertEquals(16, actions.size()); assertEquals(43, bindings.size());
+            assertEquals(16, actions.size());
+            assertEquals(43, bindings.size());
             assertTrue(bindings.contains("/user/hand/left/input/tap_thumb_meta/click"));
             assertTrue(bindings.contains("/user/hand/right/input/swipe_backward_meta/click"));
-            boolean[] changed = {true};
-            api.when(() -> XR10.xrGetActionStateBoolean(any(), any(), any())).thenAnswer(call -> {
-                XrActionStateGetInfo info = call.getArgument(1);
-                String action = actions.get(info.action().getRawHandle());
-                boolean left = paths.get(info.subactionPath()).endsWith("left");
-                boolean pressed = left ? "tap_thumb".equals(action) : "swipe_left".equals(action);
-                ((XrActionStateBoolean) call.getArgument(2)).isActive(1).currentState(pressed ? 1 : 0)
-                        .changedSinceLastSync(changed[0] ? 1 : 0);
-                return XrResult.SUCCESS;
-            });
+            boolean[] changed = { true };
+            api.when(() -> XR10.xrGetActionStateBoolean(any(), any(), any()))
+                    .thenAnswer((InvocationOnMock call) -> {
+                        XrActionStateGetInfo info = call.getArgument(1);
+                        String action = actions.get(info.action().getRawHandle());
+                        boolean left = paths.get(info.subactionPath()).endsWith("left");
+                        boolean pressed = left ? "tap_thumb".equals(action) : "swipe_left".equals(action);
+                        ((XrActionStateBoolean) call.getArgument(2)).isActive(1).currentState(pressed ? 1 : 0)
+                                .changedSinceLastSync(changed[0] ? 1 : 0);
+                        return XrResult.SUCCESS;
+                    });
             input.sync(1, true);
             assertEquals(XrControllerState.THUMB_TAP, input.getController(0).microgestures);
             assertEquals(XrControllerState.SWIPE_LEFT, input.getController(1).microgestures);
             assertTrue(input.getController(0).microgesturesActive);
-            changed[0] = false; input.sync(2, true);
+            changed[0] = false;
+            input.sync(2, true);
             assertEquals(0, input.getController(0).microgestures);
             assertEquals(0, input.getController(1).microgestures);
             input.sync(3, false);
@@ -59,15 +99,19 @@ class OpenXrControllerInputTest {
         }
     }
 
-    @Test void microgesturesRequireBothEnabledExtensions() {
-        try (MockedStatic<XR10> api = runtime(); var input = new OpenXrControllerInput(new XrInstance(1),
-                new XrSession(2), new XrSpace(3), Set.of(OpenXrControllerInput.MICROGESTURES_EXTENSION))) {
-            assertFalse(input.supportsMicrogestures()); assertEquals(11, actions.size());
-            assertTrue(bindings.stream().noneMatch(path -> path.contains("_meta/")));
+    @Test
+    void microgesturesRequireBothEnabledExtensions() {
+        try (MockedStatic<XR10> api = runtime();
+                OpenXrControllerInput input = new OpenXrControllerInput(new XrInstance(1), new XrSession(2),
+                        new XrSpace(3), Set.of(OpenXrControllerInput.MICROGESTURES_EXTENSION))) {
+            assertFalse(input.supportsMicrogestures());
+            assertEquals(11, actions.size());
+            assertTrue(bindings.stream().noneMatch((String path) -> path.contains("_meta/")));
         }
     }
 
-    @Test void standardProfilesAttachOnceWithoutBindingTheReservedSystemButton() {
+    @Test
+    void standardProfilesAttachOnceWithoutBindingTheReservedSystemButton() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             assertEquals(11, actions.size());
             assertEquals(29, bindings.size());
@@ -75,13 +119,14 @@ class OpenXrControllerInputTest {
             assertTrue(bindings.contains("/user/hand/left/input/x/click"));
             assertTrue(bindings.contains("/user/hand/left/input/menu/click"));
             assertTrue(bindings.contains("/user/hand/right/input/select/click"));
-            assertTrue(bindings.stream().noneMatch(path -> path.contains("/system/")));
+            assertTrue(bindings.stream().noneMatch((String path) -> path.contains("/system/")));
             assertEquals("attach", calls.get(calls.size() - 1));
             api.verify(() -> XR10.xrAttachSessionActionSets(any(), any()), Mockito.times(1));
         }
     }
 
-    @Test void independentHandSnapshotsAndInvalidTrackingNeverKeepOldData() {
+    @Test
+    void independentHandSnapshotsAndInvalidTrackingNeverKeepOldData() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             input.sync(123, true);
             assertEquals(.25f, input.getController(0).trigger);
@@ -106,7 +151,8 @@ class OpenXrControllerInputTest {
         }
     }
 
-    @Test void overlayFocusLossClearsSnapshotsAndDiscardsQueuedFeedback() {
+    @Test
+    void overlayFocusLossClearsSnapshotsAndDiscardsQueuedFeedback() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             input.sync(1, true);
             input.requestHaptic(1, .5f, .1f);
@@ -126,7 +172,8 @@ class OpenXrControllerInputTest {
         }
     }
 
-    @Test void sleepingControllersResumeOnTheSameActionsAndSpacesWithoutReattachment() {
+    @Test
+    void sleepingControllersResumeOnTheSameActionsAndSpacesWithoutReattachment() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             input.sync(1, true);
             active = false;
@@ -144,7 +191,8 @@ class OpenXrControllerInputTest {
         }
     }
 
-    @Test void hapticsAreQueuedClampedAndSubmittedExactlyOnceOnTheRenderThread() {
+    @Test
+    void hapticsAreQueuedClampedAndSubmittedExactlyOnceOnTheRenderThread() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             CompletableFuture.runAsync(() -> input.requestHaptic(0, 3, .05f)).join();
             assertEquals(0, haptics);
@@ -163,27 +211,32 @@ class OpenXrControllerInputTest {
             assertEquals(1, stops);
             assertThrows(IllegalArgumentException.class, () -> input.requestHaptic(2, 1, .1f));
             assertThrows(IllegalArgumentException.class, () -> input.requestHaptic(1, Float.NaN, .1f));
-            assertThrows(IllegalArgumentException.class, () -> input.requestHaptic(1, 1, Float.NEGATIVE_INFINITY));
+            assertThrows(IllegalArgumentException.class,
+                    () -> input.requestHaptic(1, 1, Float.NEGATIVE_INFINITY));
             assertThrows(IllegalArgumentException.class, () -> input.requestHaptic(1, 1, Float.NaN));
             assertThrows(java.util.concurrent.CompletionException.class,
                     () -> CompletableFuture.runAsync(() -> input.sync(4, true)).join());
         }
     }
 
-    @Test void ownedResourcesAreReleasedWithoutDestroyingBorrowedHandles() {
+    @Test
+    void ownedResourcesAreReleasedWithoutDestroyingBorrowedHandles() {
         try (MockedStatic<XR10> api = runtime()) {
             OpenXrControllerInput input = input();
-            input.close(); input.close();
+            input.close();
+            input.close();
             api.verify(() -> XR10.xrDestroySpace(any()), Mockito.times(4));
             api.verify(() -> XR10.xrDestroyActionSet(any()), Mockito.times(1));
-            api.verify(() -> XR10.xrDestroySpace(argThat(space -> space.getRawHandle() == 3)), Mockito.never());
+            api.verify(() -> XR10.xrDestroySpace(argThat((XrSpace space) -> space.getRawHandle() == 3)),
+                    Mockito.never());
             api.verify(() -> XR10.xrDestroySession(any()), Mockito.never());
             api.verify(() -> XR10.xrDestroyInstance(any()), Mockito.never());
             assertThrows(IllegalStateException.class, () -> input.sync(1, true));
         }
     }
 
-    @Test void pausedSessionsClearInputsWithoutSyncAndFiniteHapticsStayFinite() {
+    @Test
+    void pausedSessionsClearInputsWithoutSyncAndFiniteHapticsStayFinite() {
         try (MockedStatic<XR10> api = runtime(); OpenXrControllerInput input = input()) {
             input.requestHaptic(0, .2f, Float.MAX_VALUE);
             input.sync(1, true);
@@ -199,21 +252,26 @@ class OpenXrControllerInputTest {
         }
     }
 
-    @Test void qualifiedCreateSuccessIsCleanedUpBeforeReportingSessionLoss() {
+    @Test
+    void qualifiedCreateSuccessIsCleanedUpBeforeReportingSessionLoss() {
         try (MockedStatic<XR10> api = runtime()) {
-            api.when(() -> XR10.xrCreateActionSet(any(), any(), any())).thenAnswer(call -> {
-                ((XrActionSet.HandleBuffer) call.getArgument(2)).set(0, 777);
-                return XrResult.SESSION_LOSS_PENDING;
-            });
+            api.when(() -> XR10.xrCreateActionSet(any(), any(), any()))
+                    .thenAnswer((InvocationOnMock call) -> {
+                        ((XrActionSet.HandleBuffer) call.getArgument(2)).set(0, 777);
+                        return XrResult.SESSION_LOSS_PENDING;
+                    });
             assertThrows(IllegalStateException.class, this::input);
-            api.verify(() -> XR10.xrDestroyActionSet(argThat(set -> set.getRawHandle() == 777)), Mockito.times(1));
+            api.verify(() -> XR10.xrDestroyActionSet(argThat((XrActionSet set) -> set.getRawHandle() == 777)),
+                    Mockito.times(1));
             api.verify(() -> XR10.xrDestroySession(any()), Mockito.never());
         }
     }
 
-    @Test void failedAttachCleansUpAllCreatedSpacesAndActionSet() {
+    @Test
+    void failedAttachCleansUpAllCreatedSpacesAndActionSet() {
         try (MockedStatic<XR10> api = runtime()) {
-            api.when(() -> XR10.xrAttachSessionActionSets(any(), any())).thenReturn(XrResult.ERROR_ACTIONSETS_ALREADY_ATTACHED);
+            api.when(() -> XR10.xrAttachSessionActionSets(any(), any()))
+                    .thenReturn(XrResult.ERROR_ACTIONSETS_ALREADY_ATTACHED);
             assertThrows(IllegalStateException.class, this::input);
             api.verify(() -> XR10.xrDestroySpace(any()), Mockito.times(4));
             api.verify(() -> XR10.xrDestroyActionSet(any()), Mockito.times(1));
@@ -222,75 +280,95 @@ class OpenXrControllerInputTest {
 
     private MockedStatic<XR10> runtime() {
         MockedStatic<XR10> api = Mockito.mockStatic(XR10.class);
-        api.when(() -> XR10.xrStringToPath(any(), any(), any())).thenAnswer(call -> {
+        api.when(() -> XR10.xrStringToPath(any(), any(), any())).thenAnswer((InvocationOnMock call) -> {
             String path = MemoryUtil.memUTF8(((ByteBufferView) call.getArgument(1)).address());
             long id = next++;
             paths.put(id, path);
             ((LongBufferView) call.getArgument(2)).set(0, id);
             return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrCreateActionSet(any(), any(), any())).thenAnswer(call -> {
+        api.when(() -> XR10.xrCreateActionSet(any(), any(), any())).thenAnswer((InvocationOnMock call) -> {
             ((XrActionSet.HandleBuffer) call.getArgument(2)).set(0, next++);
-            calls.add("create-set"); return XrResult.SUCCESS;
+            calls.add("create-set");
+            return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrCreateAction(any(), any(), any())).thenAnswer(call -> {
+        api.when(() -> XR10.xrCreateAction(any(), any(), any())).thenAnswer((InvocationOnMock call) -> {
             XrActionCreateInfo info = call.getArgument(1);
             assertEquals(2, info.countSubactionPaths());
             long id = next++;
             actions.put(id, MemoryUtil.memUTF8(info.actionName().address()));
             ((XrAction.HandleBuffer) call.getArgument(2)).set(0, id);
-            calls.add("create-action"); return XrResult.SUCCESS;
+            calls.add("create-action");
+            return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrSuggestInteractionProfileBindings(any(), any())).thenAnswer(call -> {
-            XrInteractionProfileSuggestedBinding info = call.getArgument(1);
-            for (int i = 0; i < info.countSuggestedBindings(); i++) {
-                var binding = info.suggestedBindings().get(i);
-                bindings.add(paths.get(binding.binding()));
-            }
-            calls.add("suggest"); return XrResult.SUCCESS;
-        });
-        api.when(() -> XR10.xrCreateActionSpace(any(), any(), any())).thenAnswer(call -> {
+        api.when(() -> XR10.xrSuggestInteractionProfileBindings(any(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    XrInteractionProfileSuggestedBinding info = call.getArgument(1);
+                    for (int i = 0; i < info.countSuggestedBindings(); i++) {
+                        XrActionSuggestedBinding binding = info.suggestedBindings().get(i);
+                        bindings.add(paths.get(binding.binding()));
+                    }
+                    calls.add("suggest");
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrCreateActionSpace(any(), any(), any())).thenAnswer((InvocationOnMock call) -> {
             ((XrSpace.HandleBuffer) call.getArgument(2)).set(0, next++);
-            assertEquals(1, ((XrActionSpaceCreateInfo) call.getArgument(1)).poseInActionSpace().orientation().w());
-            calls.add("create-space"); return XrResult.SUCCESS;
+            assertEquals(1,
+                    ((XrActionSpaceCreateInfo) call.getArgument(1)).poseInActionSpace().orientation().w());
+            calls.add("create-space");
+            return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrAttachSessionActionSets(any(), any())).thenAnswer(call -> {
+        api.when(() -> XR10.xrAttachSessionActionSets(any(), any())).thenAnswer((InvocationOnMock call) -> {
             assertEquals(1, ((XrSessionActionSetsAttachInfo) call.getArgument(1)).countActionSets());
-            calls.add("attach"); return XrResult.SUCCESS;
-        });
-        api.when(() -> XR10.xrSyncActions(any(), any())).thenAnswer(call -> syncResult);
-        api.when(() -> XR10.xrGetActionStatePose(any(), any(), any())).thenAnswer(call -> {
-            ((XrActionStatePose) call.getArgument(2)).isActive(active ? 1 : 0); return XrResult.SUCCESS;
-        });
-        api.when(() -> XR10.xrLocateSpace(any(), any(), anyLong(), any())).thenAnswer(call -> {
-            XrSpaceLocation location = call.getArgument(3);
-            location.locationFlags(flags);
-            location.pose().position$().x(4); location.pose().orientation().w(1);
+            calls.add("attach");
             return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrGetActionStateFloat(any(), any(), any())).thenAnswer(call -> {
-            XrActionStateGetInfo info = call.getArgument(1);
-            ((XrActionStateFloat) call.getArgument(2)).isActive(active ? 1 : 0)
-                    .currentState(paths.get(info.subactionPath()).endsWith("left") ? .25f : .75f);
+        api.when(() -> XR10.xrSyncActions(any(), any())).thenAnswer((InvocationOnMock call) -> syncResult);
+        api.when(() -> XR10.xrGetActionStatePose(any(), any(), any())).thenAnswer((InvocationOnMock call) -> {
+            ((XrActionStatePose) call.getArgument(2)).isActive(active ? 1 : 0);
             return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrGetActionStateVector2f(any(), any(), any())).thenAnswer(call -> {
-            ((XrActionStateVector2f) call.getArgument(2)).isActive(active ? 1 : 0);
+        api.when(() -> XR10.xrLocateSpace(any(), any(), anyLong(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    XrSpaceLocation location = call.getArgument(3);
+                    location.locationFlags(flags);
+                    location.pose().position$().x(4);
+                    location.pose().orientation().w(1);
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrGetActionStateFloat(any(), any(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    XrActionStateGetInfo info = call.getArgument(1);
+                    ((XrActionStateFloat) call.getArgument(2)).isActive(active ? 1 : 0)
+                            .currentState(paths.get(info.subactionPath()).endsWith("left") ? .25f : .75f);
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrGetActionStateVector2f(any(), any(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    ((XrActionStateVector2f) call.getArgument(2)).isActive(active ? 1 : 0);
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrGetActionStateBoolean(any(), any(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    XrActionStateGetInfo info = call.getArgument(1);
+                    ((XrActionStateBoolean) call.getArgument(2)).isActive(active ? 1 : 0)
+                            .currentState(paths.get(info.subactionPath()).endsWith("left") ? 1 : 0);
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrApplyHapticFeedback(any(), any(), any()))
+                .thenAnswer((InvocationOnMock call) -> {
+                    XrHapticVibration vibration = XrHapticVibration
+                            .create(((XrHapticBaseHeader) call.getArgument(2)).address());
+                    hapticAmplitude = vibration.amplitude();
+                    hapticDuration = vibration.duration();
+                    hapticPath = ((XrHapticActionInfo) call.getArgument(1)).subactionPath();
+                    haptics++;
+                    return XrResult.SUCCESS;
+                });
+        api.when(() -> XR10.xrStopHapticFeedback(any(), any())).thenAnswer((InvocationOnMock call) -> {
+            stops++;
             return XrResult.SUCCESS;
         });
-        api.when(() -> XR10.xrGetActionStateBoolean(any(), any(), any())).thenAnswer(call -> {
-            XrActionStateGetInfo info = call.getArgument(1);
-            ((XrActionStateBoolean) call.getArgument(2)).isActive(active ? 1 : 0)
-                    .currentState(paths.get(info.subactionPath()).endsWith("left") ? 1 : 0);
-            return XrResult.SUCCESS;
-        });
-        api.when(() -> XR10.xrApplyHapticFeedback(any(), any(), any())).thenAnswer(call -> {
-            XrHapticVibration vibration = XrHapticVibration.create(((XrHapticBaseHeader) call.getArgument(2)).address());
-            hapticAmplitude = vibration.amplitude(); hapticDuration = vibration.duration();
-            hapticPath = ((XrHapticActionInfo) call.getArgument(1)).subactionPath(); haptics++;
-            return XrResult.SUCCESS;
-        });
-        api.when(() -> XR10.xrStopHapticFeedback(any(), any())).thenAnswer(call -> { stops++; return XrResult.SUCCESS; });
         return api;
     }
 }

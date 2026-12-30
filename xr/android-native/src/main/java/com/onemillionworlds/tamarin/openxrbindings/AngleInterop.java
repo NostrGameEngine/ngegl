@@ -2,6 +2,8 @@ package com.onemillionworlds.tamarin.openxrbindings;
 
 import com.onemillionworlds.tamarin.openxrbindings.enums.XrResult;
 import com.onemillionworlds.tamarin.openxrbindings.enums.XrStructureType;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrInstance;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrSession;
 
 /**
  * Graphics interop helpers for ANGLE and standard GLES multiview extensions.
@@ -27,26 +29,45 @@ import com.onemillionworlds.tamarin.openxrbindings.enums.XrStructureType;
  */
 public class AngleInterop {
 
-    /** Backend could not be determined. */
+    /**
+     * Backend could not be determined.
+     */
     public static final int BACKEND_UNKNOWN = 0;
-    /** ANGLE on Direct3D 11 (Windows). */
+    /**
+     * ANGLE on Direct3D 11 (Windows).
+     */
     public static final int BACKEND_D3D11 = 1;
-    /** ANGLE on Direct3D 12 (Windows). */
+    /**
+     * ANGLE on Direct3D 12 (Windows).
+     */
     public static final int BACKEND_D3D12 = 2;
-    /** ANGLE on Vulkan (Linux, Windows, Android). */
+    /**
+     * ANGLE on Vulkan (Linux, Windows, Android).
+     */
     public static final int BACKEND_VULKAN = 3;
-    /** ANGLE on native desktop OpenGL. */
+    /**
+     * ANGLE on native desktop OpenGL.
+     */
     public static final int BACKEND_OPENGL = 4;
-    /** ANGLE on native OpenGL ES. */
+    /**
+     * ANGLE on native OpenGL ES.
+     */
     public static final int BACKEND_OPENGLES = 5;
-    /** ANGLE on Metal (macOS/iOS). */
+    /**
+     * ANGLE on Metal (macOS/iOS).
+     */
     public static final int BACKEND_METAL = 6;
-    /** ANGLE null (headless test) backend. */
+    /**
+     * ANGLE null (headless test) backend.
+     */
     public static final int BACKEND_NULL = 7;
-    /** ANGLE on WebGPU. */
+    /**
+     * ANGLE on WebGPU.
+     */
     public static final int BACKEND_WEBGPU = 8;
 
-    private AngleInterop() {}
+    private AngleInterop() {
+    }
 
     /**
      * Identifies the ANGLE backend from the {@code GL_RENDERER} string of a
@@ -108,11 +129,16 @@ public class AngleInterop {
 
     private static native AngleNativeHandles nqueryNativeHandles(long eglDisplay);
 
-    /** Standard GLES extension entry points; no ANGLE patch or resource ownership transfer. */
+    /**
+     * Standard GLES extension entry points; no ANGLE patch or resource ownership transfer.
+     */
     public static native boolean isMultiviewEntryPointAvailable();
-    public static native void framebufferTextureMultiview(int target, int attachment, int texture,
-            int level, int baseViewIndex, int views);
+
+    public static native void framebufferTextureMultiview(int target, int attachment, int texture, int level,
+            int baseViewIndex, int views);
+
     public static native boolean isMultiviewMultisampleEntryPointAvailable();
+
     public static native void framebufferTextureMultisampleMultiview(int target, int attachment, int texture,
             int level, int samples, int baseViewIndex, int views);
 
@@ -135,19 +161,15 @@ public class AngleInterop {
      *         session creation
      * @throws RuntimeException if {@code xrCreateSession} fails
      */
-    public static com.onemillionworlds.tamarin.openxrbindings.handles.XrSession createSessionFromAngle(
-            com.onemillionworlds.tamarin.openxrbindings.handles.XrInstance instance,
-            long systemId,
-            int contextType,
-            AngleNativeHandles handles) {
+    public static XrSession createSessionFromAngle(XrInstance instance, long systemId,
+            int contextType, AngleNativeHandles handles) {
         if (handles == null) {
             throw new IllegalArgumentException(
-                "handles is null: queryNativeHandles returned null (EGL_JME_angle_native_handles absent?)");
+                    "handles is null: queryNativeHandles returned null (EGL_JME_angle_native_handles absent?)");
         }
         if (handles.backend != contextType) {
-            throw new IllegalArgumentException(
-                "contextType (" + contextType + ") does not match queried backend (" +
-                handles.backend + ")");
+            throw new IllegalArgumentException("contextType (" + contextType
+                    + ") does not match queried backend (" + handles.backend + ")");
         }
 
         Struct<?> graphicsBinding;
@@ -180,8 +202,8 @@ public class AngleInterop {
             }
             default:
                 throw new IllegalArgumentException(
-                    "backend " + contextType + " not supported for OpenXR session creation " +
-                    "(use BACKEND_VULKAN, BACKEND_D3D11 or BACKEND_D3D12)");
+                        "backend " + contextType + " not supported for OpenXR session creation "
+                                + "(use BACKEND_VULKAN, BACKEND_D3D11 or BACKEND_D3D12)");
         }
 
         XrSessionCreateInfo createInfo = XrSessionCreateInfo.calloc();
@@ -189,8 +211,7 @@ public class AngleInterop {
         createInfo.next(graphicsBinding.address());
         createInfo.systemId(systemId);
 
-        com.onemillionworlds.tamarin.openxrbindings.handles.XrSession.HandleBuffer sessionBuf =
-            com.onemillionworlds.tamarin.openxrbindings.handles.XrSession.create(1);
+        XrSession.HandleBuffer sessionBuf = XrSession.create(1);
         XrResult result = XR10.xrCreateSession(instance, createInfo, sessionBuf);
         graphicsBinding.free();
         createInfo.free();
@@ -200,41 +221,56 @@ public class AngleInterop {
         return sessionBuf.getByIndex(0);
     }
 
-
     /**
      * Borrowed native handles for one ANGLE display. Only the fields matching
      * {@link #backend} are meaningful; the rest are zero.
      */
     public static class AngleNativeHandles {
-        /** One of the {@code AngleInterop.BACKEND_*} constants. */
+        /**
+         * One of the {@code AngleInterop.BACKEND_*} constants.
+         */
         public final int backend;
 
-        /** {@code ID3D11Device*} when {@code backend == BACKEND_D3D11}. */
+        /**
+         * {@code ID3D11Device*} when {@code backend == BACKEND_D3D11}.
+         */
         public final long d3d11Device;
-        /** {@code ID3D11DeviceContext*} when {@code backend == BACKEND_D3D11}. */
+        /**
+         * {@code ID3D11DeviceContext*} when {@code backend == BACKEND_D3D11}.
+         */
         public final long d3d11DeviceContext;
 
-        /** {@code ID3D12Device*} when {@code backend == BACKEND_D3D12}. */
+        /**
+         * {@code ID3D12Device*} when {@code backend == BACKEND_D3D12}.
+         */
         public final long d3d12Device;
-        /** {@code ID3D12CommandQueue*} when {@code backend == BACKEND_D3D12}. */
+        /**
+         * {@code ID3D12CommandQueue*} when {@code backend == BACKEND_D3D12}.
+         */
         public final long d3d12CommandQueue;
 
-        /** {@code VkInstance} when {@code backend == BACKEND_VULKAN}. */
+        /**
+         * {@code VkInstance} when {@code backend == BACKEND_VULKAN}.
+         */
         public final long vkInstance;
-        /** {@code VkPhysicalDevice} when {@code backend == BACKEND_VULKAN}. */
+        /**
+         * {@code VkPhysicalDevice} when {@code backend == BACKEND_VULKAN}.
+         */
         public final long vkPhysicalDevice;
-        /** {@code VkDevice} when {@code backend == BACKEND_VULKAN}. */
+        /**
+         * {@code VkDevice} when {@code backend == BACKEND_VULKAN}.
+         */
         public final long vkDevice;
-        /** {@code VkQueue} (graphics) when {@code backend == BACKEND_VULKAN}. */
+        /**
+         * {@code VkQueue} (graphics) when {@code backend == BACKEND_VULKAN}.
+         */
         public final long vkQueue;
         public final int vkQueueFamilyIndex;
         public final int vkQueueIndex;
 
-        public AngleNativeHandles(int backend,
-                                  long d3d11Device, long d3d11DeviceContext,
-                                  long d3d12Device, long d3d12CommandQueue,
-                                  long vkInstance, long vkPhysicalDevice, long vkDevice,
-                                  long vkQueue, int vkQueueFamilyIndex, int vkQueueIndex) {
+        public AngleNativeHandles(int backend, long d3d11Device, long d3d11DeviceContext, long d3d12Device,
+                long d3d12CommandQueue, long vkInstance, long vkPhysicalDevice, long vkDevice, long vkQueue,
+                int vkQueueFamilyIndex, int vkQueueIndex) {
             this.backend = backend;
             this.d3d11Device = d3d11Device;
             this.d3d11DeviceContext = d3d11DeviceContext;

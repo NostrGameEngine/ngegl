@@ -1,11 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import java.util.Optional;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
 
 class IntTypeDefPasserTest {
 
@@ -43,7 +42,7 @@ class IntTypeDefPasserTest {
         Optional<String> result = IntTypeDefPasser.parseIntTypedef(line, List.of());
         assertEquals(Optional.empty(), result);
     }
-    
+
     @Test
     void parseIntTypedef_nested() {
         String line = "typedef SomeRandomType XrNewIntType;";

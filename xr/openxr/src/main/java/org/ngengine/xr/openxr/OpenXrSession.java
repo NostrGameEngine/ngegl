@@ -1,12 +1,46 @@
 package org.ngengine.xr.openxr;
 
-import com.onemillionworlds.tamarin.openxrbindings.*;
-import com.onemillionworlds.tamarin.openxrbindings.enums.*;
+import com.onemillionworlds.tamarin.openxrbindings.XR10;
+import com.onemillionworlds.tamarin.openxrbindings.XR10Constants;
+import com.onemillionworlds.tamarin.openxrbindings.XrCompositionLayerDepthTestFB;
+import com.onemillionworlds.tamarin.openxrbindings.XrCompositionLayerPassthroughFB;
+import com.onemillionworlds.tamarin.openxrbindings.XrCompositionLayerProjection;
+import com.onemillionworlds.tamarin.openxrbindings.XrCompositionLayerProjectionView;
+import com.onemillionworlds.tamarin.openxrbindings.XrCompositionLayerSettingsFB;
+import com.onemillionworlds.tamarin.openxrbindings.XrEventDataBuffer;
+import com.onemillionworlds.tamarin.openxrbindings.XrEventDataReferenceSpaceChangePending;
+import com.onemillionworlds.tamarin.openxrbindings.XrEventDataSessionStateChanged;
+import com.onemillionworlds.tamarin.openxrbindings.XrExtent2Df;
+import com.onemillionworlds.tamarin.openxrbindings.XrFovf;
+import com.onemillionworlds.tamarin.openxrbindings.XrFrameBeginInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrFrameEndInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrFrameState;
+import com.onemillionworlds.tamarin.openxrbindings.XrFrameWaitInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrPassthroughCreateInfoFB;
+import com.onemillionworlds.tamarin.openxrbindings.XrPassthroughLayerCreateInfoFB;
+import com.onemillionworlds.tamarin.openxrbindings.XrPosef;
+import com.onemillionworlds.tamarin.openxrbindings.XrQuaternionf;
+import com.onemillionworlds.tamarin.openxrbindings.XrReferenceSpaceCreateInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrSessionBeginInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrSpaceLocation;
+import com.onemillionworlds.tamarin.openxrbindings.XrSwapchainImageAcquireInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrSwapchainImageReleaseInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrSwapchainImageWaitInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrVector3f;
+import com.onemillionworlds.tamarin.openxrbindings.XrViewLocateInfo;
+import com.onemillionworlds.tamarin.openxrbindings.XrViewState;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrCompareOpFB;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrEnvironmentBlendMode;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrPassthroughLayerPurposeFB;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrReferenceSpaceType;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrResult;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrStructureType;
+import com.onemillionworlds.tamarin.openxrbindings.enums.XrViewConfigurationType;
 import com.onemillionworlds.tamarin.openxrbindings.handles.XrInstance;
-import com.onemillionworlds.tamarin.openxrbindings.handles.XrSpace;
-import com.onemillionworlds.tamarin.openxrbindings.handles.XrSwapchain;
 import com.onemillionworlds.tamarin.openxrbindings.handles.XrPassthroughFB;
 import com.onemillionworlds.tamarin.openxrbindings.handles.XrPassthroughLayerFB;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrSpace;
+import com.onemillionworlds.tamarin.openxrbindings.handles.XrSwapchain;
 import com.onemillionworlds.tamarin.openxrbindings.memory.IntBufferView;
 import com.onemillionworlds.tamarin.openxrbindings.memory.LongBufferView;
 import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryStack;
@@ -15,10 +49,10 @@ import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.function.Consumer;
 import org.ngengine.xr.XrCapabilities;
-import org.ngengine.xr.XrFrame;
-import org.ngengine.xr.XrView;
 import org.ngengine.xr.XrCompositionSurface;
 import org.ngengine.xr.XrFeature;
+import org.ngengine.xr.XrFrame;
+import org.ngengine.xr.XrView;
 
 /**
  * Native frame/session pacing shared by Android and desktop. All supplied handles
@@ -26,7 +60,10 @@ import org.ngengine.xr.XrFeature;
  * This class must be used on the render thread with the graphics context current.
  */
 public final class OpenXrSession implements org.ngengine.xr.XrSession {
-    public enum GraphicsApi { OPENGL, OPENGL_ES }
+    public enum GraphicsApi {
+        OPENGL, OPENGL_ES
+    }
+
     private static final State[] STATES = State.values();
     private final MemoryStack scratch = new MemoryStack().push();
     private final XrInstance instance;
@@ -46,17 +83,22 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
     private final XrViewState viewState = XrViewState.calloc(scratch).type$Default();
     private final com.onemillionworlds.tamarin.openxrbindings.XrView.Buffer nativeViews;
     private final XrCompositionLayerProjectionView.Buffer projectionViews;
-    private final XrCompositionLayerProjection projection = XrCompositionLayerProjection.calloc(scratch).type$Default();
-    private final XrCompositionLayerSettingsFB projectionFilters = XrCompositionLayerSettingsFB.calloc(scratch).type$Default();
-    private final XrCompositionLayerDepthTestFB projectionDepthTest = XrCompositionLayerDepthTestFB.calloc(scratch).type$Default();
+    private final XrCompositionLayerProjection projection = XrCompositionLayerProjection.calloc(scratch)
+            .type$Default();
+    private final XrCompositionLayerSettingsFB projectionFilters = XrCompositionLayerSettingsFB
+            .calloc(scratch).type$Default();
+    private final XrCompositionLayerDepthTestFB projectionDepthTest = XrCompositionLayerDepthTestFB
+            .calloc(scratch).type$Default();
     private OpenXrProjectionDepth projectionDepth;
     private boolean depthCompositionEnabled;
     private boolean reportedDepthComposition;
     private boolean nativeSharpening;
-    private final XrSwapchainImageAcquireInfo acquireInfo = XrSwapchainImageAcquireInfo.calloc(scratch).type$Default();
+    private final XrSwapchainImageAcquireInfo acquireInfo = XrSwapchainImageAcquireInfo.calloc(scratch)
+            .type$Default();
     private final XrSwapchainImageWaitInfo imageWaitInfo = XrSwapchainImageWaitInfo.calloc(scratch)
             .type$Default().timeout(XR10Constants.XR_INFINITE_DURATION);
-    private final XrSwapchainImageReleaseInfo releaseInfo = XrSwapchainImageReleaseInfo.calloc(scratch).type$Default();
+    private final XrSwapchainImageReleaseInfo releaseInfo = XrSwapchainImageReleaseInfo.calloc(scratch)
+            .type$Default();
     private final IntBufferView viewCount = IntBufferView.createIntBufferView(1);
     private final IntBufferView imageIndex = IntBufferView.createIntBufferView(1);
     private ByteBuffer layerPointers;
@@ -87,8 +129,9 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
     private OpenXrVulkan vulkan;
     private long submittedProjections;
 
-    public long getSubmittedProjectionCount() { return submittedProjections; }
-
+    public long getSubmittedProjectionCount() {
+        return submittedProjections;
+    }
 
     public void setVulkanProjection(OpenXrVulkan projection) {
         if (closed || failed || frameBegun || graphicsApi != null || vulkan != null
@@ -99,9 +142,13 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         vulkan = projection;
     }
 
-    @Override public boolean managesSceneReconstruction() { return vulkan != null; }
+    @Override
+    public boolean managesSceneReconstruction() {
+        return vulkan != null;
+    }
 
-    @Override public TemporalUpscaler getTemporalUpscaler() {
+    @Override
+    public TemporalUpscaler getTemporalUpscaler() {
         return closed || failed || vulkan == null ? null : vulkan.upscaler();
     }
 
@@ -117,7 +164,8 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
      * select their graphics binding through setGraphicsApi instead.
      */
     public void setOpenGlesSystemId(long systemId) {
-        if (frameBegun || closed || failed || systemId == 0 || spaceWarp != null && systemId != glesSystemId) {
+        if (frameBegun || closed || failed || systemId == 0
+                || spaceWarp != null && systemId != glesSystemId) {
             throw new IllegalStateException("Invalid GLES session setup");
         }
         setGraphicsApi(GraphicsApi.OPENGL_ES);
@@ -138,9 +186,13 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         graphicsApi = api;
     }
 
-    GraphicsApi getGraphicsApi() { return graphicsApi; }
+    GraphicsApi getGraphicsApi() {
+        return graphicsApi;
+    }
 
-    /** Selects the format of subsequently created composition layers, before any exist. */
+    /**
+     * Selects the format of subsequently created composition layers, before any exist.
+     */
     public void setLayerColorFormat(OpenXrLayerColorFormat format) {
         setLayerColorFormat(format, true);
     }
@@ -157,11 +209,22 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
     @Override
     public boolean setSpaceWarpEnabled(boolean enabled) {
         // Disabling is local and remains safe when a host closes after its borrowed session.
-        if (!enabled) { spaceWarpEnabled = spaceWarpActive = false; return false; }
-        if (closed || failed) throw new IllegalStateException("No live session for frame synthesis");
-        if (frameBegun) throw new IllegalStateException("Enable synthesis only between frames");
-        if (glesSystemId == 0 || !capabilities.isExtensionEnabled("XR_FB_space_warp")) return false;
-        if (spaceWarp == null) spaceWarp = new OpenXrSpaceWarp(instance, session, glesSystemId, nativeViews.capacity());
+        if (!enabled) {
+            spaceWarpEnabled = spaceWarpActive = false;
+            return false;
+        }
+        if (closed || failed) {
+            throw new IllegalStateException("No live session for frame synthesis");
+        }
+        if (frameBegun) {
+            throw new IllegalStateException("Enable synthesis only between frames");
+        }
+        if (glesSystemId == 0 || !capabilities.isExtensionEnabled("XR_FB_space_warp")) {
+            return false;
+        }
+        if (spaceWarp == null) {
+            spaceWarp = new OpenXrSpaceWarp(instance, session, glesSystemId, nativeViews.capacity());
+        }
         spaceWarpEnabled = true;
         return true;
     }
@@ -171,34 +234,56 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         return spaceWarpEnabled && frameBegun && spaceWarp.frame.motionImage != 0 ? spaceWarp.frame : null;
     }
 
-    @Override public boolean isSpaceWarpActive() { return spaceWarpActive; }
+    @Override
+    public boolean isSpaceWarpActive() {
+        return spaceWarpActive;
+    }
 
-    @Override public boolean setPassthroughEnabled(boolean enabled) {
-        if (!enabled) { passthroughRequested = passthroughFailed = false; return false; }
-        if (closed || failed) throw new IllegalStateException("No live session for passthrough");
+    @Override
+    public boolean setPassthroughEnabled(boolean enabled) {
+        if (!enabled) {
+            passthroughRequested = passthroughFailed = false;
+            return false;
+        }
+        if (closed || failed) {
+            throw new IllegalStateException("No live session for passthrough");
+        }
         if (passthroughFailed || !capabilities.supports(XrFeature.PASSTHROUGH)
-                || !capabilities.isExtensionEnabled("XR_FB_passthrough")) return false;
+                || !capabilities.isExtensionEnabled("XR_FB_passthrough")) {
+            return false;
+        }
         passthroughRequested = true;
         return true;
     }
 
-    @Override public boolean isPassthroughActive() { return passthroughActive; }
+    @Override
+    public boolean isPassthroughActive() {
+        return passthroughActive;
+    }
 
     private void updatePassthrough() {
-        if (passthroughRequested == passthroughActive) return;
+        if (passthroughRequested == passthroughActive) {
+            return;
+        }
         try {
             if (passthroughRequested) {
-                if (passthrough == null) try (var memory = MemoryStack.stackGet().push()) {
-                    var handle = XrPassthroughFB.create(1, memory);
-                    check(XR10.xrCreatePassthroughFB(session, XrPassthroughCreateInfoFB.calloc(memory).type$Default(), handle),
-                            "create passthrough");
-                    passthrough = handle.getByIndex(0);
-                    var layer = XrPassthroughLayerFB.create(1, memory);
-                    var info = XrPassthroughLayerCreateInfoFB.calloc(memory).type$Default().passthrough(passthrough)
-                            .purpose(XrPassthroughLayerPurposeFB.PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB);
-                    check(XR10.xrCreatePassthroughLayerFB(session, info, layer), "create passthrough layer");
-                    passthroughLayer = layer.getByIndex(0);
-                    passthroughComposition = XrCompositionLayerPassthroughFB.calloc().type$Default().layerHandle(passthroughLayer);
+                if (passthrough == null) {
+                    try (MemoryStack memory = MemoryStack.stackGet().push()) {
+                        XrPassthroughFB.HandleBuffer handle = XrPassthroughFB.create(1, memory);
+                        check(XR10.xrCreatePassthroughFB(session,
+                                XrPassthroughCreateInfoFB.calloc(memory).type$Default(), handle),
+                                "create passthrough");
+                        passthrough = handle.getByIndex(0);
+                        XrPassthroughLayerFB.HandleBuffer layer = XrPassthroughLayerFB.create(1, memory);
+                        XrPassthroughLayerCreateInfoFB info = XrPassthroughLayerCreateInfoFB.calloc(memory)
+                                .type$Default().passthrough(passthrough).purpose(
+                                        XrPassthroughLayerPurposeFB.PASSTHROUGH_LAYER_PURPOSE_RECONSTRUCTION_FB);
+                        check(XR10.xrCreatePassthroughLayerFB(session, info, layer),
+                                "create passthrough layer");
+                        passthroughLayer = layer.getByIndex(0);
+                        passthroughComposition = XrCompositionLayerPassthroughFB.calloc().type$Default()
+                                .layerHandle(passthroughLayer);
+                    }
                 }
                 check(XR10.xrPassthroughStartFB(passthrough), "start passthrough");
                 check(XR10.xrPassthroughLayerResumeFB(passthroughLayer), "resume passthrough layer");
@@ -207,65 +292,104 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                 check(XR10.xrPassthroughPauseFB(passthrough), "pause passthrough");
             }
             passthroughActive = passthroughRequested;
-            java.util.logging.Logger.getLogger(getClass().getName()).info("XR passthrough active=" + passthroughActive);
+            java.util.logging.Logger.getLogger(getClass().getName())
+                    .info("XR passthrough active=" + passthroughActive);
         } catch (RuntimeException error) {
             passthroughRequested = passthroughActive = false;
             passthroughFailed = true;
-            try { destroyPassthrough(); } catch (RuntimeException cleanup) { error.addSuppressed(cleanup); }
+            try {
+                destroyPassthrough();
+            } catch (RuntimeException cleanup) {
+                error.addSuppressed(cleanup);
+            }
             java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
                     "Passthrough unavailable; retaining the ordinary projection", error);
         }
         capabilities = capabilities.withFeatureEnabled(XrFeature.PASSTHROUGH, passthroughActive);
         projection.layerFlags(preProjectionAlpha || passthroughActive
-                ? XR10Constants.XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0);
+                ? XR10Constants.XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT
+                : 0);
     }
 
     private void destroyPassthrough() {
         try {
-            if (passthroughLayer != null) check(XR10.xrDestroyPassthroughLayerFB(passthroughLayer), "destroy passthrough layer");
+            if (passthroughLayer != null) {
+                check(XR10.xrDestroyPassthroughLayerFB(passthroughLayer), "destroy passthrough layer");
+            }
         } finally {
             passthroughLayer = null;
             try {
-                if (passthrough != null) check(XR10.xrDestroyPassthroughFB(passthrough), "destroy passthrough");
+                if (passthrough != null) {
+                    check(XR10.xrDestroyPassthroughFB(passthrough), "destroy passthrough");
+                }
             } finally {
                 passthrough = null;
-                if (passthroughComposition != null) { passthroughComposition.free(); passthroughComposition = null; }
+                if (passthroughComposition != null) {
+                    passthroughComposition.free();
+                    passthroughComposition = null;
+                }
                 passthroughRequested = passthroughActive = false;
                 capabilities = capabilities.withFeatureEnabled(XrFeature.PASSTHROUGH, false);
             }
         }
     }
 
-    @Override public boolean setDepthCompositionEnabled(boolean enabled) {
-        if (closed || failed || frameBegun) throw new IllegalStateException("Configure depth composition between live frames");
-        if (!enabled) { depthCompositionEnabled = false; return false; }
+    @Override
+    public boolean setDepthCompositionEnabled(boolean enabled) {
+        if (closed || failed || frameBegun) {
+            throw new IllegalStateException("Configure depth composition between live frames");
+        }
+        if (!enabled) {
+            depthCompositionEnabled = false;
+            return false;
+        }
         if (graphicsApi == null || !capabilities.isExtensionEnabled("XR_KHR_composition_layer_depth")
-                || !capabilities.isExtensionEnabled("XR_FB_composition_layer_depth_test")) return false;
+                || !capabilities.isExtensionEnabled("XR_FB_composition_layer_depth_test")) {
+            return false;
+        }
         if (projectionDepth == null) {
-            try { projectionDepth = new OpenXrProjectionDepth(session, graphicsApi, projectionViews); }
-            catch (UnsupportedOperationException unsupported) { return false; }
+            try {
+                projectionDepth = new OpenXrProjectionDepth(session, graphicsApi, projectionViews);
+            } catch (UnsupportedOperationException unsupported) {
+                return false;
+            }
         }
         return depthCompositionEnabled = true;
     }
 
-    @Override public org.ngengine.xr.XrDepthFrame getDepthFrame() {
-        return depthCompositionEnabled && frameBegun && projectionDepth.frame.image != 0 ? projectionDepth.frame : null;
+    @Override
+    public org.ngengine.xr.XrDepthFrame getDepthFrame() {
+        return depthCompositionEnabled && frameBegun && projectionDepth.frame.image != 0
+                ? projectionDepth.frame
+                : null;
     }
 
-    @Override public boolean supportsCompositionDepthTest() {
+    @Override
+    public boolean supportsCompositionDepthTest() {
         return graphicsApi != null && capabilities.isExtensionEnabled("XR_KHR_composition_layer_depth")
                 && capabilities.isExtensionEnabled("XR_FB_composition_layer_depth_test");
     }
 
-    @Override public void setPrimaryProjectionOrder(int order) { primaryProjectionOrder = order; }
-    void markCompositionDepthReady() { compositionDepthReady = true; }
-    boolean isCompositionDepthReady() { return compositionDepthReady; }
+    @Override
+    public void setPrimaryProjectionOrder(int order) {
+        primaryProjectionOrder = order;
+    }
 
-    boolean isDepthCompositionActive() { return depthCompositionEnabled && projectionDepth.frame.rendered; }
+    void markCompositionDepthReady() {
+        compositionDepthReady = true;
+    }
+
+    boolean isCompositionDepthReady() {
+        return compositionDepthReady;
+    }
+
+    boolean isDepthCompositionActive() {
+        return depthCompositionEnabled && projectionDepth.frame.rendered;
+    }
 
     public OpenXrSession(XrInstance instance,
-            com.onemillionworlds.tamarin.openxrbindings.handles.XrSession session,
-            XrSpace space, XrSwapchain swapchain, long[] images, int[] widths, int[] heights,
+            com.onemillionworlds.tamarin.openxrbindings.handles.XrSession session, XrSpace space,
+            XrSwapchain swapchain, long[] images, int[] widths, int[] heights,
             XrViewConfigurationType viewConfiguration, XrEnvironmentBlendMode blendMode,
             XrCapabilities capabilities) {
         this.instance = Objects.requireNonNull(instance);
@@ -287,7 +411,9 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         projectionViews = XrCompositionLayerProjectionView.calloc(widths.length, scratch);
         frame.setViewCount(widths.length);
         for (int i = 0; i < widths.length; i++) {
-            if (widths[i] <= 0 || heights[i] <= 0) throw new IllegalArgumentException("Invalid view dimensions");
+            if (widths[i] <= 0 || heights[i] <= 0) {
+                throw new IllegalArgumentException("Invalid view dimensions");
+            }
             nativeViews.get(i).type$Default();
             XrCompositionLayerProjectionView view = projectionViews.get(i).type$Default();
             view.subImage().swapchain(swapchain).imageArrayIndex(i);
@@ -307,101 +433,160 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         setPreProjectionLayers(new long[0], false);
     }
 
-    public void setEventListener(Consumer<XrEventDataBuffer> listener) { eventListener = listener; }
-    public XrInstance getNativeInstance() { return instance; }
-    public com.onemillionworlds.tamarin.openxrbindings.handles.XrSession getNativeSession() { return session; }
+    public void setEventListener(Consumer<XrEventDataBuffer> listener) {
+        eventListener = listener;
+    }
 
-    @Override public long getReferenceSpaceRevision() { return referenceSpaceRevision; }
+    public XrInstance getNativeInstance() {
+        return instance;
+    }
+
+    public com.onemillionworlds.tamarin.openxrbindings.handles.XrSession getNativeSession() {
+        return session;
+    }
+
+    @Override
+    public long getReferenceSpaceRevision() {
+        return referenceSpaceRevision;
+    }
 
     @Override
     public boolean getPlayArea(org.ngengine.xr.XrPlayArea store) {
         Objects.requireNonNull(store, "store");
-        if (!frameBegun || !frame.shouldRender || stageUnsupported) return false;
+        if (!frameBegun || !frame.shouldRender || stageUnsupported) {
+            return false;
+        }
         if (stageSpace == null) {
             try (MemoryStack stack = new MemoryStack().push()) {
-                var info = XrReferenceSpaceCreateInfo.calloc(stack).type$Default()
+                XrReferenceSpaceCreateInfo info = XrReferenceSpaceCreateInfo.calloc(stack).type$Default()
                         .referenceSpaceType(XrReferenceSpaceType.REFERENCE_SPACE_TYPE_STAGE);
                 info.poseInReferenceSpace().orientation().w(1);
-                var handle = XrSpace.create(1);
+                XrSpace.HandleBuffer handle = XrSpace.create(1);
                 XrResult result = XR10.xrCreateReferenceSpace(session, info, handle);
-                if (result == XrResult.ERROR_REFERENCE_SPACE_UNSUPPORTED) { stageUnsupported = true; return false; }
-                if (result != XrResult.SUCCESS) return false;
+                if (result == XrResult.ERROR_REFERENCE_SPACE_UNSUPPORTED) {
+                    stageUnsupported = true;
+                    return false;
+                }
+                if (result != XrResult.SUCCESS) {
+                    return false;
+                }
                 stageSpace = handle.getByIndex(0);
             }
         }
-        if (XR10.xrGetReferenceSpaceBoundsRect(session, XrReferenceSpaceType.REFERENCE_SPACE_TYPE_STAGE, stageBounds)
-                != XrResult.SUCCESS || !(stageBounds.width() > 0) || !(stageBounds.height() > 0)) return false;
-        if (XR10.xrLocateSpace(stageSpace, locateInfo.space(), frame.predictedDisplayTime, stageLocation) != XrResult.SUCCESS)
+        if (XR10.xrGetReferenceSpaceBoundsRect(session, XrReferenceSpaceType.REFERENCE_SPACE_TYPE_STAGE,
+                stageBounds) != XrResult.SUCCESS || !(stageBounds.width() > 0)
+                || !(stageBounds.height() > 0)) {
             return false;
-        long required = XR10Constants.XR_SPACE_LOCATION_POSITION_VALID_BIT | XR10Constants.XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-        if ((stageLocation.locationFlags() & required) != required) return false;
-        var p = stageLocation.pose().position$(); var q = stageLocation.pose().orientation();
-        store.width = stageBounds.width(); store.depth = stageBounds.height();
-        store.x = p.x(); store.y = p.y(); store.z = p.z();
-        store.qx = q.x(); store.qy = q.y(); store.qz = q.z(); store.qw = q.w();
+        }
+        if (XR10.xrLocateSpace(stageSpace, locateInfo.space(), frame.predictedDisplayTime,
+                stageLocation) != XrResult.SUCCESS) {
+            return false;
+        }
+        long required = XR10Constants.XR_SPACE_LOCATION_POSITION_VALID_BIT
+                | XR10Constants.XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+        if ((stageLocation.locationFlags() & required) != required) {
+            return false;
+        }
+        XrVector3f p = stageLocation.pose().position$();
+        XrQuaternionf q = stageLocation.pose().orientation();
+        store.width = stageBounds.width();
+        store.depth = stageBounds.height();
+        store.x = p.x();
+        store.y = p.y();
+        store.z = p.z();
+        store.qx = q.x();
+        store.qy = q.y();
+        store.qz = q.z();
+        store.qw = q.w();
         return true;
     }
 
     @Override
     public boolean supportsCompositionSurface(XrCompositionSurface.Shape shape) {
-        return graphicsApi != null && (shape == XrCompositionSurface.Shape.PROJECTION || shape == XrCompositionSurface.Shape.QUAD
-                || capabilities.isExtensionEnabled("XR_KHR_composition_layer_cylinder"));
+        return graphicsApi != null
+                && (shape == XrCompositionSurface.Shape.PROJECTION || shape == XrCompositionSurface.Shape.QUAD
+                        || capabilities.isExtensionEnabled("XR_KHR_composition_layer_cylinder"));
     }
 
     @Override
-    public XrCompositionSurface createCompositionSurface(XrCompositionSurface.Shape shape, int width, int height) {
+    public XrCompositionSurface createCompositionSurface(XrCompositionSurface.Shape shape, int width,
+            int height) {
         return createCompositionSurface(shape, width, height, layerColorFormat);
     }
 
-    /** Overrides storage for one surface without changing the session's layer policy. */
-    public XrCompositionSurface createCompositionSurface(XrCompositionSurface.Shape shape, int width, int height,
-            OpenXrLayerColorFormat requestedFormat) {
+    /**
+     * Overrides storage for one surface without changing the session's layer policy.
+     */
+    public XrCompositionSurface createCompositionSurface(XrCompositionSurface.Shape shape, int width,
+            int height, OpenXrLayerColorFormat requestedFormat) {
         Objects.requireNonNull(requestedFormat, "requestedFormat");
-        if (closed || failed) throw new IllegalStateException("Create surfaces only on a live session");
-        if (graphicsApi == null) throw new UnsupportedOperationException("Configure the session's OpenGL/OpenGL ES graphics binding first");
+        if (closed || failed) {
+            throw new IllegalStateException("Create surfaces only on a live session");
+        }
+        if (graphicsApi == null) {
+            throw new UnsupportedOperationException(
+                    "Configure the session's OpenGL/OpenGL ES graphics binding first");
+        }
         if (shape == XrCompositionSurface.Shape.CYLINDER
                 && !capabilities.isExtensionEnabled("XR_KHR_composition_layer_cylinder")) {
             throw new UnsupportedOperationException("XR_KHR_composition_layer_cylinder is not enabled");
         }
-        var count = IntBufferView.createIntBufferView(1);
+        IntBufferView count = IntBufferView.createIntBufferView(1);
         check(XR10.xrEnumerateSwapchainFormats(session, 0, count, null), "panel formats count");
-        var formats = LongBufferView.createLongBufferView(count.get(0));
+        LongBufferView formats = LongBufferView.createLongBufferView(count.get(0));
         check(XR10.xrEnumerateSwapchainFormats(session, formats.capacity(), count, formats), "panel formats");
         long[] supported = new long[count.get(0)];
-        for (int i = 0; i < supported.length; i++) supported[i] = formats.get(i);
+        for (int i = 0; i < supported.length; i++) {
+            supported[i] = formats.get(i);
+        }
         long format = requestedFormat.select(supported, layerGammaCorrection);
         if (format == 0) {
-            if (requestedFormat != OpenXrLayerColorFormat.AUTO || !layerGammaCorrection)
-                throw new UnsupportedOperationException("OpenXR does not support requested layer color format " + requestedFormat);
-            return null; // The engine can still project the surface into the scene.
+            if (requestedFormat != OpenXrLayerColorFormat.AUTO || !layerGammaCorrection) {
+                throw new UnsupportedOperationException(
+                        "OpenXR does not support requested layer color format " + requestedFormat);
+            }
+            return null; // The caller can still project the surface into the scene.
         }
-        java.util.logging.Logger.getLogger(OpenXrSession.class.getName()).info(
-                "XR COLOR surface=" + shape + " format=0x" + Long.toHexString(format));
+        java.util.logging.Logger.getLogger(OpenXrSession.class.getName())
+                .info("XR COLOR surface=" + shape + " format=0x" + Long.toHexString(format));
         if (headSpace == null) {
-            var info = XrReferenceSpaceCreateInfo.calloc(scratch).type$Default()
+            XrReferenceSpaceCreateInfo info = XrReferenceSpaceCreateInfo.calloc(scratch).type$Default()
                     .referenceSpaceType(XrReferenceSpaceType.REFERENCE_SPACE_TYPE_VIEW);
             info.poseInReferenceSpace().orientation().w(1);
-            var handle = XrSpace.create(1);
+            XrSpace.HandleBuffer handle = XrSpace.create(1);
             check(XR10.xrCreateReferenceSpace(session, info, handle), "create panel view space");
             headSpace = handle.getByIndex(0);
         }
-        var surface = new OpenXrCompositionSurface(this, shape, width, height, format, projection.space(), headSpace);
+        OpenXrCompositionSurface surface = new OpenXrCompositionSurface(this, shape, width, height, format,
+                projection.space(), headSpace);
         surfaces.add(surface);
         return surface;
     }
 
-    boolean isSurfaceFrameActive() { return frameBegun && imageReady && !closed && !failed; }
-
-    int getProjectionViewCount() { return nativeViews.capacity(); }
-
-    OpenXrSpaceWarp createProjectionSpaceWarp() {
-        return spaceWarpEnabled ? new OpenXrSpaceWarp(instance, session, glesSystemId, nativeViews.capacity()) : null;
+    boolean isSurfaceFrameActive() {
+        return frameBegun && imageReady && !closed && !failed;
     }
 
-    boolean isProjectionSpaceWarpEnabled() { return spaceWarpEnabled; }
-    void removeSurface(OpenXrCompositionSurface surface) { surfaces.remove(surface); }
+    int getProjectionViewCount() {
+        return nativeViews.capacity();
+    }
 
-    /** Borrowed native view for optional extensions; valid only during the current frame. */
+    OpenXrSpaceWarp createProjectionSpaceWarp() {
+        return spaceWarpEnabled ? new OpenXrSpaceWarp(instance, session, glesSystemId, nativeViews.capacity())
+                : null;
+    }
+
+    boolean isProjectionSpaceWarpEnabled() {
+        return spaceWarpEnabled;
+    }
+
+    void removeSurface(OpenXrCompositionSurface surface) {
+        surfaces.remove(surface);
+    }
+
+    /**
+     * Borrowed native view for optional extensions; valid only during the current frame.
+     */
     public com.onemillionworlds.tamarin.openxrbindings.XrView getNativeView(int index) {
         if (!frameBegun || index < 0 || index >= frame.getViewCount()) {
             throw new IllegalStateException("No active native XR view");
@@ -409,56 +594,85 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
         return nativeViews.get(index);
     }
 
-    /** Native AR compositor layers are not restricted to the common/WebXR feature set. */
+    /**
+     * Native AR compositor layers are not restricted to the common/WebXR feature set.
+     */
     public void setPreProjectionLayers(long[] layers, boolean alphaBlendProjection) {
-        if (closed || failed || frameBegun) throw new IllegalStateException("Cannot change layers on an inactive session/frame");
+        if (closed || failed || frameBegun) {
+            throw new IllegalStateException("Cannot change layers on an inactive session/frame");
+        }
         preProjectionLayers = layers.clone();
         preProjectionAlpha = alphaBlendProjection;
         layerPointers = ByteBuffer.allocateDirect((layers.length + 1) * Long.BYTES);
         long address = MemoryUtil.memAddress(layerPointers);
         for (int i = 0; i < layers.length; i++) {
-            if (layers[i] == 0) throw new IllegalArgumentException("Null composition layer");
+            if (layers[i] == 0) {
+                throw new IllegalArgumentException("Null composition layer");
+            }
             MemoryUtil.memPutAddress(address + i * (long) Long.BYTES, layers[i]);
         }
         MemoryUtil.memPutAddress(address + layers.length * (long) Long.BYTES, projection.address());
         layerCount = layers.length + 1;
         projection.layerFlags(alphaBlendProjection || passthroughActive
-                ? XR10Constants.XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0);
+                ? XR10Constants.XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT
+                : 0);
     }
 
-    @Override public XrCapabilities getCapabilities() { return capabilities; }
-    /** Request STOPPING on a live session. The host must continue polling events. */
+    @Override
+    public XrCapabilities getCapabilities() {
+        return capabilities;
+    }
+
+    /**
+     * Request STOPPING on a live session. The host must continue polling events.
+     */
     public boolean requestExit() {
         return !closed && !failed && running && !frameBegun
                 && XR10.xrRequestExitSession(session) == XrResult.SUCCESS;
     }
 
-    @Override public State getState() { return state; }
+    @Override
+    public State getState() {
+        return state;
+    }
 
     @Override
     public void configureSharpening(String sharpening) {
-        if (closed || failed) throw new IllegalStateException("No live XR session");
-        nativeSharpening = sharpening != null && capabilities.isExtensionEnabled("XR_FB_composition_layer_settings");
+        if (closed || failed) {
+            throw new IllegalStateException("No live XR session");
+        }
+        nativeSharpening = sharpening != null
+                && capabilities.isExtensionEnabled("XR_FB_composition_layer_settings");
         // Quality sharpening is Meta Quest Super Resolution on projection layers.
         projection.next(nativeSharpening ? projectionFilters.address() : 0);
-        if (nativeSharpening) projectionFilters.layerFlags("Quality".equalsIgnoreCase(sharpening)
-                ? XR10Constants.XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB
-                : XR10Constants.XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB);
+        if (nativeSharpening) {
+            projectionFilters.layerFlags("Quality".equalsIgnoreCase(sharpening)
+                    ? XR10Constants.XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB
+                    : XR10Constants.XR_COMPOSITION_LAYER_SETTINGS_NORMAL_SHARPENING_BIT_FB);
+        }
     }
 
-    @Override public boolean usesNativeSharpening() { return nativeSharpening; }
+    @Override
+    public boolean usesNativeSharpening() {
+        return nativeSharpening;
+    }
 
     @Override
     public void pollEvents() {
-        if (closed || failed || frameBegun) throw new IllegalStateException("Poll events only between live frames");
+        if (closed || failed || frameBegun) {
+            throw new IllegalStateException("Poll events only between live frames");
+        }
         XrResult result;
         while (true) {
             event.type$Default();
             result = XR10.xrPollEvent(instance, event);
-            if (result == XrResult.EVENT_UNAVAILABLE) return;
+            if (result == XrResult.EVENT_UNAVAILABLE) {
+                return;
+            }
             check(result, "xrPollEvent");
             if (event.type() == XrStructureType.XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
-                XrEventDataSessionStateChanged changed = XrEventDataSessionStateChanged.create(event.address());
+                XrEventDataSessionStateChanged changed = XrEventDataSessionStateChanged
+                        .create(event.address());
                 if (changed.session().getRawHandle() == session.getRawHandle()) {
                     int value = changed.state().getValue();
                     state = value >= 0 && value < STATES.length ? STATES[value] : State.UNKNOWN;
@@ -471,7 +685,8 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                     }
                 }
             } else if (event.type() == XrStructureType.XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
-                var changed = XrEventDataReferenceSpaceChangePending.create(event.address());
+                XrEventDataReferenceSpaceChangePending changed = XrEventDataReferenceSpaceChangePending
+                        .create(event.address());
                 // Meta recenter can change LOCAL even when the app also uses STAGE room bounds.
                 if (changed.session().getRawHandle() == session.getRawHandle()
                         && changed.referenceSpaceType() != XrReferenceSpaceType.REFERENCE_SPACE_TYPE_VIEW
@@ -481,34 +696,45 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
             } else if (event.type() == XrStructureType.XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {
                 state = State.LOSS_PENDING;
             }
-            if (eventListener != null) eventListener.accept(event);
+            if (eventListener != null) {
+                eventListener.accept(event);
+            }
         }
     }
 
     @Override
     public XrFrame beginFrame() {
-        if (closed || failed || frameBegun) throw new IllegalStateException("A live session with no unfinished frame is required");
+        if (closed || failed || frameBegun) {
+            throw new IllegalStateException("A live session with no unfinished frame is required");
+        }
         pollEvents();
-        if (!running || state == State.EXITING || state == State.LOSS_PENDING) return null;
+        if (!running || state == State.EXITING || state == State.LOSS_PENDING) {
+            return null;
+        }
         updatePassthrough();
         frame.reset();
         check(XR10.xrWaitFrame(session, waitInfo, frameState), "xrWaitFrame");
         XrResult begun = XR10.xrBeginFrame(session, beginInfo);
-        if (begun != XrResult.FRAME_DISCARDED) check(begun, "xrBeginFrame");
+        if (begun != XrResult.FRAME_DISCARDED) {
+            check(begun, "xrBeginFrame");
+        }
         frameBegun = true;
         frame.predictedDisplayTime = frameState.predictedDisplayTime();
         frame.predictedDisplayPeriod = frameState.predictedDisplayPeriod();
-        while (!referenceSpaceChanges.isEmpty() && referenceSpaceChanges.first() <= frame.predictedDisplayTime) {
+        while (!referenceSpaceChanges.isEmpty()
+                && referenceSpaceChanges.first() <= frame.predictedDisplayTime) {
             referenceSpaceChangeTime = referenceSpaceChanges.pollFirst();
             referenceSpaceRevision++;
             projectionHistoryValid = false;
         }
         frame.shouldRender = frameState.shouldRender() != 0 && state != State.LOSS_PENDING;
-        if (!frame.shouldRender) return frame;
+        if (!frame.shouldRender) {
+            return frame;
+        }
         try {
             locateInfo.displayTime(frame.predictedDisplayTime);
-            check(XR10.xrLocateViews(session, locateInfo, viewState, nativeViews.capacity(), viewCount, nativeViews),
-                    "xrLocateViews");
+            check(XR10.xrLocateViews(session, locateInfo, viewState, nativeViews.capacity(), viewCount,
+                    nativeViews), "xrLocateViews");
             if (state == State.LOSS_PENDING) {
                 frame.shouldRender = false;
                 return frame;
@@ -526,18 +752,25 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                 frame.shouldRender = false;
                 return frame;
             }
-            check(XR10.xrAcquireSwapchainImage(swapchain, acquireInfo, imageIndex), "xrAcquireSwapchainImage");
+            check(XR10.xrAcquireSwapchainImage(swapchain, acquireInfo, imageIndex),
+                    "xrAcquireSwapchainImage");
             imageAcquired = true;
             check(XR10.xrWaitSwapchainImage(swapchain, imageWaitInfo), "xrWaitSwapchainImage");
             imageReady = true;
-            if (spaceWarpEnabled) spaceWarp.acquire();
-            if (depthCompositionEnabled) projectionDepth.acquire();
+            if (spaceWarpEnabled) {
+                spaceWarp.acquire();
+            }
+            if (depthCompositionEnabled) {
+                projectionDepth.acquire();
+            }
             if (state == State.LOSS_PENDING) {
                 frame.shouldRender = false;
                 return frame;
             }
             int index = imageIndex.get(0);
-            if (index < 0 || index >= images.length) throw new IllegalStateException("Invalid swapchain image index");
+            if (index < 0 || index >= images.length) {
+                throw new IllegalStateException("Invalid swapchain image index");
+            }
             for (int i = 0; i < frame.getViewCount(); i++) {
                 com.onemillionworlds.tamarin.openxrbindings.XrView source = nativeViews.get(i);
                 XrPosef pose = source.pose();
@@ -545,18 +778,28 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                 XrQuaternionf orientation = pose.orientation();
                 XrFovf fov = source.fov();
                 XrView target = frame.getView(i);
-                target.x = position.x(); target.y = position.y(); target.z = position.z();
-                target.qx = orientation.x(); target.qy = orientation.y();
-                target.qz = orientation.z(); target.qw = orientation.w();
-                target.angleLeft = fov.angleLeft(); target.angleRight = fov.angleRight();
-                target.angleUp = fov.angleUp(); target.angleDown = fov.angleDown();
+                target.x = position.x();
+                target.y = position.y();
+                target.z = position.z();
+                target.qx = orientation.x();
+                target.qy = orientation.y();
+                target.qz = orientation.z();
+                target.qw = orientation.w();
+                target.angleLeft = fov.angleLeft();
+                target.angleRight = fov.angleRight();
+                target.angleUp = fov.angleUp();
+                target.angleDown = fov.angleDown();
                 target.nativeImage = images[index];
                 projectionViews.get(i).pose().set(pose);
                 projectionViews.get(i).fov().set(fov);
             }
             return frame;
         } catch (RuntimeException | Error error) {
-            try { endFrame(false); } catch (RuntimeException | Error cleanup) { error.addSuppressed(cleanup); }
+            try {
+                endFrame(false);
+            } catch (RuntimeException | Error cleanup) {
+                error.addSuppressed(cleanup);
+            }
             throw error;
         }
     }
@@ -568,15 +811,20 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
 
     @Override
     public void endFrame(boolean rendered, boolean projectionRendered) {
-        if (closed || !frameBegun) throw new IllegalStateException("No XR frame to end");
+        if (closed || !frameBegun) {
+            throw new IllegalStateException("No XR frame to end");
+        }
         Throwable failure = null;
         boolean projectionFailed = false;
         try {
             if (imageAcquired) {
                 // A successful wait is required before releasing an acquired image.
-                if (!imageReady) check(XR10.xrWaitSwapchainImage(swapchain, imageWaitInfo), "xrWaitSwapchainImage");
+                if (!imageReady) {
+                    check(XR10.xrWaitSwapchainImage(swapchain, imageWaitInfo), "xrWaitSwapchainImage");
+                }
                 if (vulkan != null && rendered && projectionRendered && frame.shouldRender
-                        && frame.positionValid && frame.orientationValid && !vulkan.present(imageIndex.get(0))) {
+                        && frame.positionValid && frame.orientationValid
+                        && !vulkan.present(imageIndex.get(0))) {
                     // Balance the acquire and end this frame without submitting stale pixels.
                     projectionFailed = true;
                     rendered = false;
@@ -587,9 +835,12 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
             projection.viewCount(frame.getViewCount());
             boolean submit = rendered && frame.shouldRender && frame.positionValid && frame.orientationValid;
             boolean submitProjection = submit && projectionRendered;
-            for (int i = 0; i < projectionViews.capacity(); i++) projectionViews.get(i).next(0);
+            for (int i = 0; i < projectionViews.capacity(); i++) {
+                projectionViews.get(i).next(0);
+            }
             if (spaceWarp != null) {
-                spaceWarp.chain(projectionViews, submitProjection && spaceWarpEnabled && projectionHistoryValid);
+                spaceWarp.chain(projectionViews,
+                        submitProjection && spaceWarpEnabled && projectionHistoryValid);
                 spaceWarp.release();
             }
             long projectionNext = nativeSharpening ? projectionFilters.address() : 0;
@@ -599,42 +850,61 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                 projectionDepth.release();
                 if (submitProjection && projectionDepth.frame.rendered) {
                     compositionDepthReady = true;
-                    projectionDepthTest.depthMask(1).compareOp(XrCompareOpFB.COMPARE_OP_ALWAYS_FB).next(projectionNext);
+                    projectionDepthTest.depthMask(1).compareOp(XrCompareOpFB.COMPARE_OP_ALWAYS_FB)
+                            .next(projectionNext);
                     projectionNext = projectionDepthTest.address();
                     if (!reportedDepthComposition) {
-                        java.util.logging.Logger.getLogger(getClass().getName()).info("Native projection depth submitted: "
-                                + projectionDepth.frame.width + "x" + projectionDepth.frame.height + " views=" + projectionDepth.frame.viewCount);
+                        java.util.logging.Logger.getLogger(getClass().getName())
+                                .info("Native projection depth submitted: " + projectionDepth.frame.width
+                                        + "x" + projectionDepth.frame.height + " views="
+                                        + projectionDepth.frame.viewCount);
                         reportedDepthComposition = true;
                     }
                 }
             }
             projection.next(projectionNext);
             int capacity = preProjectionLayers.length + 2 + surfaces.size();
-            if (layerPointers.capacity() < capacity * Long.BYTES) layerPointers = ByteBuffer.allocateDirect(capacity * Long.BYTES);
+            if (layerPointers.capacity() < capacity * Long.BYTES) {
+                layerPointers = ByteBuffer.allocateDirect(capacity * Long.BYTES);
+            }
             long pointers = MemoryUtil.memAddress(layerPointers);
             layerCount = 0;
-            if (passthroughActive)
-                MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, passthroughComposition.address());
-            for (long layer : preProjectionLayers) MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, layer);
+            if (passthroughActive) {
+                MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES,
+                        passthroughComposition.address());
+            }
+            for (long layer : preProjectionLayers) {
+                MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, layer);
+            }
             boolean primarySubmitted = false;
-            surfaces.sort(java.util.Comparator.comparingInt(surface -> surface.order));
+            surfaces.sort(
+                    java.util.Comparator.comparingInt((OpenXrCompositionSurface surface) -> surface.order));
             for (OpenXrCompositionSurface surface : surfaces) {
                 if (submitProjection && !primarySubmitted && primaryProjectionOrder <= surface.order) {
-                    MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, projection.address());
+                    MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES,
+                            projection.address());
                     primarySubmitted = true;
                 }
                 long address = surface.prepareSubmission(submit);
-                if (address != 0) MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, address);
+                if (address != 0) {
+                    MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, address);
+                }
             }
-            if (submitProjection && !primarySubmitted)
+            if (submitProjection && !primarySubmitted) {
                 MemoryUtil.memPutAddress(pointers + layerCount++ * (long) Long.BYTES, projection.address());
+            }
             endInfo.displayTime(frame.predictedDisplayTime).layerCount(submit ? layerCount : 0)
                     .layers(submit ? MemoryUtil.memAddress(layerPointers) : 0);
             check(XR10.xrEndFrame(session, endInfo), "xrEndFrame");
-            spaceWarpActive = submitProjection && projectionHistoryValid && spaceWarpEnabled && spaceWarp.frame.rendered;
-            if (submitProjection) submittedProjections++;
+            spaceWarpActive = submitProjection && projectionHistoryValid && spaceWarpEnabled
+                    && spaceWarp.frame.rendered;
+            if (submitProjection) {
+                submittedProjections++;
+            }
             projectionHistoryValid = submitProjection;
-            if (projectionFailed) throw new IllegalStateException("OpenXR Vulkan projection transfer failed");
+            if (projectionFailed) {
+                throw new IllegalStateException("OpenXR Vulkan projection transfer failed");
+            }
         } catch (RuntimeException | Error error) {
             failure = error;
             failed = true;
@@ -646,29 +916,47 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
             frame.reset();
             Throwable cleanupFailure = null;
             if (projectionDepth != null) {
-                try { projectionDepth.release(); }
-                catch (RuntimeException | Error error) {
-                    if (failure != null) failure.addSuppressed(error); else cleanupFailure = error;
+                try {
+                    projectionDepth.release();
+                } catch (RuntimeException | Error error) {
+                    if (failure != null) {
+                        failure.addSuppressed(error);
+                    } else {
+                        cleanupFailure = error;
+                    }
                 }
             }
             for (OpenXrCompositionSurface surface : surfaces) {
-                try { surface.releaseImage(); }
-                catch (RuntimeException | Error error) {
-                    if (failure != null) failure.addSuppressed(error);
-                    else if (cleanupFailure == null) cleanupFailure = error;
-                    else cleanupFailure.addSuppressed(error);
+                try {
+                    surface.releaseImage();
+                } catch (RuntimeException | Error error) {
+                    if (failure != null) {
+                        failure.addSuppressed(error);
+                    } else if (cleanupFailure == null) {
+                        cleanupFailure = error;
+                    } else {
+                        cleanupFailure.addSuppressed(error);
+                    }
                 }
             }
-            if (cleanupFailure instanceof RuntimeException) throw (RuntimeException) cleanupFailure;
-            if (cleanupFailure instanceof Error) throw (Error) cleanupFailure;
+            if (cleanupFailure instanceof RuntimeException) {
+                throw (RuntimeException) cleanupFailure;
+            }
+            if (cleanupFailure instanceof Error) {
+                throw (Error) cleanupFailure;
+            }
         }
     }
 
     @Override
     public void close() {
-        if (closed) return;
+        if (closed) {
+            return;
+        }
         try {
-            if (frameBegun) endFrame(false);
+            if (frameBegun) {
+                endFrame(false);
+            }
         } finally {
             // The owner handles xrRequestExitSession/STOPPING before destroying the borrowed session.
             closed = true;
@@ -677,19 +965,37 @@ public final class OpenXrSession implements org.ngengine.xr.XrSession {
                 destroyPassthrough();
             } finally {
                 try {
-                    while (!surfaces.isEmpty()) surfaces.get(surfaces.size() - 1).close();
-                    if (headSpace != null) { check(XR10.xrDestroySpace(headSpace), "destroy panel view space"); headSpace = null; }
-                    if (stageSpace != null) { check(XR10.xrDestroySpace(stageSpace), "destroy stage bounds space"); stageSpace = null; }
-                    if (spaceWarp != null) spaceWarp.close();
-                    if (projectionDepth != null) projectionDepth.close();
-                } finally { scratch.pop(); layerPointers = null; }
+                    while (!surfaces.isEmpty()) {
+                        surfaces.get(surfaces.size() - 1).close();
+                    }
+                    if (headSpace != null) {
+                        check(XR10.xrDestroySpace(headSpace), "destroy panel view space");
+                        headSpace = null;
+                    }
+                    if (stageSpace != null) {
+                        check(XR10.xrDestroySpace(stageSpace), "destroy stage bounds space");
+                        stageSpace = null;
+                    }
+                    if (spaceWarp != null) {
+                        spaceWarp.close();
+                    }
+                    if (projectionDepth != null) {
+                        projectionDepth.close();
+                    }
+                } finally {
+                    scratch.pop();
+                    layerPointers = null;
+                }
             }
         }
     }
 
     private void check(XrResult result, String operation) {
         // Qualified success still completes the operation: acquired images must still be released.
-        if (result == XrResult.SESSION_LOSS_PENDING) state = State.LOSS_PENDING;
-        else if (result != XrResult.SUCCESS) throw new IllegalStateException(operation + " returned " + result);
+        if (result == XrResult.SESSION_LOSS_PENDING) {
+            state = State.LOSS_PENDING;
+        } else if (result != XrResult.SUCCESS) {
+            throw new IllegalStateException(operation + " returned " + result);
+        }
     }
 }

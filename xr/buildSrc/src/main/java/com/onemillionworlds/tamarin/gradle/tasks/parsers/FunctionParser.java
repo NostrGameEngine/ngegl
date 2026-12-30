@@ -1,7 +1,6 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
 import com.onemillionworlds.tamarin.gradle.tasks.FunctionDefinition;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.List;
@@ -9,12 +8,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class FunctionParser {
-    public static Pattern functionStartPattern = Pattern.compile("XRAPI_ATTR\\s+(\\w+)\\s+XRAPI_CALL\\s+(xr\\w+)\\s*.*");
-    static Pattern parameterPattern = Pattern.compile("\\s*((?:const\\s+)?\\w+(?:\\s+const)?)\\s+(\\w+)\\s*,?\\s*");
+    public static Pattern functionStartPattern = Pattern
+            .compile("XRAPI_ATTR\\s+(\\w+)\\s+XRAPI_CALL\\s+(xr\\w+)\\s*.*");
+    static Pattern parameterPattern = Pattern
+            .compile("\\s*((?:const\\s+)?\\w+(?:\\s+const)?)\\s+(\\w+)\\s*,?\\s*");
 
-    public static FunctionDefinition parseFunction(BufferedReader readerOngoing, String triggeringLine, List<String> knownEnumTypes, List<String> knownAtoms, List<String> knownTypeDefInts, List<String> knownTypeDefLongs, List<String> knownHandles, List<String> knownFlags, List<String> knownStructs){
+    public static FunctionDefinition parseFunction(BufferedReader readerOngoing, String triggeringLine,
+            List<String> knownEnumTypes, List<String> knownAtoms, List<String> knownTypeDefInts,
+            List<String> knownTypeDefLongs, List<String> knownHandles, List<String> knownFlags,
+            List<String> knownStructs) {
         Matcher startMatcher = functionStartPattern.matcher(triggeringLine);
-        if(startMatcher.find()){
+        if (startMatcher.find()) {
             String returnType = TypeAliases.resolve(startMatcher.group(1));
             String functionName = startMatcher.group(2);
 
@@ -45,7 +49,9 @@ public class FunctionParser {
                 String[] parameters = parameterString.split(",");
                 for (String param : parameters) {
                     param = param.trim();
-                    if (param.isEmpty()) continue;
+                    if (param.isEmpty()) {
+                        continue;
+                    }
 
                     // Extract type and name
                     String[] parts = param.split("\\s+");
@@ -99,7 +105,10 @@ public class FunctionParser {
                         boolean isHandle = knownHandles.contains(type);
                         boolean isFlag = knownFlags.contains(type);
                         boolean isStruct = knownStructs.contains(type);
-                        FunctionDefinition.FunctionParameter parameter = new FunctionDefinition.FunctionParameter(type, name, isPointer, isConst, isEnumType, isAtomType, isTypeDefInt, isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer);
+                        FunctionDefinition.FunctionParameter parameter =
+                                new FunctionDefinition.FunctionParameter(
+                                        type, name, isPointer, isConst, isEnumType, isAtomType, isTypeDefInt,
+                                        isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer);
                         if (extraDocumentation != null) {
                             parameter.setExtraDocumentation(extraDocumentation);
                         }
@@ -111,7 +120,7 @@ public class FunctionParser {
             }
 
             return functionDef;
-        }else{
+        } else {
             throw new RuntimeException("Unexpected not a function: " + triggeringLine);
         }
     }

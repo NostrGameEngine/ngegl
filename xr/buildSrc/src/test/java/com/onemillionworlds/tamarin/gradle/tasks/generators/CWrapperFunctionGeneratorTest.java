@@ -1,18 +1,24 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.onemillionworlds.tamarin.gradle.tasks.FunctionDefinition;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class CWrapperFunctionGeneratorTest {
 
     @Test
     void generateCWrapperFunction_xrEnumerateApiLayerProperties() {
-        FunctionDefinition functionDefinition = new FunctionDefinition("xrEnumerateApiLayerProperties", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("uint32_t", "propertyCapacityInput", false, false, false, false, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("uint32_t", "propertyCountOutput", true, false, false, false, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrApiLayerProperties", "properties", true, false, false, false, false, false, false, false, false, false));
+        FunctionDefinition functionDefinition = new FunctionDefinition("xrEnumerateApiLayerProperties",
+                "XrResult");
+        functionDefinition
+                .addParameter(new FunctionDefinition.FunctionParameter("uint32_t", "propertyCapacityInput",
+                        false, false, false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("uint32_t",
+                "propertyCountOutput", true, false, false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrApiLayerProperties",
+                "properties", true, false, false, false, false, false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -44,9 +50,12 @@ class CWrapperFunctionGeneratorTest {
     @Test
     void generateCWrapperFunction_xrGetInstanceProcAddr() {
         FunctionDefinition functionDefinition = new FunctionDefinition("xrGetInstanceProcAddr", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("char", "name", true, true, false, false, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("PFN_xrVoidFunction", "function", true, false, false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("char", "name", true, true,
+                false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("PFN_xrVoidFunction",
+                "function", true, false, false, false, false, false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -78,9 +87,13 @@ class CWrapperFunctionGeneratorTest {
     @Test
     void generateCWrapperFunction_xrResultToString() {
         FunctionDefinition functionDefinition = new FunctionDefinition("xrResultToString", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrResult", "value", false, false, true, false, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("char", "buffer", true, false, false, false, false, false, false, false, false, false).setExtraDocumentation("Required size XR_MAX_RESULT_STRING_SIZE"));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrResult", "value", false,
+                false, true, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("char", "buffer", true,
+                false, false, false, false, false, false, false, false, false)
+                .setExtraDocumentation("Required size XR_MAX_RESULT_STRING_SIZE"));
 
         String expectedValue = """
                 /*
@@ -112,9 +125,12 @@ class CWrapperFunctionGeneratorTest {
     @Test
     void generateCWrapperFunction_xrGetSystem() {
         FunctionDefinition expectedFunctionDefinition = new FunctionDefinition("xrGetSystem", "XrResult");
-        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
-        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemGetInfo", "getInfo", true, true, false, false, false, false, false, false, false, false));
-        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId", "systemId", true, false, false, true, false, false, false, false, false, false));
+        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance",
+                "instance", false, false, false, false, false, false, true, false, false, false));
+        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemGetInfo",
+                "getInfo", true, true, false, false, false, false, false, false, false, false));
+        expectedFunctionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId",
+                "systemId", true, false, false, true, false, false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -145,10 +161,14 @@ class CWrapperFunctionGeneratorTest {
     @Test
     void generateCWrapperFunction_xrLocateSpace() {
         FunctionDefinition functionDefinition = new FunctionDefinition("xrLocateSpace", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpace", "space", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpace", "baseSpace", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrTime", "time", false, false, false, false, false, true, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpaceLocation", "location", true, false, false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpace", "space", false,
+                false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpace", "baseSpace",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrTime", "time", false,
+                false, false, false, false, true, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSpaceLocation",
+                "location", true, false, false, false, false, false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -179,11 +199,16 @@ class CWrapperFunctionGeneratorTest {
 
     @Test
     void generateCWrapperFunction_xrSetInputDeviceStateVector2fEXT() {
-        FunctionDefinition functionDefinition = new FunctionDefinition("xrSetInputDeviceStateVector2fEXT", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSession", "session", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrPath", "topLevelPath", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrPath", "inputSourcePath", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrVector2f", "state", false, false, false, false, false, false, false, false, true, false));
+        FunctionDefinition functionDefinition = new FunctionDefinition("xrSetInputDeviceStateVector2fEXT",
+                "XrResult");
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSession", "session",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrPath", "topLevelPath",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrPath", "inputSourcePath",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrVector2f", "state", false,
+                false, false, false, false, false, false, false, true, false));
 
         String expectedValue = """
                 /*
@@ -215,9 +240,12 @@ class CWrapperFunctionGeneratorTest {
     @Test
     void generateCWrapperFunction_xrGetSystemProperties() {
         FunctionDefinition functionDefinition = new FunctionDefinition("xrGetSystemProperties", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId", "systemId", false, false, false, true, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemProperties", "properties", true, false, false, false, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId", "systemId",
+                false, false, false, true, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemProperties",
+                "properties", true, false, false, false, false, false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -244,13 +272,18 @@ class CWrapperFunctionGeneratorTest {
         String actualValue = CWrapperFunctionGenerator.generateCWrapperFunction(functionDefinition);
         assertEquals(expectedValue.trim(), actualValue.trim());
     }
-    
+
     @Test
     void generateCWrapperFunction_xrGetOpenGLESGraphicsRequirementsKHR() {
-        FunctionDefinition functionDefinition = new FunctionDefinition("xrGetOpenGLESGraphicsRequirementsKHR", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId", "systemId", false, false, false, true, false, false, false, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrGraphicsRequirementsOpenGLESKHR", "graphicsRequirements", true, false, false, false, false, false, false, false, false, false));
+        FunctionDefinition functionDefinition = new FunctionDefinition("xrGetOpenGLESGraphicsRequirementsKHR",
+                "XrResult");
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrInstance", "instance",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSystemId", "systemId",
+                false, false, false, true, false, false, false, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter(
+                "XrGraphicsRequirementsOpenGLESKHR", "graphicsRequirements", true, false, false, false, false,
+                false, false, false, false, false));
 
         String expectedValue = """
                 /*
@@ -280,10 +313,14 @@ class CWrapperFunctionGeneratorTest {
 
     @Test
     void generateCWrapperFunction_xrTriangleMeshGetVertexBufferFB() {
-        FunctionDefinition functionDefinition = new FunctionDefinition("xrTriangleMeshGetVertexBufferFB", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrTriangleMeshFB", "mesh", false, false, false, false, false, false, true, false, false, false));
-        // XrVector3f** outVertexBuffer: type, name, isPointer, isConst, isEnum, isAtom, isTypeDefInt, isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrVector3f", "outVertexBuffer", true, false, false, false, false, false, false, false, true, true));
+        FunctionDefinition functionDefinition = new FunctionDefinition("xrTriangleMeshGetVertexBufferFB",
+                "XrResult");
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrTriangleMeshFB", "mesh",
+                false, false, false, false, false, false, true, false, false, false));
+        // XrVector3f** outVertexBuffer: type, name, isPointer, isConst, isEnum, isAtom, isTypeDefInt,
+        // isTypeDefLong, isHandle, isFlag, isStruct, isDoublePointer
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrVector3f",
+                "outVertexBuffer", true, false, false, false, false, false, false, false, true, true));
 
         String expectedValue = """
                 /*
@@ -315,9 +352,12 @@ class CWrapperFunctionGeneratorTest {
         // Real case: xrCreateSwapchainAndroidSurfaceKHR(..., jobject* surface).
         // jobject is already _jobject*, so the C local must be `jobject *`
         // (matching the header's PFN typedef), not `jobject **`.
-        FunctionDefinition functionDefinition = new FunctionDefinition("xrCreateSwapchainAndroidSurfaceKHR", "XrResult");
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSession", "session", false, false, false, false, false, false, true, false, false, false));
-        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("jobject", "surface", true, false, false, false, false, false, false, false, false, true));
+        FunctionDefinition functionDefinition = new FunctionDefinition("xrCreateSwapchainAndroidSurfaceKHR",
+                "XrResult");
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("XrSession", "session",
+                false, false, false, false, false, false, true, false, false, false));
+        functionDefinition.addParameter(new FunctionDefinition.FunctionParameter("jobject", "surface", true,
+                false, false, false, false, false, false, false, false, true));
 
         String actualValue = CWrapperFunctionGenerator.generateCWrapperFunction(functionDefinition);
 
@@ -325,4 +365,3 @@ class CWrapperFunctionGeneratorTest {
                 "expected single-star jobject cast, got:\n" + actualValue);
     }
 }
-

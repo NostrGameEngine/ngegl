@@ -1,21 +1,19 @@
 package com.onemillionworlds.tamarin.openxrbindings.structs;
 
-
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.stream.Collectors;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
 
 public class StructsAreGeneratedCorrectlyTest {
 
     private static final File moduleRoot = findModuleRoot();
 
     @Test
-    public void xrActionSetCreateInfoTest(){
+    public void xrActionSetCreateInfoTest() {
         test("XrActionSetCreateInfo");
     }
 
@@ -102,18 +100,18 @@ public class StructsAreGeneratedCorrectlyTest {
      * xrHapticVibration is interesting because it has a parent class so gets an asParent() method
      */
     @Test
-    public void xrHapticVibrationTest(){
+    public void xrHapticVibrationTest() {
         test("XrHapticVibration");
     }
 
-    public static void test(String structName){
+    public static void test(String structName) {
         try {
             String referenceContent = readResourceFile(structName);
             String generatedContent = readGeneratedFile(structName);
 
             // Compare the files
-            assertEquals(referenceContent, generatedContent, 
-                    "Generated file " + structName + ".java does not match reference file. If the update is intentional run `./gradlew updateReferenceStructs`");
+            assertEquals(referenceContent, generatedContent, "Generated file " + structName
+                    + ".java does not match reference file. If the update is intentional run `./gradlew updateReferenceStructs`");
 
         } catch (IOException e) {
 
@@ -122,12 +120,15 @@ public class StructsAreGeneratedCorrectlyTest {
     }
 
     private static String readResourceFile(String structName) throws IOException {
-        File file = new File(moduleRoot, "src/test/resources/referenceStructs/" + structName + "_reference.java");
+        File file = new File(moduleRoot,
+                "src/test/resources/referenceStructs/" + structName + "_reference.java");
         return readSanitisedFile(file);
     }
 
     private static String readGeneratedFile(String structName) throws IOException {
-        File file = new File(moduleRoot, "src/main/generated/java/com/onemillionworlds/tamarin/openxrbindings/" + structName + ".java");
+        File file = new File(moduleRoot,
+                "src/main/generated/java/com/onemillionworlds/tamarin/openxrbindings/" + structName
+                        + ".java");
 
         return readSanitisedFile(file);
     }
@@ -155,22 +156,22 @@ public class StructsAreGeneratedCorrectlyTest {
             }
         }
         if (!exactMatch) {
-            String message = "Expected file name '" + expectedName + "' not found exactly in: " + parent.getAbsolutePath();
+            String message = "Expected file name '" + expectedName + "' not found exactly in: "
+                    + parent.getAbsolutePath();
             if (caseInsensitiveOnlyMatch) {
                 message += " (found only case-insensitive match)";
             }
             throw new IOException(message);
         }
 
-        return Files.readAllLines(file.toPath())
-                .stream()
-                .map(String::stripTrailing)
+        return Files.readAllLines(file.toPath()).stream().map(String::stripTrailing)
                 .collect(Collectors.joining("\n"));
     }
 
-    public static File findModuleRoot(){
-        File file = new File(StructsAreGeneratedCorrectlyTest.class.getProtectionDomain().getCodeSource().getLocation().getFile());
-        while(!file.getName().equals("android-native")){
+    public static File findModuleRoot() {
+        File file = new File(StructsAreGeneratedCorrectlyTest.class.getProtectionDomain().getCodeSource()
+                .getLocation().getFile());
+        while (!file.getName().equals("android-native")) {
             file = file.getParentFile();
         }
         return file;

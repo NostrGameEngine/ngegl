@@ -12,7 +12,7 @@ public class NativeSample {
 
     /**
      * A simple method to demonstrate Java code in the android-native module.
-     * 
+     *
      * @return A greeting message
      */
     public static String getGreeting() {

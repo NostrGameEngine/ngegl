@@ -1,8 +1,8 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
 
 /**
  * Test for the HandleGenerator class.
@@ -17,17 +17,17 @@ public class HandleGeneratorTest {
                  * This file is auto-generated. DO NOT EDIT.
                  */
                 package com.onemillionworlds.tamarin.openxrbindings.handles;
-                
+
                 import com.onemillionworlds.tamarin.openxrbindings.Handle;
                 import com.onemillionworlds.tamarin.openxrbindings.BufferUtils;
                 import com.onemillionworlds.tamarin.openxrbindings.memory.*;
-                
+
                 import java.nio.ByteBuffer;
                 /**
                  * Handle for action set.
                  */
                 public class XrActionSet extends Handle {
-                
+
                     /**
                      * Creates a new XrActionSet instance.
                      *
@@ -36,13 +36,13 @@ public class HandleGeneratorTest {
                     public XrActionSet(long rawHandle) {
                         super(rawHandle);
                     }
-                
+
                     public static class HandleBuffer extends HandleBufferView<XrActionSet> {
                         public HandleBuffer(LongBufferView viewToAdopt){
                             super(viewToAdopt, XrActionSet::new);
                         }
                     }
-                
+
                     /**
                      * Creates a new HandleBuffer for XrActionSet instances. NOTE must not be manually freed (the JVM will free it)
                      *

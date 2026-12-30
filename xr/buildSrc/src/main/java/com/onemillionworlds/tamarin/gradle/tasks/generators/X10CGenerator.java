@@ -2,14 +2,13 @@ package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
 import com.onemillionworlds.tamarin.gradle.tasks.FunctionDefinition;
 import com.onemillionworlds.tamarin.gradle.tasks.ParseOpenXr;
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import org.gradle.api.logging.Logger;
 
 /**
  * Generator for JNI C implementation file for OpenXR functions.
@@ -79,7 +78,7 @@ public class X10CGenerator extends FileGenerator {
             writer.write("#include <android/log.h>\n\n");
 
             // Define XR_EXTENSION_PROTOTYPES to enable extension function prototypes
-            for(String def : ParseOpenXr.STANDARD_DEFS){
+            for (String def : ParseOpenXr.STANDARD_DEFS) {
                 writer.write("#define " + def + "\n");
             }
             writer.write("\n");
@@ -110,8 +109,8 @@ public class X10CGenerator extends FileGenerator {
                 writer.write("typedef void* (*PFN_vkGetInstanceProcAddr)(void*, const char*);\n\n");
             }
 
-            if (ParseOpenXr.STANDARD_DEFS.contains("XR_USE_GRAPHICS_API_D3D11") ||
-                ParseOpenXr.STANDARD_DEFS.contains("XR_USE_GRAPHICS_API_D3D12")) {
+            if (ParseOpenXr.STANDARD_DEFS.contains("XR_USE_GRAPHICS_API_D3D11")
+                    || ParseOpenXr.STANDARD_DEFS.contains("XR_USE_GRAPHICS_API_D3D12")) {
                 // Windows D3D types. On non-Windows the binding only passes these as opaque
                 // pointers/handles and never dereferences them, so minimal shims suffice.
                 writer.write("#ifndef _WIN32\n");
@@ -156,13 +155,16 @@ public class X10CGenerator extends FileGenerator {
                 writer.write("    int unavailableExtensionCount = 0;\n");
                 for (FunctionDefinition function : extensionFunctions) {
                     String functionName = function.getName();
-                    writer.write("    xrGetInstanceProcAddr(instance, \"" + functionName + "\", (PFN_xrVoidFunction*)&" + functionName + "Func);\n");
+                    writer.write("    xrGetInstanceProcAddr(instance, \"" + functionName
+                            + "\", (PFN_xrVoidFunction*)&" + functionName + "Func);\n");
                     writer.write("    if (" + functionName + "Func == NULL) {\n");
                     writer.write("        unavailableExtensionCount++;\n");
                     writer.write("    }\n");
                 }
-                writer.write("    LOGI(\"XR10 extension init: %d functions resolved, %d not available on this runtime\",\n");
-                writer.write("         " + extensionFunctions.size() + " - unavailableExtensionCount, unavailableExtensionCount);\n");
+                writer.write(
+                        "    LOGI(\"XR10 extension init: %d functions resolved, %d not available on this runtime\",\n");
+                writer.write("         " + extensionFunctions.size()
+                        + " - unavailableExtensionCount, unavailableExtensionCount);\n");
 
                 writer.write("}\n\n");
 
@@ -172,10 +174,12 @@ public class X10CGenerator extends FileGenerator {
                 writer.write(" * Method:    nxrCreateInstance\n");
                 writer.write(" * Signature: (JJ)I\n");
                 writer.write(" */\n");
-                writer.write("JNIEXPORT jint JNICALL Java_com_onemillionworlds_tamarin_openxrbindings_XR10_nxrCreateInstance\n");
+                writer.write(
+                        "JNIEXPORT jint JNICALL Java_com_onemillionworlds_tamarin_openxrbindings_XR10_nxrCreateInstance\n");
                 writer.write("  (JNIEnv *env, jclass cls, jlong createInfo, jlong instance) {\n\n");
                 writer.write("    // Convert JNI parameters to OpenXR parameters\n");
-                writer.write("    XrInstanceCreateInfo *createInfoPtr = (XrInstanceCreateInfo *)(intptr_t)createInfo;\n");
+                writer.write(
+                        "    XrInstanceCreateInfo *createInfoPtr = (XrInstanceCreateInfo *)(intptr_t)createInfo;\n");
                 writer.write("    XrInstance *instancePtr = (XrInstance *)(intptr_t)instance;\n\n");
                 writer.write("    // Call the OpenXR function\n");
                 writer.write("    XrResult result = xrCreateInstance(createInfoPtr, instancePtr);\n\n");
@@ -188,7 +192,8 @@ public class X10CGenerator extends FileGenerator {
                 writer.write("}\n\n");
             }
 
-            // Generate wrapper functions for core OpenXR functions (except xrCreateInstance which is handled specially)
+            // Generate wrapper functions for core OpenXR functions (except xrCreateInstance which is handled
+            // specially)
             for (FunctionDefinition function : coreFunctions) {
                 if (!function.getName().equals("xrCreateInstance")) {
                     writer.write(CWrapperFunctionGenerator.generateCWrapperFunction(function));
@@ -205,6 +210,5 @@ public class X10CGenerator extends FileGenerator {
 
         logGeneration("com_onemillionworlds_tamarin_openxrbindings_XR10.c");
     }
-
 
 }

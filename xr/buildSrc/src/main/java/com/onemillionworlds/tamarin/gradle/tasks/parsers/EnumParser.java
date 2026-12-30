@@ -1,7 +1,6 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
 import com.onemillionworlds.tamarin.gradle.tasks.EnumDefinition;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.HashMap;
@@ -10,11 +9,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class EnumParser {
-    public static Pattern enumStartPattern = Pattern.compile("typedef\\s+enum\\s+(?:(Xr[A-Za-z0-9]+)\\s+)?\\{");
+    public static Pattern enumStartPattern = Pattern
+            .compile("typedef\\s+enum\\s+(?:(Xr[A-Za-z0-9]+)\\s+)?\\{");
     static Pattern enumEndPattern = Pattern.compile("\\}\\s+(Xr[A-Za-z0-9]+);");
     static Pattern enumValuePattern = Pattern.compile("\\s*(XR_[A-Z0-9_]+)\\s*=\\s*([^,]+),?");
 
-    public static EnumDefinition parseEnum(BufferedReader readerOngoing, String triggeringLine) throws IOException {
+    public static EnumDefinition parseEnum(BufferedReader readerOngoing, String triggeringLine)
+            throws IOException {
         Matcher enumStartMatcher = enumStartPattern.matcher(triggeringLine);
         if (enumStartMatcher.find()) {
             // Group 1 might be null if this is an unnamed enum like "typedef enum {"
@@ -42,14 +43,13 @@ public class EnumParser {
 
                     enumValues.put(name, value);
                     enumDef.addValue(new EnumDefinition.EnumValue(name, value));
-                } else{
+                } else {
                     throw new RuntimeException("Unexpected not an enum value: " + nextLine);
                 }
             }
         } else {
             throw new RuntimeException("Unexpected not an enum: " + triggeringLine);
         }
-
 
     }
 

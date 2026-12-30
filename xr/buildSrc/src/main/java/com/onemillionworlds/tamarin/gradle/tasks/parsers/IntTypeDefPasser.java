@@ -10,9 +10,11 @@ import java.util.regex.Pattern;
  */
 public class IntTypeDefPasser {
 
-    public static Pattern intTypedefPattern = Pattern.compile("typedef\\s+(uint32_t|int32_t)\\s+(Xr[A-Za-z0-9]+)\\s*;");
+    public static Pattern intTypedefPattern = Pattern
+            .compile("typedef\\s+(uint32_t|int32_t)\\s+(Xr[A-Za-z0-9]+)\\s*;");
 
-    private static final Pattern nestedPattern = Pattern.compile("typedef\\s+([A-Za-z0-9]+)\\s+([A-Za-z0-9]+)\\s*;");
+    private static final Pattern nestedPattern = Pattern
+            .compile("typedef\\s+([A-Za-z0-9]+)\\s+([A-Za-z0-9]+)\\s*;");
 
     /**
      * Parses a line containing an int typedef in the format "typedef uint32_t XrBool32;"
@@ -34,4 +36,3 @@ public class IntTypeDefPasser {
         return Optional.empty();
     }
 }
-

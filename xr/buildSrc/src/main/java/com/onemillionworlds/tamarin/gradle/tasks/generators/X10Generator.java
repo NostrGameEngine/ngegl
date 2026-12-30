@@ -1,14 +1,13 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
 import com.onemillionworlds.tamarin.gradle.tasks.FunctionDefinition;
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import org.gradle.api.logging.Logger;
 
 /**
  * Generator for XR10.java file containing Java method pairs for OpenXR functions.
@@ -23,7 +22,6 @@ public class X10Generator extends FileGenerator {
     private static Set<String> methodsToSkip = Set.of();
 
     private final List<FunctionDefinition> functions;
-
 
     public X10Generator(Logger logger, List<FunctionDefinition> functions) {
         super(logger);
@@ -60,7 +58,7 @@ public class X10Generator extends FileGenerator {
 
             // Generate method pairs for each function
             for (FunctionDefinition function : functions) {
-                if(!methodsToSkip.contains(function.getName())) {
+                if (!methodsToSkip.contains(function.getName())) {
                     generateMethodPair(writer, function);
                 }
             }

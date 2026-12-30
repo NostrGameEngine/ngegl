@@ -1,15 +1,14 @@
 package com.onemillionworlds.tamarin.gradle.tasks.parsers;
 
-import com.onemillionworlds.tamarin.gradle.tasks.EnumDefinition;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import com.onemillionworlds.tamarin.gradle.tasks.EnumDefinition;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.Map;
 import java.util.stream.Collectors;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import org.junit.jupiter.api.Test;
 
 /**
  * Enum values flow through to Java mostly verbatim; this pins that C literals
@@ -53,7 +52,7 @@ class EnumParserTest {
     }
 
     private static Map<String, String> byName(EnumDefinition def) {
-        return def.getValues().stream()
-                .collect(Collectors.toMap(EnumDefinition.EnumValue::getName, EnumDefinition.EnumValue::getValue));
+        return def.getValues().stream().collect(
+                Collectors.toMap(EnumDefinition.EnumValue::getName, EnumDefinition.EnumValue::getValue));
     }
 }

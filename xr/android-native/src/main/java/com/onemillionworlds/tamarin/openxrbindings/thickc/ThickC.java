@@ -1,10 +1,6 @@
 package com.onemillionworlds.tamarin.openxrbindings.thickc;
 
-
 import android.app.Activity;
-
-import java.util.logging.Logger;
-
 import android.content.Context;
 import com.onemillionworlds.tamarin.openxrbindings.XR10;
 import com.onemillionworlds.tamarin.openxrbindings.enums.XrResult;
@@ -12,11 +8,12 @@ import com.onemillionworlds.tamarin.openxrbindings.handles.XrDebugUtilsMessenger
 import com.onemillionworlds.tamarin.openxrbindings.handles.XrInstance;
 import com.onemillionworlds.tamarin.openxrbindings.memory.LongBufferView;
 import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryStack;
-
 import java.util.function.Consumer;
+import java.util.logging.Logger;
 
 /**
- * This class contains calls to native code where we have written actual proper c, not just a thin binding around
+ * This class contains calls to native code where we have written actual proper c, not just a thin binding
+ * around
  * an openXR call.
  *
  * <p>
@@ -25,7 +22,6 @@ import java.util.function.Consumer;
  */
 public class ThickC {
     private static final Logger LOGGER = Logger.getLogger(ThickC.class.getName());
-
 
     static {
         System.loadLibrary("openxrjni");
@@ -37,18 +33,17 @@ public class ThickC {
      * @param activityContext the Android activity application context
      * @return the result code from xrInitializeLoaderKHR (0 == XR_SUCCESS)
      */
-    public static InitialisationData initializeLoader(Context activityContext){
-        try(MemoryStack stack = MemoryStack.stackGet().push()){
+    public static InitialisationData initializeLoader(Context activityContext) {
+        try (MemoryStack stack = MemoryStack.stackGet().push()) {
             LongBufferView bufferView = stack.callocLong(2);
             long outBufferAddress = bufferView.address();
             int result = initializeLoader(activityContext, outBufferAddress);
-            if(result != 0){
+            if (result != 0) {
                 throw new RuntimeException("Failed to initialize OpenXR loader, result code: " + result);
             }
             return new InitialisationData(bufferView.get(0), bufferView.get(1));
         }
     }
-
 
     /**
      * Initializes the OpenXR loader on Android. This must be called before any other OpenXR call.
@@ -68,12 +63,13 @@ public class ThickC {
      * @param resultCode an array of length 1 that will be filled with the result code (0 == XR_SUCCESS)
      * @return the handle to the created debug messenger, or 0 if creation failed
      */
-    public static native long setupDebug(XrInstance instance, Consumer<String> messageConsumer, int[] resultCode);
+    public static native long setupDebug(XrInstance instance, Consumer<String> messageConsumer,
+            int[] resultCode);
 
     /**
      * Sets up the OpenXR debug messenger with the specified message consumer.
      * This allows receiving debug messages from the OpenXR runtime.
-     * 
+     *
      * This is a convenience method that returns the XrDebugUtilsMessengerEXT object
      * instead of the raw handle.
      *
@@ -81,12 +77,14 @@ public class ThickC {
      * @param messageConsumer a consumer that will receive debug messages as strings
      * @return the created debug messenger, or null if creation failed
      */
-    public static XrDebugUtilsMessengerEXT setupDebugMessenger(XrInstance instance, Consumer<String> messageConsumer) {
+    public static XrDebugUtilsMessengerEXT setupDebugMessenger(XrInstance instance,
+            Consumer<String> messageConsumer) {
         int[] resultCode = new int[1];
         long messengerHandle = setupDebug(instance, messageConsumer, resultCode);
 
         if (resultCode[0] != 0 || messengerHandle == 0) { // 0 == XR_SUCCESS
-            LOGGER.warning("Failed to setup debug messenger, result code: " + resultCode[0] + ", handle: " + messengerHandle);
+            LOGGER.warning("Failed to setup debug messenger, result code: " + resultCode[0] + ", handle: "
+                    + messengerHandle);
             return null;
         }
 
@@ -95,7 +93,7 @@ public class ThickC {
 
     /**
      * Destroys the OpenXR debug messenger.
-     * 
+     *
      * @param messenger the debug messenger to destroy
      * @return the result of the operation
      */

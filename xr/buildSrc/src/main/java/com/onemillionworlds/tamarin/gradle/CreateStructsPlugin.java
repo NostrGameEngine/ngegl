@@ -11,9 +11,10 @@ public class CreateStructsPlugin implements Plugin<Project> {
     @Override
     public void apply(Project project) {
         // Register the CreateStructs task
-        project.getTasks().register("createStructs", ParseOpenXr.class, task -> {
+        project.getTasks().register("createStructs", ParseOpenXr.class, (ParseOpenXr task) -> {
             task.setGroup("OpenXR");
-            task.setDescription("Parses OpenXR header files and generates Java classes for constants and structs");
+            task.setDescription(
+                    "Parses OpenXR header files and generates Java classes for constants and structs");
         });
     }
 }

@@ -1,11 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
 import com.onemillionworlds.tamarin.gradle.tasks.EnumDefinition;
-import org.gradle.api.logging.Logger;
-
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import org.gradle.api.logging.Logger;
 
 /**
  * Generator for enum classes.
@@ -23,13 +22,11 @@ public class EnumGenerator extends FileGenerator {
         // Generate the enum class
         String enumName = enumDef.getName();
 
-
         // Create the appropriate directory
         File targetDir = new File(outputDir, "enums");
         if (!targetDir.exists()) {
             targetDir.mkdirs();
         }
-
 
         File outputFile = new File(targetDir, enumName + ".java");
 

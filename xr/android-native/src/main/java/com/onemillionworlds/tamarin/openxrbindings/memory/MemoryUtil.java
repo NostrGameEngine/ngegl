@@ -27,17 +27,15 @@ public class MemoryUtil {
      */
     public static native int testMultiply(int i, int y);
 
-
     /**
      * Returns the number 6
      *
      */
     public static native int testMultiplyLong(int i, int y);
 
-
     /**
      * Allocates native memory.
-     * 
+     *
      * @param size the size in bytes
      * @return the memory address
      */
@@ -45,7 +43,7 @@ public class MemoryUtil {
 
     /**
      * Allocates native memory and checks if the allocation was successful.
-     * 
+     *
      * @param size the size in bytes
      * @return the memory address
      * @throws OutOfMemoryError if the allocation failed
@@ -60,7 +58,7 @@ public class MemoryUtil {
 
     /**
      * Allocates zeroed native memory.
-     * 
+     *
      * @param size the size in bytes
      * @return the memory address
      */
@@ -68,7 +66,7 @@ public class MemoryUtil {
 
     /**
      * Allocates zeroed native memory and checks if the allocation was successful.
-     * 
+     *
      * @param num the number of elements
      * @param size the size of each element in bytes
      * @return the memory address
@@ -84,14 +82,14 @@ public class MemoryUtil {
 
     /**
      * Frees native memory.
-     * 
+     *
      * @param address the memory address
      */
     public static native void nmemFree(long address);
 
     /**
      * Creates a ByteBuffer that represents the specified native memory.
-     * 
+     *
      * @param address the memory address
      * @param size the size in bytes
      * @return the ByteBuffer
@@ -105,7 +103,7 @@ public class MemoryUtil {
 
     /**
      * Creates a new direct ByteBuffer for the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param size the size in bytes
      * @return the ByteBuffer
@@ -114,7 +112,7 @@ public class MemoryUtil {
 
     /**
      * Sets up a ByteBuffer.
-     * 
+     *
      * @param buffer the ByteBuffer
      * @return the ByteBuffer
      */
@@ -125,7 +123,7 @@ public class MemoryUtil {
 
     /**
      * Returns the memory address of a direct ByteBuffer.
-     * 
+     *
      * @param buffer the ByteBuffer
      * @return the memory address
      */
@@ -135,7 +133,7 @@ public class MemoryUtil {
 
     /**
      * Checks if a ByteBuffer can store the specified number of bytes.
-     * 
+     *
      * @param buffer the ByteBuffer
      * @param size the size in bytes
      * @return the ByteBuffer
@@ -153,7 +151,7 @@ public class MemoryUtil {
 
     /**
      * Creates a new direct ByteBuffer with the specified capacity.
-     * 
+     *
      * @param capacity the capacity in bytes
      * @return the ByteBuffer
      */
@@ -163,7 +161,7 @@ public class MemoryUtil {
 
     /**
      * Checks if the specified size is valid for allocation.
-     * 
+     *
      * @param size the size in bytes
      * @return the size
      * @throws IllegalArgumentException if the size is negative
@@ -177,7 +175,7 @@ public class MemoryUtil {
 
     /**
      * Gets an int value from the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @return the int value
      */
@@ -185,7 +183,7 @@ public class MemoryUtil {
 
     /**
      * Gets a long value from the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @return the long value
      */
@@ -193,7 +191,7 @@ public class MemoryUtil {
 
     /**
      * Gets a float value from the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @return the float value
      */
@@ -209,7 +207,7 @@ public class MemoryUtil {
 
     /**
      * Gets a short value from the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @return the short value
      */
@@ -225,7 +223,7 @@ public class MemoryUtil {
 
     /**
      * Gets an address value from the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @return the address value
      */
@@ -233,7 +231,7 @@ public class MemoryUtil {
 
     /**
      * Puts an int value at the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param value the int value
      */
@@ -241,7 +239,7 @@ public class MemoryUtil {
 
     /**
      * Puts a float value at the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param value the float value
      */
@@ -257,7 +255,7 @@ public class MemoryUtil {
 
     /**
      * Puts a short value at the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param value the short value
      */
@@ -276,6 +274,7 @@ public class MemoryUtil {
      * <p>
      * Used as part of a calloc call
      * </p>
+     *
      * @param address the address to start writing zero bytes
      * @param numberOfBytes the number of bytes to write zero bytes for
      */
@@ -283,7 +282,7 @@ public class MemoryUtil {
 
     /**
      * Puts a long value at the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param value the long value
      */
@@ -291,7 +290,7 @@ public class MemoryUtil {
 
     /**
      * Puts an address value at the specified memory address.
-     * 
+     *
      * @param address the memory address
      * @param value the address value
      */
@@ -299,7 +298,7 @@ public class MemoryUtil {
 
     /**
      * Copies memory from one address to another.
-     * 
+     *
      * @param src the source address
      * @param dst the destination address
      * @param size the size in bytes
@@ -308,7 +307,7 @@ public class MemoryUtil {
 
     /**
      * Gets a UTF-8 string from the specified memory address (MUST BE NULL TERMINATED).
-     * 
+     *
      * @param address the memory address
      * @return the string
      */
@@ -316,7 +315,7 @@ public class MemoryUtil {
 
     /**
      * Gets a UTF-8 string from the specified memory address with the specified length.
-     * 
+     *
      * @param address the memory address
      * @param length the length of the string in bytes
      * @return the string

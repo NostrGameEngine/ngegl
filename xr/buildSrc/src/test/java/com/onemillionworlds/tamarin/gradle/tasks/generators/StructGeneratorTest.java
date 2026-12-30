@@ -1,10 +1,10 @@
 package com.onemillionworlds.tamarin.gradle.tasks.generators;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.onemillionworlds.tamarin.gradle.tasks.StructDefinition;
 import com.onemillionworlds.tamarin.gradle.tasks.StructField;
 import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Regression tests for the struct class generator.
@@ -15,14 +15,14 @@ class StructGeneratorTest {
     void positionFieldEnumGetterCallsSanitisedUnsafeMethod() {
         StructDefinition struct = new StructDefinition("XrCameraPropertyPositionBD", false);
         // XrStructureType type;
-        struct.addField(new StructField("XrStructureType", "type", null, false, false, true,
-                false, false, false, false, false, false, false, false));
+        struct.addField(new StructField("XrStructureType", "type", null, false, false, true, false, false,
+                false, false, false, false, false, false));
         // const void* next;
-        struct.addField(new StructField("void", "next", null, true, true, false,
-                false, false, false, false, false, false, false, false));
+        struct.addField(new StructField("void", "next", null, true, true, false, false, false, false, false,
+                false, false, false, false));
         // XrCameraPositionBD position;  (enum, name clashes with Buffer.position())
-        struct.addField(new StructField("XrCameraPositionBD", "position", null, false, false, true,
-                false, false, false, false, false, false, false, false));
+        struct.addField(new StructField("XrCameraPositionBD", "position", null, false, false, true, false,
+                false, false, false, false, false, false, false));
 
         String generated = StructGenerator.generateStruct(struct);
 

@@ -4,7 +4,6 @@
 package com.onemillionworlds.tamarin.openxrbindings;
 
 import com.onemillionworlds.tamarin.openxrbindings.memory.MemoryUtil;
-
 import java.nio.ByteBuffer;
 
 public abstract class Struct<T extends Struct<T>> implements NativeResource {
@@ -39,7 +38,8 @@ public abstract class Struct<T extends Struct<T>> implements NativeResource {
      * If called this sets the object to track that the setters have all been called and if the struct is
      * used without all of the setters being called, an exception will be thrown.
      * <p>
-     *     This is used when the object has been malloc created and so may contain garbage data on construction
+     *     This is used when the object has been malloc created and so may contain garbage data on
+     *     construction
      * </p>
      */
     abstract void setNeedsToValidateAllMethodsCalled();
@@ -78,10 +78,10 @@ public abstract class Struct<T extends Struct<T>> implements NativeResource {
      */
     public T set(T src) {
         MemoryUtil.memCopy(src.address(), address(), sizeof());
-        return (T)this;
+        return (T) this;
     }
 
-    public void clear(){
+    public void clear() {
         MemoryUtil.memZeroBytes(address(), sizeof());
     }
 }
