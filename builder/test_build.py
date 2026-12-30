@@ -175,6 +175,7 @@ class BuilderTests(unittest.TestCase):
                 self.invoke('desktop', '--arch', arch, '--generate-only')
                 flags = (self.output / f'desktop-windows-{arch}/args.gn').read_text()
                 self.assertIn('angle_enable_vulkan = true', flags)
+                self.assertNotIn('angle_enable_d3d9', flags)
                 self.assertIn('angle_use_custom_libvulkan = false', flags)
                 self.assertNotIn('angle_enable_nge_openxr', flags)
                 self.assertNotIn('angle_nge_fsr31_include_dir', flags)

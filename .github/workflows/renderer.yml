@@ -145,10 +145,21 @@ jobs:
           cmake -S out/openxr-sdk -B out/loader -DCMAKE_BUILD_TYPE=Release -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DDYNAMIC_LOADER=OFF -DBUILD_WITH_SYSTEM_JSONCPP=OFF
           cmake --build out/loader --config Release
           cmake --install out/loader --config Release --prefix "${{ github.workspace }}/out/openxr"
-      - uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff # v1.2
+      - name: Install Vulkan SDK for FidelityFX
         if: runner.os == 'Windows' && matrix.cpu == 'x64' && env.EFFECTS != 'base'
-        with:
-          version: 1.3.290.0
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP VulkanSDK
+          $installer = Join-Path $env:RUNNER_TEMP vulkansdk.exe
+          $url = 'https://vulkan.lunarg.com/sdk/download/1.4.370.0/windows/vulkan_sdk.exe'
+          curl.exe -fsSL --retry 3 $url -o $installer
+          if ($LASTEXITCODE -ne 0) { throw 'Vulkan SDK download failed' }
+          $sha = '05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102'
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $sha) { throw 'Unexpected Vulkan SDK checksum' }
+          & $installer --root $sdk --accept-licenses --default-answer --confirm-command install copy_only=1
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$sdk/Lib/vulkan-1.lib")) { throw 'Vulkan SDK installation failed' }
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+          "$sdk/Bin" >> $env:GITHUB_PATH
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         if: runner.os == 'Windows' && matrix.cpu == 'x64' && env.EFFECTS != 'base'
       - uses: actions/checkout@v4
