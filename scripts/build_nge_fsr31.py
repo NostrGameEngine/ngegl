@@ -49,7 +49,8 @@ def main():
     sdk = checkout / 'sdk'
     if windows:
         hook = Path(__file__).with_name('nge-fsr31-windows.cmake').resolve()
-        config = ['-G', 'Visual Studio 17 2022', '-A', 'x64', '-DFFX_BUILD_AS_DLL=ON',
+        # Let CMake select the installed Visual Studio, as for the OpenXR loader.
+        config = ['-A', 'x64', '-DFFX_BUILD_AS_DLL=ON',
                   '-DCMAKE_PROJECT_FidelityFX-SDK_VK_x64_INCLUDE=' + hook.as_posix()]
     else:
         patch = Path(__file__).with_name('nge-fsr31-vulkan.patch').resolve()
