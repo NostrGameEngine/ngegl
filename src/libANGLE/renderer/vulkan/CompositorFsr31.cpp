@@ -9,6 +9,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <vector>
 
 #include "common/system_utils.h"
@@ -43,13 +44,25 @@ constexpr char kFsrLibrary[] = "ffx_backend_vk_x64";
 constexpr char kFsrLibrary[] = "libffx_backend_vk_x64";
 #endif
 
+// FidelityFX 1.1.4 calls the KHR entry point even when ANGLE uses Vulkan 1.1+
+// core commands without enabling VK_KHR_get_memory_requirements2.
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL GetFsrDeviceProcAddr(VkDevice device, const char *name)
+{
+    PFN_vkVoidFunction proc = vkGetDeviceProcAddr(device, name);
+    if (!proc && std::strcmp(name, "vkGetBufferMemoryRequirements2KHR") == 0)
+    {
+        return vkGetDeviceProcAddr(device, "vkGetBufferMemoryRequirements2");
+    }
+    return proc;
+}
+
 VkDeviceContext MakeFsrDeviceContext(rx::vk::Renderer *renderer)
 {
 #if defined(ANGLE_PLATFORM_WINDOWS)
     // The Windows SDK links the system Vulkan loader for instance commands.
-    return {renderer->getDevice(), renderer->getPhysicalDevice(), vkGetDeviceProcAddr};
+    return {renderer->getDevice(), renderer->getPhysicalDevice(), GetFsrDeviceProcAddr};
 #else
-    return {renderer->getDevice(), renderer->getPhysicalDevice(), vkGetDeviceProcAddr,
+    return {renderer->getDevice(), renderer->getPhysicalDevice(), GetFsrDeviceProcAddr,
             vkGetInstanceProcAddr, renderer->getInstance()};
 #endif
 }
@@ -132,7 +145,8 @@ bool IsFsrDevice(const gl::Context *context)
     const auto &features = renderer->getEnabledFeatures().features;
     return renderer->getDeviceVersion() >= VK_API_VERSION_1_2 &&
            features.shaderStorageImageExtendedFormats &&
-           features.shaderStorageImageWriteWithoutFormat;
+           features.shaderStorageImageWriteWithoutFormat &&
+           GetFsrDeviceProcAddr(renderer->getDevice(), "vkGetBufferMemoryRequirements2KHR");
 }
 
 rx::vk::ImageHelper *GetImage(gl::Context *context,
