@@ -1,0 +1,74 @@
+plugins {
+    id 'maven-publish'
+    id 'signing'
+    id 'io.github.gradle-nexus.publish-plugin' version '2.0.0'
+}
+
+apply from: '../publish/nge-release-repositories.gradle'
+
+group = 'org.ngengine'
+version = providers.environmentVariable('VERSION').get()
+if (!(version ==~ /[0-9][0-9A-Za-z]*(?:[.-][0-9A-Za-z]+)*/) ||
+        (version =~ /(?i)-RC(?:$|[.-])/) || (ngeReleaseCandidate && version.endsWith('-SNAPSHOT'))) {
+    throw new GradleException('Expected a Maven version without an RC tag suffix')
+}
+
+// Publish the artifacts checked by verify_maven.py in one deployment. Gradle assigns
+// fresh snapshot timestamps at the destination, so use the local POM as the file stem.
+def bundle = file('../../out/builder/maven')
+def modules = ['ngegl-natives', 'ngegl-pcxr-natives', 'ngegl-android', 'ngegl-ios', 'xr-openxr', 'xr-android']
+modules.each { module ->
+    String namespace = module.startsWith('xr-') ? 'org.ngengine.xr' : 'org.ngengine'
+    File folder = new File(bundle, "${namespace.replace('.', '/')}/${module}/${version}")
+    File descriptor = fileTree(folder).matching { include '*.pom' }.singleFile
+    String stem = descriptor.name.dropRight(4)
+    String packaging = module.endsWith('-android') ? 'aar' : 'jar'
+    def source = new groovy.xml.XmlParser(false, false).parse(descriptor)
+    if (source.groupId.text() != namespace || source.artifactId.text() != module ||
+            source.version.text() != version.toString()) {
+        throw new GradleException("Unexpected publication in $descriptor")
+    }
+
+    publishing.publications.create(module.replace('-', ''), MavenPublication) {
+        groupId = namespace
+        artifactId = module
+        version = project.version.toString()
+        artifact(new File(folder, "${stem}.${packaging}"))
+        ['sources', 'javadoc'].each { kind ->
+            artifact(new File(folder, "${stem}-${kind}.jar")) { classifier = kind }
+        }
+        fileTree(folder).matching { include "${stem}-natives-*.jar" }.files.sort().each { part ->
+            artifact(part) { classifier = part.name.substring(stem.length() + 1).dropRight(4) }
+        }
+        pom.withXml {
+            def target = asNode()
+            // Preserve dependencies, licenses and attribution without copying the
+            // Gradle metadata redirect from the file repository into the public POM.
+            source.children().findAll { it.name() in [
+                'name', 'description', 'url', 'licenses', 'developers', 'scm', 'dependencies'
+            ] }.each { target.append(it.clone()) }
+        }
+    }
+}
+
+if (ngeReleaseCandidate) {
+    ngeStagingPublication(publishing.repositories)
+} else {
+    nexusPublishing {
+        packageGroup = 'org.ngengine'
+        repositories {
+            sonatype {
+                nexusUrl = uri('https://ossrh-staging-api.central.sonatype.com/service/local/')
+                snapshotRepositoryUrl = uri('https://central.sonatype.com/repository/maven-snapshots/')
+                username = System.getenv('SONATYPE_USERNAME')
+                password = System.getenv('SONATYPE_PASSWORD')
+            }
+        }
+    }
+    if (!version.endsWith('-SNAPSHOT')) {
+        signing {
+            useInMemoryPgpKeys(System.getenv('GPG_PRIVATE_KEY'), System.getenv('GPG_PASSPHRASE'))
+            sign publishing.publications
+        }
+    }
+}

@@ -11,6 +11,7 @@ java {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
     withSourcesJar()
+    withJavadocJar()
 }
 
 // Keep the upstream source locations while separating Java API ownership from Android packaging.
@@ -38,8 +39,34 @@ publishing {
         mavenJava(MavenPublication) {
             artifactId = 'xr-openxr'
             from components.java
+            pom {
+                name = 'NGEGL OpenXR bindings'
+                description = 'Java OpenXR bindings shared by desktop and Android'
+                url = 'https://github.com/NostrGameEngine/ngegl'
+                licenses {
+                    license {
+                        name = 'BSD 3-Clause License'
+                        url = 'https://opensource.org/licenses/BSD-3-Clause'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'richard-tingle'
+                        name = 'Richard Tingle'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/NostrGameEngine/ngegl'
+                    connection = 'scm:git:https://github.com/NostrGameEngine/ngegl.git'
+                    developerConnection = 'scm:git:ssh://git@github.com/NostrGameEngine/ngegl.git'
+                }
+            }
         }
     }
+}
+
+tasks.withType(Javadoc).configureEach {
+    options.addStringOption('Xdoclint:none', '-quiet')
 }
 
 tasks.named('jar') {

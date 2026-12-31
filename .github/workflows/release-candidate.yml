@@ -1,0 +1,72 @@
+name: Publish release candidate
+run-name: Candidate ${{ inputs.request }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request: {type: string, required: true}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate
+  cancel-in-progress: false
+
+jobs:
+  staging_credentials:
+    name: NGE staging credentials
+    if: github.repository == 'NostrGameEngine/ngegl' && github.ref_type == 'tag' && endsWith(github.ref_name, '-RC')
+    runs-on: ubuntu-latest
+    environment: release-candidate
+    permissions: {}
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      available: ${{ steps.credentials.outputs.available }}
+    steps:
+      - id: version
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v?[0-9][0-9A-Za-z]*([.-][0-9A-Za-z]+)*-RC$ ]]
+          version="${GITHUB_REF_NAME%-RC}"
+          echo "value=${version#v}" >> "$GITHUB_OUTPUT"
+      - name: Staging credentials configured
+        id: credentials
+        env:
+          AVAILABLE: ${{ secrets.NGE_STAGING_USERNAME != '' && secrets.NGE_STAGING_PASSWORD != '' }}
+        if: env.AVAILABLE == 'true'
+        run: echo 'available=true' >> "$GITHUB_OUTPUT"
+      - name: Explain skipped candidate
+        if: steps.credentials.outputs.available != 'true'
+        run: echo '::notice::Skipping the release candidate because staging credentials are not configured.'
+  bundle:
+    needs: staging_credentials
+    if: needs.staging_credentials.outputs.available == 'true'
+    uses: ./.github/workflows/renderer.yml
+    with:
+      version: ${{ needs.staging_credentials.outputs.version }}
+
+  publish:
+    needs: [staging_credentials, bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release-candidate
+    env:
+      VERSION: ${{ needs.staging_credentials.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ngegl-maven-${{ env.VERSION }}
+          path: out/builder/maven/
+      - run: python3 builder/verify_maven.py "$VERSION"
+      - name: Publish to NGE staging
+        env:
+          ORG_GRADLE_PROJECT_ngeStagingUsername: ${{ secrets.NGE_STAGING_USERNAME }}
+          ORG_GRADLE_PROJECT_ngeStagingPassword: ${{ secrets.NGE_STAGING_PASSWORD }}
+        run: bash xr/gradlew --no-daemon -p builder/registry -PreleaseCandidate=true publishAllPublicationsToNgeStagingRepository

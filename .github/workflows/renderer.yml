@@ -4,6 +4,11 @@ on:
   push:
     branches: [master]
   pull_request:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      version: {type: string, required: true}
   workflow_dispatch:
     inputs:
       effects:
@@ -21,20 +26,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: ngegl-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ngegl-build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  VERSION: ${{ inputs.version || '0.0.0-SNAPSHOT' }}
   EFFECTS: ${{ inputs.effects || 'fsr' }}
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
       - uses: actions/checkout@v4
+      - id: version
+        env:
+          REQUESTED: ${{ inputs.version || '0.1.0-SNAPSHOT' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$REQUESTED"
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            version="${RELEASE_TAG#v}"
+            [[ "$version" =~ ^[0-9][0-9A-Za-z]*([.-][0-9A-Za-z]+)*$ ]]
+            [[ ! "${version^^}" =~ -(RC|SNAPSHOT)($|[.-]) ]]
+          fi
+          [[ "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          echo "value=$version" >> "$GITHUB_OUTPUT"
       - run: |
-          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
           python3 builder/test_build.py
       - name: Check Windows GL export declarations before building the SDKs
         run: |
@@ -48,6 +66,8 @@ jobs:
 
   xr:
     needs: verify
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -82,7 +102,7 @@ jobs:
 
   native:
     if: github.event_name != 'pull_request'
-    needs: xr
+    needs: [verify, xr]
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +119,7 @@ jobs:
           - {runner: ubuntu-24.04, cpu: arm64, target: android, classifier: arm64-v8a}
     runs-on: ${{ matrix.runner }}
     env:
+      VERSION: ${{ needs.verify.outputs.version }}
       DEPOT_TOOLS_WIN_TOOLCHAIN: '0'
       CMAKE_BUILD_PARALLEL_LEVEL: '3'
     steps:
@@ -234,7 +255,9 @@ jobs:
           if-no-files-found: error
 
   package:
-    needs: native
+    needs: [verify, native]
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -277,3 +300,27 @@ jobs:
           name: ngegl-maven-${{ env.VERSION }}
           path: out/builder/maven/
           if-no-files-found: error
+      - name: Publish verified bundles to Maven Central and the NGE registry
+        if: >-
+          github.repository == 'NostrGameEngine/ngegl' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/master') ||
+           (github.event_name == 'release' && !github.event.release.prerelease))
+        env:
+          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+          GPG_PRIVATE_KEY: ${{ github.event_name == 'release' && secrets.GPG_PRIVATE_KEY || '' }}
+          GPG_PASSPHRASE: ${{ github.event_name == 'release' && secrets.GPG_PASSPHRASE || '' }}
+          ORG_GRADLE_PROJECT_ngeRegistryToken: ${{ secrets.NGE_MAVEN_PUBLISH_TOKEN }}
+        run: |
+          : "${SONATYPE_USERNAME:?Missing Central username}" "${SONATYPE_PASSWORD:?Missing Central password}"
+          tasks=(publishToSonatype)
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            : "${GPG_PRIVATE_KEY:?Missing signing key}" "${GPG_PASSPHRASE:?Missing passphrase}"
+            tasks+=(closeAndReleaseSonatypeStagingRepository)
+          else
+            [[ "$VERSION" == *-SNAPSHOT ]]
+          fi
+          if [[ -n "$ORG_GRADLE_PROJECT_ngeRegistryToken" ]]; then
+            tasks+=(publishAllPublicationsToNgeRegistryRepository)
+          fi
+          bash xr/gradlew --no-daemon -p builder/registry "${tasks[@]}"
