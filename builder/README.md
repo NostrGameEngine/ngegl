@@ -88,13 +88,15 @@ to use an extracted repository.
 | Maven module | Contents |
 | --- | --- |
 | `org.ngengine:ngegl-natives` | EGL and GLES for Windows, Linux and macOS, each x64 and arm64 |
+| `org.ngengine:ngegl-dlss-linux`, `org.ngengine:ngegl-dlss-windows` | NVIDIA plug-in, runtime libraries and license for each x64 desktop platform |
 | `org.ngengine:ngegl-pcxr-natives` | OpenXR-enabled EGL, GLES and JNI for Windows and Linux x64 |
 | `org.ngengine:ngegl-android` | Vulkan EGL and GLES AAR for Android ARM64 |
 | `org.ngengine:ngegl-ios` | iOS 18 Metal GLES 3.1 XCFrameworks for arm64 devices and simulators |
 | `org.ngengine.xr:xr-openxr` | Java 11 bindings and Vulkan bridge |
 | `org.ngengine.xr:xr-android` | Quest arm64 AAR, depends on `xr-openxr` and the Khronos Android loader |
 
-For example, to load only Linux x64 desktop libraries, use Gradle with
+Use the desktop dependency for all platforms. In the default build its POM
+pulls in both DLSS modules at runtime. Keep all three JARs on the classpath.
 
 ```groovy
 repositories {
@@ -102,11 +104,13 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    runtimeOnly 'org.ngengine:ngegl-natives:0.0.0-SNAPSHOT:natives-linux'
+    runtimeOnly 'org.ngengine:ngegl-natives:0.1.0-SNAPSHOT'
 }
 ```
 
-Omit the classifier for a single JAR containing all supported architectures.
+For a single platform, replace the dependency with a self-contained classifier.
+For example, `runtimeOnly 'org.ngengine:ngegl-natives:0.1.0-SNAPSHOT:natives-linux@jar'`
+includes the Linux x64 runtime and skips the multi-platform POM dependencies.
 The classifiers are `natives-linux`, `natives-windows` and `natives-macos` with
 `-arm64` appended for ARM64. Choose one native module per application. The PCXR
 module uses the system Vulkan loader. Its libraries have the same paths as
@@ -154,7 +158,7 @@ bash xr/gradlew -p xr -Pversion="$VERSION" publishAllPublicationsToBundleReposit
 Repeat the first command with `ngegl-pcxr-natives`, `ngegl-android` or `ngegl-ios` for those modules.
 Native artifacts go to `out/builder/maven` and XR artifacts to `xr/build/maven`.
 CI merges these repositories and checks the contents with `builder/verify_maven.py`.
-Remote publication is a separate, explicit operation. A CI build never deploys
-to Maven Central, staging or GitHub Packages.
+Pushes to `master` publish verified snapshots. Release builds publish to Maven
+Central and to the NGE registry when configured. Release candidates use staging.
 
 Run `python3 builder/test_build.py` for local routing and packaging checks.

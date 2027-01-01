@@ -58,6 +58,8 @@ def emptyJavadocJar = tasks.register('emptyJavadocJar', Jar) {
 
 Map<String, String> descriptions = [
     'ngegl-natives': 'NGEGL desktop runtime bundles',
+    'ngegl-dlss-linux': 'NGEGL DLSS runtime for Linux x64',
+    'ngegl-dlss-windows': 'NGEGL DLSS runtime for Windows x64',
     'ngegl-pcxr-natives': 'NGEGL Vulkan and OpenXR JNI runtime bundles',
     'ngegl-android': 'NGEGL Vulkan runtime for Android ARM64',
     'ngegl-ios': 'NGEGL Metal XCFrameworks for iOS and the simulator'
@@ -68,43 +70,68 @@ def extraJars = fileTree(distDir) {
     include "${extraPrefix}*.jar"
 }.files.toList().sort { a, b -> a.name <=> b.name }
 
+// Keep the runtime dependency graph identical in the local bundle and remote publications.
+def dlssModules = [:]
+if (artifactValue == 'ngegl-natives') {
+    for (String system in ['linux', 'windows']) {
+        String id = "ngegl-dlss-${system}"
+        File runtime = new File(distDir, "${id}-${versionValue}.jar")
+        if (runtime.isFile()) dlssModules[id] = runtime
+    }
+}
+
 publishing {
     publications {
-        create('rendererNatives', MavenPublication) {
-            groupId = groupValue
-            artifactId = artifactValue
-            version = versionValue
-
-            artifact(mainArtifact)
-            artifact(emptySourcesJar)
-            artifact(emptyJavadocJar)
-            extraJars.each { jarFile ->
-                def jarClassifier = jarFile.name.substring(extraPrefix.length(), jarFile.name.length() - '.jar'.length())
-                artifact(jarFile) {
-                    classifier = jarClassifier
-                }
-            }
-
-            pom {
-                name = artifactValue
-                description = descriptions.getOrDefault(artifactValue, 'NGEGL native runtime bundles')
-                url = "https://github.com/${repository}"
-                licenses {
-                    license {
-                        name = 'BSD-3-Clause'
-                        url = 'https://opensource.org/licenses/BSD-3-Clause'
+        (dlssModules + [(artifactValue): mainArtifact]).each { moduleId, binary ->
+            boolean primary = moduleId == artifactValue
+            String publicationName = primary ? 'rendererNatives' : moduleId.replace('-', '')
+            create(publicationName, MavenPublication) {
+                groupId = groupValue
+                artifactId = moduleId
+                version = versionValue
+                artifact(binary)
+                artifact(emptySourcesJar)
+                artifact(emptyJavadocJar)
+                if (primary) {
+                    extraJars.each { jarFile ->
+                        artifact(jarFile) {
+                            classifier = jarFile.name.substring(extraPrefix.length()).dropRight(4)
+                        }
                     }
                 }
-                developers {
-                    developer {
-                        id = owner
-                        name = ownerRaw
-                    }
-                }
-                scm {
+                pom {
+                    name = moduleId
+                    description = descriptions.getOrDefault(moduleId, 'NGEGL native runtime bundles')
                     url = "https://github.com/${repository}"
-                    connection = "scm:git:https://github.com/${repository}.git"
-                    developerConnection = "scm:git:ssh://git@github.com/${repository}.git"
+                    licenses {
+                        license {
+                            name = 'BSD-3-Clause'
+                            url = 'https://opensource.org/licenses/BSD-3-Clause'
+                        }
+                    }
+                    developers {
+                        developer {
+                            id = owner
+                            name = ownerRaw
+                        }
+                    }
+                    scm {
+                        url = "https://github.com/${repository}"
+                        connection = "scm:git:https://github.com/${repository}.git"
+                        developerConnection = "scm:git:ssh://git@github.com/${repository}.git"
+                    }
+                    if (primary && !dlssModules.isEmpty()) {
+                        withXml {
+                            def dependencies = asNode().appendNode('dependencies')
+                            dlssModules.keySet().each { id ->
+                                def dependency = dependencies.appendNode('dependency')
+                                dependency.appendNode('groupId', groupValue)
+                                dependency.appendNode('artifactId', id)
+                                dependency.appendNode('version', versionValue)
+                                dependency.appendNode('scope', 'runtime')
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -151,16 +178,16 @@ def signingEnabled = sonatypeEnabled && gpgKey && gpgPassphrase
 if (signingEnabled) {
     signing {
         useInMemoryPgpKeys(gpgKey, gpgPassphrase)
-        sign publishing.publications.rendererNatives
+        sign publishing.publications
     }
 }
 
 tasks.register('publishArtifacts') {
     if (releaseCandidate) {
-        dependsOn 'publishRendererNativesPublicationToNgeStagingRepository'
+        dependsOn 'publishAllPublicationsToNgeStagingRepository'
         return
     }
-    dependsOn 'publishRendererNativesPublicationToGithubRepository'
+    dependsOn 'publishAllPublicationsToGithubRepository'
     if (sonatypeEnabled) {
         dependsOn 'publishToSonatype'
         if (!isSnapshot) {

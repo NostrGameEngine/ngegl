@@ -188,16 +188,29 @@ class BuilderTests(unittest.TestCase):
         with patch.object(build, 'revision', return_value='abc'):
             build.stage_desktop(out, 'x64', 'gles31', effects='fsr-dlss')
         self.invoke('package', '1.0')
-        with zipfile.ZipFile(self.output / 'dist/1.0/ngegl-natives-1.0.jar') as jar:
-            names = {Path(entry).name for entry in jar.namelist()}
-            self.assertTrue({'FidelityFX-LICENSE.txt', 'NVIDIA-DLSS-LICENSE.txt', 'libnge_dlss.so',
-                             'libffx_backend_vk_x64.so'}.issubset(names))
+        dist = self.output / 'dist/1.0'
+        runtime = dist / 'ngegl-dlss-linux-1.0.jar'
+        with zipfile.ZipFile(dist / 'ngegl-natives-1.0.jar') as main, zipfile.ZipFile(runtime) as dlss:
+            self.assertEqual({Path(entry).name for entry in dlss.namelist()},
+                             {'NVIDIA-DLSS-LICENSE.txt', 'libnge_dlss.so', 'libnvidia-ngx-dlss.so.310.9.16',
+                              'libnvidia-ngx-dlssd.so.310.9.16'})
+            self.assertIn('native/angle/linux/x86_64/FidelityFX-LICENSE.txt', main.namelist())
+            self.assertIn('native/angle/linux/x86_64/libffx_backend_vk_x64.so', main.namelist())
+            self.assertTrue(set(main.namelist()).isdisjoint(dlss.namelist()))
+            with zipfile.ZipFile(dist / 'ngegl-natives-1.0-natives-linux.jar') as classifier:
+                self.assertEqual(set(classifier.namelist()), set(main.namelist()) | set(dlss.namelist()))
+        self.assertFalse((dist / 'ngegl-dlss-windows-1.0.jar').exists())
         manifest = next(self.artifacts.rglob('ANGLE_BUILD_MANIFEST.json'))
         data = json.loads(manifest.read_text())
         del data['sha256']['NVIDIA-DLSS-LICENSE.txt']
         manifest.write_text(json.dumps(data))
         with self.assertRaisesRegex(ValueError, 'Missing'):
             self.invoke('package', '1.0')
+        # A local rebuild without DLSS must not publish the previous profile's dependencies.
+        with patch.object(build, 'revision', return_value='abc'):
+            build.stage_desktop(out, 'x64', 'gles31', effects='fsr')
+        self.invoke('package', '1.0')
+        self.assertFalse(runtime.exists())
 
     def test_prepared_pcxr_skips_composite_build(self):
         xr = self.output / 'xr'

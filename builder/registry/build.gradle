@@ -16,7 +16,15 @@ if (!(version ==~ /[0-9][0-9A-Za-z]*(?:[.-][0-9A-Za-z]+)*/) ||
 // Publish the artifacts checked by verify_maven.py in one deployment. Gradle assigns
 // fresh snapshot timestamps at the destination, so use the local POM as the file stem.
 def bundle = file('../../out/builder/maven')
-def modules = ['ngegl-natives', 'ngegl-pcxr-natives', 'ngegl-android', 'ngegl-ios', 'xr-openxr', 'xr-android']
+def desktopPom = fileTree(new File(bundle, "org/ngengine/ngegl-natives/${version}")).matching {
+    include '*.pom'
+}.singleFile
+def desktop = new groovy.xml.XmlParser(false, false).parse(desktopPom)
+def modules = desktop.dependencies.dependency.collect { it.artifactId.text() }
+if (!modules.every { it in ['ngegl-dlss-linux', 'ngegl-dlss-windows'] }) {
+    throw new GradleException("Unexpected desktop runtime dependencies: $modules")
+}
+modules.addAll(['ngegl-natives', 'ngegl-pcxr-natives', 'ngegl-android', 'ngegl-ios', 'xr-openxr', 'xr-android'])
 modules.each { module ->
     String namespace = module.startsWith('xr-') ? 'org.ngengine.xr' : 'org.ngengine'
     File folder = new File(bundle, "${namespace.replace('.', '/')}/${module}/${version}")

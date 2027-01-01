@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the downloadable Maven repository, including timestamped snapshots."""
 
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-from build import OUTPUT, layout
+from build import OUTPUT, effect_files, layout
 
 GROUP = 'org.ngengine'
 XR = GROUP + '.xr'
@@ -39,6 +40,10 @@ def publication(repo, group, artifact, version, dependencies=()):
     if version.endswith('-SNAPSHOT') and not (folder / 'maven-metadata.xml').is_file():
         raise ValueError(f'Missing snapshot metadata in {folder}')
     main = pom.with_suffix('.' + extension)
+    # Keep each PUT below the registry's upload budget, including classifiers.
+    for binary in folder.iterdir():
+        if binary.suffix in ('.jar', '.aar') and binary.stat().st_size >= 100_000_000:
+            raise ValueError(f'Native archive exceeds the 100 MB upload budget: {binary}')
     with zipfile.ZipFile(main) as archive:
         if not archive.namelist() or archive.testzip():
             raise ValueError(f'Empty or damaged archive: {main}')
@@ -78,7 +83,9 @@ def verify(repo, version):
     for pcxr in (False, True):
         module = 'ngegl-pcxr-natives' if pcxr else 'ngegl-natives'
         main = publication(repo, GROUP, module, version)
-        with zipfile.ZipFile(main) as combined:
+        expected = set()
+        with ExitStack() as stack:
+            combined = stack.enter_context(zipfile.ZipFile(main))
             for system in (['linux', 'windows'] if pcxr else ['linux', 'windows', 'osx']):
                 for cpu in (['x64'] if pcxr else ['x64', 'arm64']):
                     classifier, folder = layout(system, cpu)
@@ -89,10 +96,26 @@ def verify(repo, version):
                         revisions.add(manifest['revision'])
                         if manifest['classifier'] != classifier or jar.read(path) != combined.read(path):
                             raise ValueError(f'Wrong classifier in {part}')
+                        nvidia = set()
+                        if not pcxr and manifest.get('effects') == 'fsr-dlss':
+                            runtime = f'ngegl-dlss-{system}'
+                            expected.add((GROUP, runtime, version, 'runtime'))
+                            dlss = stack.enter_context(zipfile.ZipFile(publication(repo, GROUP, runtime, version)))
+                            nvidia = effect_files(system, 'fsr-dlss') - effect_files(system, 'fsr')
+                            paths = {(folder / name).as_posix() for name in nvidia}
+                            if (set(dlss.namelist()) != paths or paths.intersection(combined.namelist())
+                                    or not nvidia.issubset(manifest['sha256'])):
+                                raise ValueError(f'Incorrect DLSS payload for {runtime}')
                         for name, digest in manifest['sha256'].items():
-                            for archive in (jar, combined):
+                            source = dlss if name in nvidia else combined
+                            for archive in (jar, source):
                                 if hashlib.sha256(archive.read((folder / name).as_posix())).hexdigest() != digest:
                                     raise ValueError(f'Invalid {name} in {archive.filename}')
+        dependencies = ET.parse(main.with_suffix('.pom')).findall('{*}dependencies/{*}dependency')
+        actual = {tuple(dep.findtext('{*}' + key) for key in ('groupId', 'artifactId', 'version', 'scope'))
+                  for dep in dependencies}
+        if actual != expected:
+            raise ValueError(f'Wrong runtime dependencies for {module}: {actual}, expected {expected}')
     with zipfile.ZipFile(publication(repo, GROUP, 'ngegl-ios', version)) as ios:
         info = json.loads(ios.read('lib/ios/ANGLE_IOS_BUILD_MANIFEST.json'))
         revisions.add(info['revision'])

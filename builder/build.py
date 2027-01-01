@@ -280,6 +280,8 @@ def package(args):
         args.artifact = 'ngegl-pcxr-natives' if args.pcxr else 'ngegl-natives'
     base = args.input or OUTPUT / ('pcxr' if args.pcxr else 'artifacts')
     entries = {}
+    combined = []
+    dlss = {}
     revisions = set()
     profiles = set()
     for system, extension in EXTENSIONS.items():
@@ -322,6 +324,15 @@ def package(args):
                     raise ValueError(f'Native library changed since staging: {file}')
                 files.append(file)
             entries[classifier] = [(file, folder / file.name) for file in files]
+            # Classifiers stay self-contained. Only the multi-platform Maven dependency
+            # splits the NVIDIA payload out of the main JAR to fit registry upload limits.
+            if args.artifact == 'ngegl-natives' and effects == 'fsr-dlss':
+                nvidia = effect_files(system, effects) - effect_files(system, 'fsr')
+                dlss[system] = []
+                for entry in entries[classifier]:
+                    (dlss[system] if entry[0].name in nvidia else combined).append(entry)
+            else:
+                combined.extend(entries[classifier])
     if len(profiles) > 1:
         raise ValueError('Both macOS classifiers must use the same Metal profile')
     if not entries or len(revisions) != 1:
@@ -332,12 +343,17 @@ def package(args):
     dest.mkdir(parents=True, exist_ok=True)
     prefix = f'{args.artifact}-{args.version}'
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
-        entries[''] = [file for files in entries.values() for file in files]
-        for classifier, files in entries.items():
-            suffix = '-' + classifier if classifier else ''
-            with zipfile.ZipFile(Path(tmp) / (prefix + suffix + '.jar'), 'w', zipfile.ZIP_DEFLATED) as jar:
+        jars = {f'{prefix}-{classifier}.jar': files for classifier, files in entries.items()}
+        jars[f'{prefix}.jar'] = combined
+        for system, files in dlss.items():
+            jars[f'ngegl-dlss-{system}-{args.version}.jar'] = files
+        for name, files in jars.items():
+            with zipfile.ZipFile(Path(tmp) / name, 'w', zipfile.ZIP_DEFLATED) as jar:
                 for file, location in files:
                     jar.write(file, location)
+        if args.artifact == 'ngegl-natives':
+            for system in ('linux', 'windows'):
+                (dest / f'ngegl-dlss-{system}-{args.version}.jar').unlink(missing_ok=True)
         for old in dest.glob(prefix + '-natives-*.jar'):
             old.unlink()
         for jar in Path(tmp).iterdir():
