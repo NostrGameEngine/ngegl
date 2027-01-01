@@ -53,10 +53,10 @@ with `eglGetProcAddress`. For PCXR, [prepare Vulkan](doc/EGL_NGE_openxr.md)
 
 Use `eglQueryCompositorNGE` to check for temporal upscaling and frame generation.
 The compositor can use MetalFX on macOS or [FSR 3.1 on Vulkan](doc/EGL_NGE_compositor.md#building-the-vulkan-effects)
-on Linux and Windows x64. Both Vulkan builds can load the optional
+on Linux and Windows x64. The default desktop bundles for both Vulkan platforms include the
 [NVIDIA module](doc/EGL_NGE_compositor.md#optional-nvidia-reconstruction) for DLSS
-Super Resolution, DLAA and Ray Reconstruction. FSR handles frame generation.
-These Vulkan effects require a build with the matching SDK and runtime libraries.
+Super Resolution, DLAA and Ray Reconstruction on supported GPUs. FSR provides the
+fallback upscaler and handles frame generation.
 
 ## OpenXR
 

@@ -121,10 +121,11 @@ bridge. Applications supply their frame loop, input policy and window or
 activity integration. The sources JAR includes the small JNI memory implementation
 and a host logging stub under `native/` for tests without a headset.
 
-The default `fsr` profile builds FidelityFX from the pinned SDK on Windows and
-Linux x64, including PCXR. Manual runs also offer `base` without optional SDKs
-and `fsr-dlss` for desktop DLSS. Select the latter only if you accept the SDK
-terms and have distribution rights. Keep the included licenses with the binaries.
+The default CI profile `fsr-dlss` bundles FidelityFX and NVIDIA DLSS for Windows
+and Linux x64 desktop builds. PCXR on those platforms uses FidelityFX only.
+Manual runs can select `fsr` to omit DLSS or `base` to omit both SDKs.
+Check the SDK terms and redistribution rights before distributing these
+bundles. Keep the included licenses with the binaries.
 See [Vulkan effects](../doc/EGL_NGE_compositor.md#building-the-vulkan-effects).
 
 ## Local packaging

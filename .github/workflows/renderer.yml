@@ -14,8 +14,8 @@ on:
       effects:
         description: Optional Vulkan runtimes for x64. DLSS requires NVIDIA redistribution rights.
         type: choice
-        options: [fsr, base, fsr-dlss]
-        default: fsr
+        options: [fsr-dlss, fsr, base]
+        default: fsr-dlss
       version:
         description: Maven bundle version (build only)
         type: string
@@ -30,7 +30,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  EFFECTS: ${{ inputs.effects || 'fsr' }}
+  EFFECTS: ${{ inputs.effects || 'fsr-dlss' }}
 
 jobs:
   verify:
